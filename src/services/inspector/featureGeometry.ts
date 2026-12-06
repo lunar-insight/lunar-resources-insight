@@ -336,8 +336,8 @@ const STRIP_EDGE_DEGREES = 0.05;
 /** A strip's edges on its box move inward by this share of a pixel, so its read never reaches the next box. */
 const STRIP_INSET_PIXELS = 0.001;
 /**
- * A strip with less span in either axis is dropped. With none it fails in the
- * tiler, and so does every strip of its request.
+ * A strip with less span in an axis is widened to it, since the tiler fails a
+ * request holding a strip of no span and reads one of 1e-9° as no data.
  */
 const MIN_STRIP_SPAN_DEGREES = 1e-4;
 
@@ -358,9 +358,31 @@ export interface ShapeStrips {
 const span = (values: number[]) => Math.max(...values) - Math.min(...values);
 
 /**
+ * A strip's coordinates in one axis, inside its box from `low` to `high`. Values
+ * on an edge of the box move inward by STRIP_INSET_PIXELS. A span under
+ * MIN_STRIP_SPAN_DEGREES stretches about its middle to that span, kept inside
+ * the box by the same margin.
+ */
+function stripAxis(values: number[], low: number, high: number, pixel: number): number[] {
+  const margin = STRIP_INSET_PIXELS * pixel;
+  const lowest = Math.min(...values);
+  const extent = span(values);
+  if (extent >= MIN_STRIP_SPAN_DEGREES) {
+    return values.map(value => (value === low ? low + margin : value === high ? high - margin : value));
+  }
+  const half = MIN_STRIP_SPAN_DEGREES / 2;
+  const center = Math.min(high - margin - half, Math.max(low + margin + half, lowest + extent / 2));
+  // Each value as a share of the span, exact at both ends however small the span
+  return values.map(value =>
+    Math.min(high - margin, Math.max(low + margin, center - half + ((value - lowest) / extent) * MIN_STRIP_SPAN_DEGREES)));
+}
+
+/**
  * A shape not holding a pole cut along a file's grid: split at 180°, then into
  * strips of at most STRIP_ROWS × STRIP_COLUMNS pixels aligned to the file's
- * pixels, rows counted from its north edge. Strips too thin to read are dropped.
+ * pixels, rows counted from its north edge. A strip too thin to read is widened
+ * and keeps the area drawn; one with no span in an axis holds no ground and is
+ * dropped.
  */
 export function shapeStrips(ring: LonLat[], grid: FileGrid): ShapeStrips {
   const { west, north, pixelWidth, pixelHeight, width, height } = grid;
@@ -385,14 +407,12 @@ export function shapeStrips(ring: LonLat[], grid: FileGrid): ShapeStrips {
           const left = west + column * pixelWidth;
           const right = west + Math.min(column + STRIP_COLUMNS, width) * pixelWidth;
           cutRing(piece, 'lon', left, 1).flatMap(p => cutRing(p, 'lon', right, -1)).forEach(strip => {
-            if (span(strip.map(p => p.lat)) < MIN_STRIP_SPAN_DEGREES || span(strip.map(p => p.lon)) < MIN_STRIP_SPAN_DEGREES) return;
-            const inset = (value: number, low: number, high: number, pixel: number) =>
-              value === low ? low + STRIP_INSET_PIXELS * pixel : value === high ? high - STRIP_INSET_PIXELS * pixel : value;
+            const stripLons = strip.map(p => p.lon);
+            const stripLats = strip.map(p => p.lat);
+            if (span(stripLons) === 0 || span(stripLats) === 0) return;
+            const readLats = stripAxis(stripLats, bottom, top, pixelHeight);
             strips.push({
-              geojson: polygonFeature(strip.map(p => [
-                inset(p.lon, left, right, pixelWidth),
-                inset(p.lat, bottom, top, pixelHeight),
-              ])),
+              geojson: polygonFeature(stripAxis(stripLons, left, right, pixelWidth).map((lon, i) => [lon, readLats[i]])),
               areaKm2: degreeRingAreaKm2(strip),
             });
           });

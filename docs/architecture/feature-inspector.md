@@ -114,11 +114,13 @@ own feature's object changes, so open windows do not slow the reads of others.
   Strips merge by the ground holding data, their histograms spread over 1200
   bins of the shape's range, so the median and percentiles are good to about one
   strip bin. Inside a strip pixels count equally; across its 64 rows the cosine
-  of latitude changes by under 0.5%. A strip under 1e-4° in either axis is
-  dropped, since one with no span fails its whole request, so a shape that thin
-  is read in its local projection, as is a shape holding a pole, a polygon
-  crossing itself, whose lobes wind in opposite directions so their areas would
-  cancel, and any shape when the file's information cannot be read. One line takes
+  of latitude changes by under 0.5%. The tiler fails a request holding a strip
+  of no span and reads one of 1e-9° as no data, so a strip under 1e-4° in an
+  axis is widened to 1e-4° inside its box and keeps the area drawn as its
+  weight; one with no span holds no ground and is dropped. The local projection
+  reads a shape holding a pole, a polygon crossing itself, whose lobes wind in
+  opposite directions so their areas would cancel, a shape with no strip in the
+  file, and any shape when the file's information cannot be read. One line takes
   0.2 to 1 s up to 40 km, 4 to 6 s for a 200 km circle and 16 s for a 500 km one,
   against about 1 s for the capped read. Coarser files keep the capped read: the
   CH2 CLASS files' 2000 rows reach no overview short of a hemisphere.

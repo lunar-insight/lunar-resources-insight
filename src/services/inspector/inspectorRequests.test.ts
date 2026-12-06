@@ -344,14 +344,6 @@ describe('fetchShapeStatistics', () => {
       expect(search(0).get('dst_crs')).toBe(localShape(aroundPole).crs)
     })
 
-    it('reads a shape too thin for strips on a wide file this way, as the tiler fails on a strip of no height', async () => {
-      const flat = [{ lon: 179.9, lat: 2 }, { lon: -179.95, lat: 2 }, { lon: -179.9, lat: 2 }]
-      tiler(WIDE, () => json(feature(b1(4))))
-      expect(await fetchShapeStatistics('wide-flat.tif', flat)).toMatchObject({ mean: 4 })
-      expect(statisticsCalls()).toHaveLength(1)
-      expect(search(0).get('dst_crs')).toBe(localShape(flat).crs)
-    })
-
     it('reads a shape crossing itself this way on a wide file, as strips cannot weigh its lobes', async () => {
       const bowTie = [{ lon: 10, lat: 10 }, { lon: 11, lat: 11 }, { lon: 11, lat: 10 }, { lon: 10, lat: 11 }]
       tiler(WIDE, () => json(feature(b1(4))))
@@ -442,6 +434,15 @@ describe('fetchShapeStatistics', () => {
         body(call).features.flatMap((f: { geometry: { coordinates: number[][][] } }) => f.geometry.coordinates[0].map(p => p[0])))
       expect(Math.max(...lons)).toBeCloseTo(180, 4)
       expect(Math.min(...lons)).toBeCloseTo(-180, 4)
+    })
+
+    it('reads a shape too thin for strips across 180° from its widened strips, not in its local projection', async () => {
+      // Its edges bow 3e-6° from 2°N; a local read there takes the file's whole width
+      const flat = [{ lon: 179.9, lat: 2 }, { lon: -179.95, lat: 2 }, { lon: -179.9, lat: 2 }]
+      tiler(WIDE, everyStrip(b1(4)))
+      expect(await fetchShapeStatistics('wide-flat.tif', flat)).toMatchObject({ mean: 4, fullResolution: true })
+      expect(statisticsCalls()).toHaveLength(2)
+      statisticsCalls().forEach((_, call) => expect(search(call).has('dst_crs')).toBe(false))
     })
 
     it('weights strips by the ground holding data, and skips strips holding none', async () => {

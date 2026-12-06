@@ -284,8 +284,8 @@ async function fetchStripStatistics(
 /**
  * Statistics over the ground inside a shape. Null when it holds no data. On a
  * wide geographic file, read from its native pixels in strips of its own grid;
- * otherwise, for a shape holding a pole, crossing itself or too thin for
- * strips, and when the file's information fails, in a projection local to the
+ * otherwise, for a shape holding a pole, crossing itself or with no strip in
+ * the file, and when the file's information fails, in a projection local to the
  * shape, where every pixel covers the same ground. `schedule` runs each tiler
  * request; `onProgress` follows the strips read.
  */

@@ -588,9 +588,46 @@ describe('shapeStrips', () => {
     })
   })
 
-  it('drops strips too thin to read', () => {
-    expect(shapeStrips(ring([[0, 0.01], [1, 0.01], [1, 0.01 + 1e-5], [0, 0.01 + 1e-5]]), shi).strips).toEqual([])
-    expect(shapeStrips(ring([[0.01, 0], [0.01 + 1e-5, 0], [0.01 + 1e-5, 1], [0.01, 1]]), shi).strips).toEqual([])
+  it('widens a strip too thin to read to 1e-4° about its middle, keeping the area drawn', () => {
+    const flat = ring([[0, 0.01], [1, 0.01], [1, 0.01 + 1e-5], [0, 0.01 + 1e-5]])
+    const shape = shapeStrips(flat, shi)
+    expect(shape.strips).toHaveLength(1)
+    const [west, south, east, north] = bounds(shape.strips[0])
+    expect([west, east]).toEqual([0, 1])
+    expect(north - south).toBeCloseTo(1e-4, 12)
+    // The edges along parallels bow north by under 1e-6°
+    expect((south + north) / 2).toBeCloseTo(0.01 + 0.5e-5, 6)
+    expect(shape.strips[0].areaKm2).toBeGreaterThan(0)
+    expect(shape.strips[0].areaKm2).toBeCloseTo(shape.areaKm2, 12)
+
+    const narrow = shapeStrips(ring([[0.01, 0], [0.01 + 1e-5, 0], [0.01 + 1e-5, 1], [0.01, 1]]), shi)
+    expect(narrow.strips).toHaveLength(Math.ceil(1 / rowHeight))
+    narrow.strips.map(bounds).forEach(([west, , east]) => {
+      expect(east - west).toBeCloseTo(1e-4, 12)
+      expect((west + east) / 2).toBeCloseTo(0.01 + 0.5e-5, 12)
+    })
+  })
+
+  it('keeps a widened strip inside its box', () => {
+    // 0° is a row band edge: the strip widens north of it, from the edge moved inward
+    const onEdge = shapeStrips(ring([[0.5, 0], [1, 0], [1, 1e-6], [0.5, 1e-6]]), shi)
+    expect(onEdge.strips).toHaveLength(1)
+    const [, south, , north] = bounds(onEdge.strips[0])
+    expect(south).toBeCloseTo(inset, 12)
+    expect(north).toBeCloseTo(inset + 1e-4, 12)
+
+    // A span of a few ulps under the band edge at 0.125°, which rounds its middle onto one end
+    const low = rowHeight - 1e-6
+    const tiny = shapeStrips(ring([[0.5, low], [0.54, low], [0.54, low + 6e-17], [0.5, low + 6e-17]]), shi)
+    expect(tiny.strips).toHaveLength(1)
+    const [, tinySouth, , tinyNorth] = bounds(tiny.strips[0])
+    expect(tinyNorth).toBeLessThanOrEqual(rowHeight - inset)
+    expect(tinyNorth - tinySouth).toBeCloseTo(1e-4, 12)
+  })
+
+  it('drops a strip with no span, which holds no ground', () => {
+    // Edges under 0.05° get no vertices along their geodesics, so the ring stays on its parallel
+    expect(shapeStrips(ring([[0, 0.01], [0.04, 0.01], [0.02, 0.01]]), shi).strips).toEqual([])
   })
 
   it('reads no strip for a shape beyond the file', () => {
