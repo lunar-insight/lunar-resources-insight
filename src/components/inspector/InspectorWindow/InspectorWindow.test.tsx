@@ -225,9 +225,16 @@ describe('shape window', () => {
   it('shows one computing state with the count', async () => {
     await renderWindow(polygon, { ...makeResults('shape'), status: 'computing', done: 12 })
     expect(screen.getByRole('status')).toHaveTextContent('Computing12 of 47 layers')
+    expect(screen.getByRole('status').querySelector('span > span')).toHaveStyle({ width: `${(12 / 47) * 100}%` })
     expect(screen.queryByRole('region', { name: 'Chemical Elements' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Export CSV' })).toBeDisabled()
     expect(screen.getByRole('textbox', { name: 'Filter layers' })).toBeDisabled()
+  })
+
+  it('fills the bar with the share read of the layers still computing, the count in whole layers', async () => {
+    await renderWindow(polygon, { ...makeResults('shape'), status: 'computing', done: 12, partialDone: 2.5 })
+    expect(screen.getByRole('status')).toHaveTextContent('Computing12 of 47 layers')
+    expect(screen.getByRole('status').querySelector('span > span')).toHaveStyle({ width: `${(14.5 / 47) * 100}%` })
   })
 
   it('offers a retry after failed requests', async () => {

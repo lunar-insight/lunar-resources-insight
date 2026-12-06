@@ -41,6 +41,8 @@ export interface FeatureStatistics {
   coverage: number;
   /** Shapes only. */
   histogram?: Histogram;
+  /** Shapes read from the file's native pixels, with no overview. */
+  fullResolution?: boolean;
 }
 
 export interface PopoverContent {
@@ -371,35 +373,74 @@ const quantile = (sorted: number[], q: number): number => {
   return sorted[lower] + (sorted[upper] - sorted[lower]) * (position - lower);
 };
 
-/** One part of a shape read in parts, with its histogram in fine bins over the whole shape's range. */
+/** One strip of a shape, its histogram over its own lowest to highest value. */
 export interface StatisticsPart {
   areaKm2: number;
-  stats: FeatureStatistics;
-  fine: Histogram;
+  stats: FeatureStatistics & { histogram: Histogram };
+}
+
+/** Fine bins of a merged histogram per bin shown. */
+const FINE_BINS_PER_SHOWN = 100;
+
+/**
+ * Adds a strip's histogram to fine bins over the shape's range, `weight` in all,
+ * in proportion to how much of each of its bins each fine bin overlaps. An empty
+ * histogram adds nothing.
+ */
+function spreadHistogram(stats: StatisticsPart['stats'], weight: number, edges: number[], counts: number[]): void {
+  const lowest = edges[0];
+  const width = (edges[edges.length - 1] - lowest) / counts.length;
+  if (stats.min === stats.max) {
+    counts[width > 0 ? Math.min(counts.length - 1, Math.floor((stats.min - lowest) / width)) : 0] += weight;
+    return;
+  }
+
+  const total = stats.histogram.counts.reduce((sum, count) => sum + count, 0);
+  if (total === 0) return;
+  const own = stats.histogram.edges.map(edge => Math.min(stats.max, Math.max(stats.min, edge)));
+  const below = [0];
+  stats.histogram.counts.forEach(count => below.push(below[below.length - 1] + count / total));
+
+  // Share of the strip below each fine edge, interpolated within its own bins
+  let bin = 0;
+  const shareBelow = (value: number) => {
+    while (bin < own.length - 1 && own[bin + 1] <= value) bin++;
+    if (bin === own.length - 1) return 1;
+    if (value <= own[bin]) return below[bin];
+    return below[bin] + ((below[bin + 1] - below[bin]) * (value - own[bin])) / (own[bin + 1] - own[bin]);
+  };
+  let previous = shareBelow(edges[0]);
+  for (let fine = 0; fine < counts.length; fine++) {
+    const share = shareBelow(edges[fine + 1]);
+    counts[fine] += weight * (share - previous);
+    previous = share;
+  }
 }
 
 /**
- * Statistics of a shape from its parts, each weighted by the ground holding data,
- * since parts can be read at different pixel sizes. The median and percentiles come
- * from the merged fine histogram, so they are good to one fine bin.
+ * Statistics of a shape from its strips, each weighted by its ground holding
+ * data. The median and percentiles come from the strips' histograms spread over
+ * fine bins, so they are good to about one bin of a strip. Null when no strip
+ * holds ground with data.
  */
-export function mergePartStatistics(parts: StatisticsPart[], shapeAreaKm2: number, shownBins: number): FeatureStatistics {
-  const weights = parts.map(({ areaKm2, stats }) => (areaKm2 * stats.coverage) / 100);
-  const ground = weights.reduce((sum, weight) => sum + weight, 0);
-  const weighted = (value: (stats: FeatureStatistics) => number) =>
-    parts.reduce((sum, { stats }, i) => sum + weights[i] * value(stats), 0) / ground;
+export function mergePartStatistics(parts: StatisticsPart[], shapeAreaKm2: number, shownBins: number): FeatureStatistics | null {
+  const read = parts
+    .map(part => ({ ...part, weight: (part.areaKm2 * part.stats.coverage) / 100 }))
+    .filter(part => part.weight > 0);
+  if (read.length === 0) return null;
 
+  const ground = read.reduce((sum, { weight }) => sum + weight, 0);
+  const weighted = (value: (stats: FeatureStatistics) => number) =>
+    read.reduce((sum, { stats, weight }) => sum + weight * value(stats), 0) / ground;
   const mean = weighted(stats => stats.mean);
   const variance = weighted(stats => stats.std ** 2 + (stats.mean - mean) ** 2);
-  const min = Math.min(...parts.map(({ stats }) => stats.min));
-  const max = Math.max(...parts.map(({ stats }) => stats.max));
+  const min = Math.min(...read.map(({ stats }) => stats.min));
+  const max = Math.max(...read.map(({ stats }) => stats.max));
 
-  const { edges } = parts[0].fine;
-  const counts = new Array<number>(edges.length - 1).fill(0);
-  parts.forEach(({ fine }, i) => {
-    const total = fine.counts.reduce((sum, count) => sum + count, 0);
-    if (total > 0) fine.counts.forEach((count, bin) => { counts[bin] += (count * weights[i]) / total; });
-  });
+  const fineBins = shownBins * FINE_BINS_PER_SHOWN;
+  const edges = Array.from({ length: fineBins + 1 }, (_, i) => (i === fineBins ? max : min + ((max - min) * i) / fineBins));
+  const counts = new Array<number>(fineBins).fill(0);
+  read.forEach(({ stats, weight }) => spreadHistogram(stats, weight, edges, counts));
 
   const atShare = (share: number) => {
     const target = share * counts.reduce((sum, count) => sum + count, 0);
@@ -414,7 +455,6 @@ export function mergePartStatistics(parts: StatisticsPart[], shapeAreaKm2: numbe
     return max;
   };
 
-  const perShown = counts.length / shownBins;
   return {
     mean,
     median: atShare(0.5),
@@ -423,12 +463,12 @@ export function mergePartStatistics(parts: StatisticsPart[], shapeAreaKm2: numbe
     max,
     p15: atShare(0.15),
     p85: atShare(0.85),
-    count: parts.reduce((sum, { stats }) => sum + stats.count, 0),
+    count: read.reduce((sum, { stats }) => sum + stats.count, 0),
     coverage: (ground / shapeAreaKm2) * 100,
     histogram: {
       counts: Array.from({ length: shownBins }, (_, shown) =>
-        counts.slice(shown * perShown, (shown + 1) * perShown).reduce((sum, count) => sum + count, 0)),
-      edges: Array.from({ length: shownBins + 1 }, (_, shown) => edges[shown * perShown]),
+        counts.slice(shown * FINE_BINS_PER_SHOWN, (shown + 1) * FINE_BINS_PER_SHOWN).reduce((sum, count) => sum + count, 0)),
+      edges: Array.from({ length: shownBins + 1 }, (_, shown) => edges[shown * FINE_BINS_PER_SHOWN]),
     },
   };
 }

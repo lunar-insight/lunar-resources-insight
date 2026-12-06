@@ -75,7 +75,9 @@ the first position is ordered; later variants are in no particular order.
 `services/inspector/InspectorStore.ts` holds the results of every feature. A
 new feature computes at once. A geometry edit recomputes once no further edit
 arrives for a short time, so dragging a vertex sends no request per frame.
-Deleting a feature cancels its requests and drops its results.
+Deleting a feature cancels its requests and drops its results. Each update
+replaces that feature's results object, and a window re-renders only when its
+own feature's object changes, so open windows do not slow the reads of others.
 
 - **Point.** One batched point request reads every line's file. Files whose
   bounds do not hold the point are left out of the request, since one file not
@@ -83,7 +85,8 @@ Deleting a feature cancels its requests and drops its results.
   alongside it, for their `lri:clipped_*` fields.
 - **Polygon and circle.** One `POST /cog/statistics` per line, with the shape
   as a GeoJSON Feature in meters of a Lambert azimuthal equal-area projection
-  on its center, the mini viewer's projection, read on a grid capped in size.
+  on its center, the mini viewer's projection, read on a grid capped at 1024
+  pixels.
   The response holds the histogram as well. Every cell covers the same ground,
   so the average is over the ground at any latitude, around a pole and across
   180°. A circle is converted to a polygon, and a polygon's edges, drawn as
@@ -93,25 +96,42 @@ Deleting a feature cancels its requests and drops its results.
   rim. Lines whose dataset bounds do not reach the shape need no request. A
   shape under 1 m², its vertices on one geodesic or one spot, needs none either:
   it holds no ground, and the tiler would average the pixels its outline touches.
-- **Polygon or circle at 180° on a very wide file.** Statistics move the edges of
-  a warped read outward onto a grid of the whole file, so a read near 180°
-  crosses it however far short it stops, and then reads the file's whole width.
-  A shape under 400 km on a global file 10000 or more pixels across takes over a
-  minute that way. It is read in two parts in the file's own grid, split at
-  180°, with a vertex every 0.05° so their edges follow the geodesics. A part
-  under 1e-4° in latitude fails in the tiler or reads nothing, so a shape that
-  thin is read in its local projection, slowly. A first request per part gives
-  the range, a second its histogram in 1200 bins over that range. Parts merge by
-  the ground holding data; the median and percentiles come from the merged
-  histogram, good to one fine bin. Inside a part, pixels count equally, which
-  matters little at this size. Larger shapes use an overview that answers in
-  seconds, and polar files have no seam at 180°.
+- **Polygon or circle on a wide file.** On a geographic file 10000 or more
+  pixels across (Shi 2026, Lemelin 2016), the capped read uses an overview from
+  a few km across, and these files' overviews average cells half empty along the
+  nodata gaps between orbit strips: a 200 km circle at 60°S reads 2.35% high on
+  Shi FeO, and its percentiles narrow. The shape is read from native pixels
+  instead. It is split at 180° and cut into strips of the file's own grid, 64
+  rows by 4096 columns aligned to its pixels, with a vertex every 0.05° so the
+  edges follow the geodesics. The pieces of a concave shape stay separate
+  polygons, and a strip's edges on its box move inward by 0.001 pixel, so no read
+  reaches another strip's pixels. Strips go 32 to a request as a
+  FeatureCollection, spread over at least 4 requests, read in degrees with no
+  warp and `max_size` above the strip. Under a box of 2048 file pixels,
+  `cover_scale=10` weights each pixel on the outline by its share inside; from
+  it, `cover_scale=1` counts such a pixel whole, 3.5 times faster, moving the
+  mean by under 0.01%. Each strip's histogram spans its own range in 300 bins.
+  Strips merge by the ground holding data, their histograms spread over 1200
+  bins of the shape's range, so the median and percentiles are good to about one
+  strip bin. Inside a strip pixels count equally; across its 64 rows the cosine
+  of latitude changes by under 0.5%. A strip under 1e-4° in either axis is
+  dropped, since one with no span fails its whole request, so a shape that thin
+  is read in its local projection, as is a shape holding a pole, a polygon
+  crossing itself, whose lobes wind in opposite directions so their areas would
+  cancel, and any shape when the file's information cannot be read. One line takes
+  0.2 to 1 s up to 40 km, 4 to 6 s for a 200 km circle and 16 s for a 500 km one,
+  against about 1 s for the capped read. Coarser files keep the capped read: the
+  CH2 CLASS files' 2000 rows reach no overview short of a hemisphere.
 - **Line.** A fixed number of samples spread evenly by distance along the whole
   line, plus each vertex, interpolated along the geodesic. Each sample is one
   batched point request. Statistics for a line are computed over its samples.
 
 `services/inspector/RequestQueue.ts` runs queued requests up to a concurrency,
-pauses on demand, and cancels by feature.
+pauses on demand, and cancels by feature. Each tiler request of a shape takes
+its own turn in the queue, so the lines of a shape finish one after another and
+a line never holds a slot while waiting on its other requests. The progress bar
+adds the share of strips read of each line still computing; its text counts
+whole layers.
 
 ### Displayed statistics
 
@@ -120,9 +140,9 @@ pauses on demand, and cancels by feature.
 | Value | The value at a point; the mean ("avg") over a shape or along a line, the value that scales with the amount present. |
 | Spread word | The shape's p15 to p85 width divided by the layer's whole Moon p15 to p85 width: Uniform below 0.35, Variable from 0.35 to 0.75, Highly variable from 0.75. Dividing by the layer's own width lets one set of thresholds serve wt%, ppm and index layers. The ratio measures width, not pattern. |
 | Median | The shape's median, first line of the spread explanation. The value stays the mean, since the mean scales with the amount present and ranks the comparison. |
-| Skew mark | An amber dot on the spread icon when \|mean − median\| is at least 0.15 of the layer's whole Moon p15 to p85 width. The explanation then ends with "More than half the shape is below the average." (mean above the median) or "above" (mean below it), which holds for any shape where the mark shows. Shapes over the read cap are read from averaged overviews, which narrow the gap, so they get fewer marks, never false ones. No mark at low resolution or without whole Moon statistics. |
+| Skew mark | An amber dot on the spread icon when \|mean − median\| is at least 0.15 of the layer's whole Moon p15 to p85 width. The explanation then ends with "More than half the shape is below the average." (mean above the median) or "above" (mean below it), which holds for any shape where the mark shows. A shape read capped in size beyond its file's pixels comes from an averaged overview, which narrows the gap, so it gets fewer marks, never false ones. No mark at low resolution or without whole Moon statistics. |
 | Most | p15 to p85 of the shape, which holds 70% of its pixels whatever the distribution. |
-| Histogram | First in the spread explanation: 12 bins from the shape's lowest to highest value, with the Most range shaded, the median as a solid line and the average as a dashed one. The axis ends give the lowest and highest value, read from the capped overview, so slightly inward of single pixel extremes. It tells one peak with a tail from two terrains, which give the same skew mark. Every pixel the outline touches counts fully, while the other statistics weight pixels by their share inside the shape, so on a small shape the median line can sit slightly off the bars' middle. A clipped layer's pile at its limit shows as a bar at the axis end. Not drawn for a shape holding a single value. |
+| Histogram | First in the spread explanation: 12 bins from the shape's lowest to highest value, with the Most range shaded, the median as a solid line and the average as a dashed one. The axis ends give the lowest and highest value; from an overview, slightly inward of single pixel extremes. It tells one peak with a tail from two terrains, which give the same skew mark. Every pixel the outline touches counts fully, while the other statistics weight pixels by their share inside the shape, so on a small shape the median line can sit slightly off the bars' middle. A clipped layer's pile at its limit shows as a bar at the axis end. Not drawn for a shape holding a single value. |
 | Lowest, Highest | Lines of the spread explanation when there is no histogram. |
 | Low resolution | Shown instead of the spread word when the shape holds fewer than 10 native cells: its area over the square of the dataset's `lri:resolution_km`. Below that, p15 and p85 are set by the few cells the shape hits. |
 | Coverage | The share of the shape holding data (`valid_percent`). Shown below 95%. The average covers that share only; in the comparison, a cell under 50% is muted and never takes the row highlight. |
@@ -151,7 +171,9 @@ The comparison view (`components/inspector/ComparisonView/`) shows the ticked
 features as columns and the union of their dataset lines as rows, highlighting
 the highest value of each dataset row. The window exports the statistics of its
 feature as CSV; a line feature exports either its statistics or its profile,
-one row per sample. The comparison exports every compared feature.
+one row per sample. The comparison exports every compared feature. The Read at
+column gives full resolution for a point and a shape read in strips, the read
+cap for another shape, and the sample count for a line.
 
 ### Show on the map
 

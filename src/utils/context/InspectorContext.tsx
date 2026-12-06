@@ -96,11 +96,12 @@ export const useInspectorContext = (): InspectorContextType => {
   return context;
 };
 
-/** Results of one feature, updated as they arrive. */
+/** Results of one feature, updated as they arrive. Updates of other features do not re-render. */
 export function useFeatureResults(featureId: string): FeatureResults | undefined {
   const { store } = useInspectorContext();
-  useSyncExternalStore(store.subscribe, store.getVersion);
-  return store.get(featureId);
+  // The store replaces a feature's results object on each of its updates, so the object is the snapshot
+  const snapshot = useCallback(() => store.get(featureId), [store, featureId]);
+  return useSyncExternalStore(store.subscribe, snapshot);
 }
 
 /** Re-renders when whole Moon statistics are stored. */

@@ -11,18 +11,28 @@ import {
 } from 'geoConfigExporter';
 import { stacService } from 'services/StacService';
 import { TerrainService } from 'services/TerrainService';
-import { mergePartStatistics, type ClippedRange, type FeatureStatistics, type Histogram } from './inspectorStatistics';
+import {
+  mergePartStatistics,
+  type ClippedRange,
+  type FeatureStatistics,
+  type Histogram,
+  type StatisticsPart,
+} from './inspectorStatistics';
 import {
   MOON_RADIUS_M,
+  STRIP_COLUMNS,
+  STRIP_ROWS,
   localShape,
-  ringExtentKm,
-  ringNearMeridian,
-  shapeParts,
-  subdivideRing,
+  ringCrossesItself,
+  ringHoldsPole,
+  shapeStrips,
+  type FileGrid,
   type LonLat,
+  type ShapeStrips,
 } from './featureGeometry';
 import { PICTURE_HEIGHT, PICTURE_WIDTH, localCrs, type View, type ViewPart } from './pictureGeometry';
 import { decodeRgba, type ValueRange } from './pictureValues';
+import { CanceledError } from './RequestQueue';
 
 const RETRY_DELAY_MS = 300;
 
@@ -149,7 +159,7 @@ export async function fetchPointValues(
   return values;
 }
 
-/** Shape statistics are read capped at this many pixels on the longer side. */
+/** A shape read in a local projection is read capped at this many pixels on the longer side. */
 export const SHAPE_MAX_SIZE = 1024;
 /** Bins of a shape's histogram, from its lowest to highest value. */
 export const HISTOGRAM_BINS = 12;
@@ -167,43 +177,41 @@ function readHistogram(value: unknown): Histogram | undefined {
 
 const MOON_CRS = 'IAU_2015:30100';
 /**
- * A warped read reaching 180° reads a file's whole width. On a global file of
- * this many pixels across, that takes over a minute for a small shape.
+ * A shape on a geographic file at least this many pixels wide is read from its
+ * native pixels in strips. Its capped read would use an overview from a few km
+ * across, and such a file's overviews average cells half empty along nodata.
  */
 const WIDE_FILE_PIXELS = 10_000;
-/** From this size, a warped read uses an overview coarse enough to answer in seconds. */
-const PARTS_BELOW_KM = 400;
-/** Fine bins per bin shown, when two parts are read over one range. */
-const FINE_BINS_PER_BIN = 100;
-/** Vertex spacing of parts in degrees, so their edges follow the drawn geodesics. */
-const PART_EDGE_DEGREES = 0.05;
+/** Bins of each strip's histogram, over its own lowest to highest value. */
+const STRIP_HISTOGRAM_BINS = 300;
+/** Strips per request, sent as a FeatureCollection, which the tiler reads feature by feature. */
+const STRIPS_PER_REQUEST = 32;
+/** A shape's strips spread over at least this many requests when it has enough. */
+const STRIP_REQUESTS = 4;
 /**
- * A part in degrees with no span in latitude fails in the tiler, and one of 1e-9°
- * reads no data. A flatter shape is read in its local projection instead.
+ * Below this size of a shape's box in file pixels, a strip weights each pixel on
+ * the outline by the share of it inside. From this size the tiler counts such a
+ * pixel whole, which moves the mean by under 0.01% and reads 3.5 times faster.
  */
-const MIN_PART_HEIGHT_DEGREES = 1e-4;
+const FINE_COVER_BELOW_PIXELS = 2048;
 
-async function isWideGlobalFile(filename: string): Promise<boolean> {
-  const { crs, width } = await fetchFileInfo(filename);
-  return !isProjectedCrs(crs) && width >= WIDE_FILE_PIXELS;
-}
+/** Runs a tiler request: in the store, through its queue; otherwise at once. */
+export type Schedule = <T>(task: (signal: AbortSignal) => Promise<T>) => Promise<T>;
+
+const runAtOnce: Schedule = task => task(new AbortController().signal);
 
 async function postStatistics(
   filename: string,
   geojson: object,
   query: Record<string, string>,
   signal?: AbortSignal,
-) {
-  const params = new URLSearchParams({
-    url: `${workspacePath}/${filename}`,
-    bidx: '1',
-    max_size: String(SHAPE_MAX_SIZE),
-    ...query,
-  });
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+): Promise<any> {
+  const params = new URLSearchParams({ url: `${workspacePath}/${filename}`, bidx: '1', ...query });
   params.append('p', '15');
   params.append('p', '85');
 
-  const data = await withRetry(async () => {
+  return withRetry(async () => {
     const response = await fetch(`${tilerEndpoints.statistics}?${params}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -213,71 +221,95 @@ async function postStatistics(
     if (!response.ok) throw new Error(`HTTP ${response.status}: ${response.statusText}`);
     return response.json();
   }, signal);
-  return data?.properties?.statistics?.b1;
+}
+
+function fileGrid({ bounds, width, height }: Awaited<ReturnType<typeof fetchCogInfo>>): FileGrid {
+  const [west, south, east, north] = bounds;
+  return { west, north, pixelWidth: (east - west) / width, pixelHeight: (north - south) / height, width, height };
 }
 
 /**
- * Two reads in a file's own grid, which end exactly at 180°, merged by the ground
- * each holds. The first gives the shape's range, the second each part's histogram
- * over that range, since histograms over different ranges do not add.
+ * A shape's strips read in requests of several strips each, merged by the ground
+ * each holds. Once a request fails, those still waiting are not sent and the
+ * progress stops.
  */
-async function fetchStatisticsInParts(
+async function fetchStripStatistics(
   filename: string,
-  parts: ReturnType<typeof shapeParts>,
-  signal?: AbortSignal,
+  shape: ShapeStrips,
+  schedule: Schedule,
+  onProgress?: (read: number, total: number) => void,
 ): Promise<FeatureStatistics | null> {
-  const read: { part: (typeof parts)[number]; stats: FeatureStatistics }[] = [];
-  for (const part of parts) {
-    const b1 = await postStatistics(
-      filename, part.geojson, { coord_crs: MOON_CRS, histogram_bins: String(HISTOGRAM_BINS) }, signal,
-    );
-    const stats = toStatistics(b1);
-    if (stats) read.push({ part, stats });
-  }
-  if (read.length === 0) return null;
+  const { strips } = shape;
+  const perRequest = Math.min(STRIPS_PER_REQUEST, Math.ceil(strips.length / STRIP_REQUESTS));
+  const requests = Array.from({ length: Math.ceil(strips.length / perRequest) }, (_, i) =>
+    strips.slice(i * perRequest, (i + 1) * perRequest));
+  const query = {
+    coord_crs: MOON_CRS,
+    max_size: String(Math.max(STRIP_ROWS, STRIP_COLUMNS) + 2),
+    cover_scale: shape.boxPixels < FINE_COVER_BELOW_PIXELS ? '10' : '1',
+    histogram_bins: String(STRIP_HISTOGRAM_BINS),
+  };
 
-  const shapeAreaKm2 = parts.reduce((sum, part) => sum + part.areaKm2, 0);
-  if (read.length === 1) {
-    const [{ part, stats }] = read;
-    return { ...stats, coverage: (stats.coverage * part.areaKm2) / shapeAreaKm2 };
-  }
+  let failed = false;
+  let read = 0;
+  const answers = await Promise.all(requests.map(group => schedule(async signal => {
+    if (failed) throw new Error(`A strip of ${filename} failed`);
+    try {
+      const data = await postStatistics(
+        filename, { type: 'FeatureCollection', features: group.map(strip => strip.geojson) }, query, signal,
+      );
+      const features = data?.features;
+      if (!Array.isArray(features) || features.length !== group.length) {
+        throw new Error(`Statistics for ${features?.length ?? 0} of ${group.length} strips of ${filename}`);
+      }
+      read += group.length;
+      if (!failed) onProgress?.(read, strips.length);
+      return group.map((strip, i) => ({ strip, stats: toStatistics(features[i]?.properties?.statistics?.b1) }));
+    } catch (error) {
+      failed = true;
+      throw error;
+    }
+  })));
 
-  const lowest = Math.min(...read.map(({ stats }) => stats.min));
-  const highest = Math.max(...read.map(({ stats }) => stats.max));
-  const merged = [];
-  for (const { part, stats } of read) {
-    const b1 = await postStatistics(filename, part.geojson, {
-      coord_crs: MOON_CRS,
-      histogram_bins: String(HISTOGRAM_BINS * FINE_BINS_PER_BIN),
-      histogram_range: `${lowest},${highest}`,
-    }, signal);
-    const fine = readHistogram(b1?.histogram);
-    if (!fine) throw new Error(`No histogram for a part of ${filename}`);
-    merged.push({ areaKm2: part.areaKm2, stats, fine });
-  }
-  return mergePartStatistics(merged, shapeAreaKm2, HISTOGRAM_BINS);
+  const parts: StatisticsPart[] = [];
+  answers.flat().forEach(({ strip, stats }) => {
+    if (!stats) return;
+    if (!stats.histogram) throw new Error(`No histogram for a strip of ${filename}`);
+    parts.push({ areaKm2: strip.areaKm2, stats: { ...stats, histogram: stats.histogram } });
+  });
+  const merged = mergePartStatistics(parts, shape.areaKm2, HISTOGRAM_BINS);
+  return merged && { ...merged, fullResolution: true };
 }
 
 /**
- * Statistics over the ground inside a shape. Null when it holds no data. Read in
- * a projection local to the shape, where every pixel covers the same ground. A
- * small shape at 180° on a very wide global file is read in two parts instead.
+ * Statistics over the ground inside a shape. Null when it holds no data. On a
+ * wide geographic file, read from its native pixels in strips of its own grid;
+ * otherwise, for a shape holding a pole, crossing itself or too thin for
+ * strips, and when the file's information fails, in a projection local to the
+ * shape, where every pixel covers the same ground. `schedule` runs each tiler
+ * request; `onProgress` follows the strips read.
  */
 export async function fetchShapeStatistics(
   filename: string,
   ring: LonLat[],
-  signal?: AbortSignal,
+  schedule: Schedule = runAtOnce,
+  onProgress?: (read: number, total: number) => void,
 ): Promise<FeatureStatistics | null> {
-  if (ringNearMeridian(ring) && ringExtentKm(ring) < PARTS_BELOW_KM && await isWideGlobalFile(filename)) {
-    const parts = shapeParts(subdivideRing(ring, PART_EDGE_DEGREES));
-    if (parts.every(part => part.heightDegrees >= MIN_PART_HEIGHT_DEGREES)) {
-      return fetchStatisticsInParts(filename, parts, signal);
+  if (!ringHoldsPole(ring) && !ringCrossesItself(ring)) {
+    const info = await schedule(() => fetchFileInfo(filename)).catch((error): null => {
+      if (error instanceof CanceledError) throw error;
+      return null;
+    });
+    if (info && !isProjectedCrs(info.crs) && info.width >= WIDE_FILE_PIXELS) {
+      const shape = shapeStrips(ring, fileGrid(info));
+      if (shape.strips.length > 0) return fetchStripStatistics(filename, shape, schedule, onProgress);
     }
   }
   const { crs, geojson } = localShape(ring);
-  return toStatistics(await postStatistics(
-    filename, geojson, { coord_crs: crs, dst_crs: crs, histogram_bins: String(HISTOGRAM_BINS) }, signal,
-  ));
+  const data = await schedule(signal => postStatistics(filename, geojson, {
+    coord_crs: crs, dst_crs: crs, max_size: String(SHAPE_MAX_SIZE), histogram_bins: String(HISTOGRAM_BINS),
+  }, signal));
+  return toStatistics(data?.properties?.statistics?.b1);
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -336,7 +368,7 @@ const KM_PER_DEGREE = (Math.PI * MOON_RADIUS_M) / 180 / 1000;
 
 const infoByFile = new Map<string, ReturnType<typeof fetchCogInfo>>();
 
-/** A file's bounds, CRS and width, read once per file. */
+/** A file's bounds, CRS and size, read once per file. */
 function fetchFileInfo(filename: string): ReturnType<typeof fetchCogInfo> {
   let request = infoByFile.get(filename);
   if (!request) {

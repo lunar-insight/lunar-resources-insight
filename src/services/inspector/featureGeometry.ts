@@ -26,12 +26,6 @@ export const CIRCLE_VERTICES = 72;
 /** A polygon's edge is drawn as a geodesic and read as straight, so it gets vertices at this spacing. */
 const MAX_EDGE_DEGREES = 5;
 
-/**
- * Below this distance from 180°, a warped read can reach that meridian, as the
- * tiler moves the edges of its read outward onto a grid of the whole file.
- */
-const MERIDIAN_MARGIN_DEGREES = 0.01;
-
 export function featureKind(type: Feature['type']): FeatureKind {
   if (type === 'point') return 'point';
   if (type === 'line') return 'line';
@@ -145,17 +139,32 @@ export function ringHoldsPole(ring: LonLat[]): boolean {
   return continuousRing(ring).closingOffset !== 0;
 }
 
+/** Whether two edges of a ring not holding a pole cross, in longitude and latitude. */
+export function ringCrossesItself(ring: LonLat[]): boolean {
+  const points = unwrapRing(ring);
+  const n = points.length;
+  const edges = points
+    .map((a, i) => ({ i, a, b: points[(i + 1) % n] }))
+    .map(edge => ({ ...edge, west: Math.min(edge.a.lon, edge.b.lon), east: Math.max(edge.a.lon, edge.b.lon) }))
+    .sort((e, f) => e.west - f.west);
+  const turn = (a: LonLat, b: LonLat, c: LonLat) => (b.lon - a.lon) * (c.lat - a.lat) - (b.lat - a.lat) * (c.lon - a.lon);
+  // Edges sorted by their west end: only those overlapping in longitude are compared
+  for (let k = 0; k < edges.length; k++) {
+    const e = edges[k];
+    for (let m = k + 1; m < edges.length && edges[m].west <= e.east; m++) {
+      const f = edges[m];
+      const apart = Math.abs(e.i - f.i);
+      if (apart === 1 || apart === n - 1) continue;
+      if (turn(e.a, e.b, f.a) * turn(e.a, e.b, f.b) < 0 && turn(f.a, f.b, e.a) * turn(f.a, f.b, e.b) < 0) return true;
+    }
+  }
+  return false;
+}
+
 /** The ring with continuous longitudes. A ring around a pole has no continuous form and stays as given. */
 export function unwrapRing(ring: LonLat[]): LonLat[] {
   const { unwrapped, closingOffset } = continuousRing(ring);
   return closingOffset === 0 ? unwrapped : ring;
-}
-
-/** Whether a ring not holding a pole crosses 180° or comes close enough that a warped read can reach it. */
-export function ringNearMeridian(ring: LonLat[]): boolean {
-  if (ringHoldsPole(ring)) return false;
-  const lons = unwrapRing(ring).map(p => p.lon);
-  return Math.max(...lons) >= 180 - MERIDIAN_MARGIN_DEGREES || Math.min(...lons) <= -180 + MERIDIAN_MARGIN_DEGREES;
 }
 
 export function localCrs(center: LonLat): string {
@@ -186,35 +195,78 @@ export function unproject({ x, y }: { x: number; y: number }, center: LonLat): L
   return { lon: wrapLon(lon), lat: Cesium.Math.toDegrees(lat) };
 }
 
-/** The part of a continuous ring on one side of a meridian: `side` 1 keeps east of it, -1 west. */
-function clipAtMeridian(ring: LonLat[], meridian: number, side: 1 | -1): LonLat[] {
-  const isKept = (p: LonLat) => (p.lon - meridian) * side >= 0;
-  const clipped: LonLat[] = [];
-  ring.forEach((a, i) => {
-    const b = ring[(i + 1) % ring.length];
-    if (isKept(a)) clipped.push(a);
-    if (isKept(a) !== isKept(b)) {
-      const share = (meridian - a.lon) / (b.lon - a.lon);
-      clipped.push({ lon: meridian, lat: a.lat + share * (b.lat - a.lat) });
+/**
+ * The pieces of a ring on one side of a line of constant longitude (`axis` 'lon')
+ * or latitude ('lat'): `side` 1 keeps the side of higher values, -1 the other.
+ * Points on the line are kept. A concave ring can leave several pieces, each a
+ * ring of its own, so no piece runs along the line where the ring does not.
+ */
+export function cutRing(ring: LonLat[], axis: 'lon' | 'lat', value: number, side: 1 | -1): LonLat[][] {
+  const isKept = (p: LonLat) => (p[axis] - value) * side >= 0;
+  const start = ring.findIndex(p => !isKept(p));
+  if (start < 0) return [ring];
+
+  const along = axis === 'lon' ? 'lat' : 'lon';
+  const crossing = (a: LonLat, b: LonLat): LonLat => {
+    const share = (value - a[axis]) / (b[axis] - a[axis]);
+    return { [axis]: value, [along]: a[along] + share * (b[along] - a[along]) } as unknown as LonLat;
+  };
+
+  // Runs of kept vertices, each from where the ring enters the kept side to where it leaves
+  const chains: LonLat[][] = [];
+  let chain: LonLat[] | null = null;
+  for (let i = 1; i <= ring.length; i++) {
+    const a = ring[(start + i - 1) % ring.length];
+    const b = ring[(start + i) % ring.length];
+    if (isKept(b)) {
+      chain ??= [crossing(a, b)];
+      chain.push(b);
+    } else if (chain) {
+      chain.push(crossing(a, b));
+      chains.push(chain);
+      chain = null;
     }
+  }
+
+  // The ring's crossings, sorted along the line, bound the stretches of the line
+  // inside it in pairs; each stretch joins where one run leaves to where the next enters.
+  const ends = chains.flatMap((run, index) => [
+    { at: run[0][along], index, enters: true },
+    { at: run[run.length - 1][along], index, enters: false },
+  ]).sort((a, b) => a.at - b.at);
+  const next = new Map<number, number>();
+  for (let k = 0; k + 1 < ends.length; k += 2) {
+    const [leaving, entering] = ends[k].enters ? [ends[k + 1], ends[k]] : [ends[k], ends[k + 1]];
+    next.set(leaving.index, entering.index);
+  }
+
+  const joined = new Set<number>();
+  const pieces: LonLat[][] = [];
+  chains.forEach((_, first) => {
+    if (joined.has(first)) return;
+    const piece: LonLat[] = [];
+    for (let i: number | undefined = first; i !== undefined && !joined.has(i); i = next.get(i)) {
+      joined.add(i);
+      piece.push(...chains[i]);
+    }
+    pieces.push(piece);
   });
-  return clipped;
+  return pieces;
 }
 
-/** The ring in ±180° longitudes: itself, or its two parts split at 180°. */
+/** The ring in ±180° longitudes: itself, or its pieces split at 180°. */
 export function ringParts(ring: LonLat[]): LonLat[][] {
   const unwrapped = unwrapRing(ring);
   const lons = unwrapped.map(p => p.lon);
   const meridian = Math.max(...lons) > 180 ? 180 : Math.min(...lons) < -180 ? -180 : null;
   if (meridian === null) return [unwrapped];
 
-  // A side holding only vertices on the meridian has no area. The part beyond
-  // ±180° comes back by 360°, and its edge on the meridian with it.
-  const part = (side: 1 | -1, by: number) => {
-    const clipped = clipAtMeridian(unwrapped, meridian, side);
-    return clipped.some(p => p.lon !== meridian) ? [clipped.map(p => ({ lon: p.lon + by, lat: p.lat }))] : [];
-  };
-  return [...part(-1, meridian < 0 ? 360 : 0), ...part(1, meridian > 0 ? -360 : 0)];
+  // A piece holding only vertices on the meridian has no area. The pieces beyond
+  // ±180° come back by 360°, and their edges on the meridian with them.
+  const side = (keep: 1 | -1, by: number) => cutRing(unwrapped, 'lon', meridian, keep)
+    .filter(piece => piece.some(p => p.lon !== meridian))
+    .map(piece => piece.map(p => ({ lon: p.lon + by, lat: p.lat })));
+  return [...side(-1, meridian < 0 ? 360 : 0), ...side(1, meridian > 0 ? -360 : 0)];
 }
 
 const polygonFeature = (vertices: number[][]) => ({
@@ -246,24 +298,114 @@ export function ringAreaKm2(ring: LonLat[]): number {
   return Math.abs(doubled) / 2 / 1e6;
 }
 
-/** A shape as parts in degrees, split at 180°, each a closed GeoJSON Feature with its area and its span in latitude. */
-export function shapeParts(ring: LonLat[]) {
-  return ringParts(ring).map(part => {
-    const lats = part.map(p => p.lat);
-    return {
-      geojson: polygonFeature(part.map(p => [p.lon, p.lat])),
-      areaKm2: ringAreaKm2(part),
-      heightDegrees: Math.max(...lats) - Math.min(...lats),
-    };
-  });
+/**
+ * Area in km² of a ring whose edges run straight in longitude and latitude, as
+ * the tiler reads a ring given in degrees. Exact for such edges.
+ */
+export function degreeRingAreaKm2(ring: LonLat[]): number {
+  const integral = ring.reduce((sum, a, i) => {
+    const b = ring[(i + 1) % ring.length];
+    // Under a straight edge, sin(latitude) integrates to sin(middle) · sin(h)/h per radian of longitude
+    const half = Cesium.Math.toRadians(b.lat - a.lat) / 2;
+    const middle = Cesium.Math.toRadians(a.lat + b.lat) / 2;
+    return sum + Cesium.Math.toRadians(b.lon - a.lon) * Math.sin(middle) * (half === 0 ? 1 : Math.sin(half) / half);
+  }, 0);
+  const radiusKm = MOON_RADIUS_M / 1000;
+  return Math.abs(integral) * radiusKm * radiusKm;
 }
 
-/** The longer side of a ring's box in its local projection, in km. */
-export function ringExtentKm(ring: LonLat[]): number {
-  const center = ringCenter(ring);
-  const points = ring.map(p => project(p, center));
-  const span = (values: number[]) => Math.max(...values) - Math.min(...values);
-  return Math.max(span(points.map(p => p.x)), span(points.map(p => p.y))) / 1000;
+/** A geographic file's grid: west and north edges and pixel size in degrees, size in pixels. */
+export interface FileGrid {
+  west: number;
+  north: number;
+  pixelWidth: number;
+  pixelHeight: number;
+  width: number;
+  height: number;
+}
+
+/**
+ * Rows and columns of a strip's box in a file's grid. Every pixel in a strip
+ * counts the same, so a strip spans few rows: 64 rows of 2⁻⁹° on Shi 2026 and
+ * Lemelin 2016, over which the cosine of latitude changes by 0.4% at 60°.
+ */
+export const STRIP_ROWS = 64;
+export const STRIP_COLUMNS = 4096;
+/** Vertex spacing of strips in degrees, so their edges follow the drawn geodesics. */
+const STRIP_EDGE_DEGREES = 0.05;
+/** A strip's edges on its box move inward by this share of a pixel, so its read never reaches the next box. */
+const STRIP_INSET_PIXELS = 0.001;
+/**
+ * A strip with less span in either axis is dropped. With none it fails in the
+ * tiler, and so does every strip of its request.
+ */
+const MIN_STRIP_SPAN_DEGREES = 1e-4;
+
+export interface ShapeStrip {
+  /** A closed GeoJSON Feature in degrees. */
+  geojson: ReturnType<typeof polygonFeature>;
+  areaKm2: number;
+}
+
+export interface ShapeStrips {
+  strips: ShapeStrip[];
+  /** The whole shape's area, including what lies outside the file. */
+  areaKm2: number;
+  /** The longer side of the shape's box, in the file's pixels. */
+  boxPixels: number;
+}
+
+const span = (values: number[]) => Math.max(...values) - Math.min(...values);
+
+/**
+ * A shape not holding a pole cut along a file's grid: split at 180°, then into
+ * strips of at most STRIP_ROWS × STRIP_COLUMNS pixels aligned to the file's
+ * pixels, rows counted from its north edge. Strips too thin to read are dropped.
+ */
+export function shapeStrips(ring: LonLat[], grid: FileGrid): ShapeStrips {
+  const { west, north, pixelWidth, pixelHeight, width, height } = grid;
+  const parts = ringParts(subdivideRing(ring, STRIP_EDGE_DEGREES));
+  const unwrapped = unwrapRing(ring);
+  const strips: ShapeStrip[] = [];
+
+  parts.forEach(part => {
+    const lats = part.map(p => p.lat);
+    const firstRow = Math.max(0, Math.floor((north - Math.max(...lats)) / pixelHeight / STRIP_ROWS) * STRIP_ROWS);
+    const endRow = Math.min(height, Math.ceil((north - Math.min(...lats)) / pixelHeight));
+    for (let row = firstRow; row < endRow; row += STRIP_ROWS) {
+      const top = north - row * pixelHeight;
+      const bottom = north - Math.min(row + STRIP_ROWS, height) * pixelHeight;
+      const band = cutRing(part, 'lat', bottom, 1).flatMap(piece => cutRing(piece, 'lat', top, -1));
+
+      band.forEach(piece => {
+        const lons = piece.map(p => p.lon);
+        const firstColumn = Math.max(0, Math.floor((Math.min(...lons) - west) / pixelWidth / STRIP_COLUMNS) * STRIP_COLUMNS);
+        const endColumn = Math.min(width, Math.ceil((Math.max(...lons) - west) / pixelWidth));
+        for (let column = firstColumn; column < endColumn; column += STRIP_COLUMNS) {
+          const left = west + column * pixelWidth;
+          const right = west + Math.min(column + STRIP_COLUMNS, width) * pixelWidth;
+          cutRing(piece, 'lon', left, 1).flatMap(p => cutRing(p, 'lon', right, -1)).forEach(strip => {
+            if (span(strip.map(p => p.lat)) < MIN_STRIP_SPAN_DEGREES || span(strip.map(p => p.lon)) < MIN_STRIP_SPAN_DEGREES) return;
+            const inset = (value: number, low: number, high: number, pixel: number) =>
+              value === low ? low + STRIP_INSET_PIXELS * pixel : value === high ? high - STRIP_INSET_PIXELS * pixel : value;
+            strips.push({
+              geojson: polygonFeature(strip.map(p => [
+                inset(p.lon, left, right, pixelWidth),
+                inset(p.lat, bottom, top, pixelHeight),
+              ])),
+              areaKm2: degreeRingAreaKm2(strip),
+            });
+          });
+        }
+      });
+    }
+  });
+
+  return {
+    strips,
+    areaKm2: parts.reduce((sum, part) => sum + degreeRingAreaKm2(part), 0),
+    boxPixels: Math.max(span(unwrapped.map(p => p.lon)) / pixelWidth, span(unwrapped.map(p => p.lat)) / pixelHeight),
+  };
 }
 
 /** Area of a shape feature in km². A circle is the exact spherical cap. */

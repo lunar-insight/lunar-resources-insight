@@ -12,11 +12,12 @@ import {
   fetchResolutionKm,
   fetchShapeStatistics,
   sampleElevation,
+  type Schedule,
 } from './inspectorRequests'
 import { inspectorLines } from './inspectorLayers'
 import { RequestQueue } from './RequestQueue'
 import type { FeatureStatistics } from './inspectorStatistics'
-import { LINE_SAMPLE_COUNT } from './featureGeometry'
+import { LINE_SAMPLE_COUNT, type LonLat } from './featureGeometry'
 
 const config: LayersConfig = {
   layers: {
@@ -64,7 +65,9 @@ function setup(overrides: Partial<InspectorDependencies> = {}) {
     fetchClip: vi.fn(async (stac?: string) => (stac === 'global.json' ? { range: [0, 24] as [number, number] } : undefined)),
     fetchPointValues: vi.fn(async (filenames: string[]) =>
       new Map(filenames.map(f => [f, f === 'band.tif' ? null : 7] as [string, number | null]))),
-    fetchShapeStatistics: vi.fn(async (filename: string) => (filename === 'band.tif' ? null : shapeStats(5))),
+    // Through the schedule it is given, as the requests do
+    fetchShapeStatistics: vi.fn(async (filename: string, _ring: LonLat[], schedule: Schedule) =>
+      schedule(async () => (filename === 'band.tif' ? null : shapeStats(5)))),
     sampleElevation: vi.fn(async () => ({ value: -100, lowest: -200, highest: 0 })),
     areaQueue: new RequestQueue(4),
     sampleQueue: new RequestQueue(4),
@@ -230,7 +233,7 @@ describe('InspectorStore, shapes', () => {
     store.pauseAreas()
     store.sync([square(10, 10)])
     await settle()
-    expect(deps.fetchShapeStatistics).not.toHaveBeenCalled()
+    expect(deps.areaQueue.size).toEqual({ queued: 2, running: 0 })
     expect(store.get('s')!.status).toBe('computing')
 
     store.resumeAreas()
@@ -313,6 +316,39 @@ describe('InspectorStore, shapes', () => {
     expect(store.get('sliver')!.areaKm2).toBeCloseTo(0.09, 2)
     expect(deps.fetchShapeStatistics).toHaveBeenCalled()
     expect(store.get('sliver')!.lines.global).toMatchObject({ value: 5 })
+  })
+
+  it('sends each tiler request of a line through the queue in its own turn, so one slot cannot hold up a line', async () => {
+    const { store } = setup({
+      areaQueue: new RequestQueue(1),
+      fetchShapeStatistics: vi.fn(async (_filename: string, _ring: LonLat[], schedule: Schedule) => {
+        await schedule(async () => 'info')
+        return schedule(async () => shapeStats(5))
+      }),
+    })
+    store.sync([square(10, 10)])
+    await settle()
+    expect(store.get('s')).toMatchObject({ status: 'ready', done: 3 })
+  })
+
+  it('adds the share read of each line still computing to the progress, until that line is done', async () => {
+    let release!: () => void
+    const gate = new Promise<void>(resolve => { release = resolve })
+    const { store } = setup({
+      fetchShapeStatistics: vi.fn(async (filename: string, _ring: LonLat[], _schedule: Schedule, onProgress?: (read: number, total: number) => void) => {
+        onProgress!(1, 4)
+        if (filename === 'global.tif') onProgress!(2, 4)
+        await gate
+        return shapeStats(5)
+      }),
+    })
+    store.sync([square(10, 10)])
+    await settle()
+    // The polar line lies outside the shape and is done at once
+    expect(store.get('s')).toMatchObject({ done: 1, partialDone: 0.75 })
+    release()
+    await settle()
+    expect(store.get('s')).toMatchObject({ status: 'ready', done: 3, partialDone: 0 })
   })
 
   it('finishes a shape without a ring at once', async () => {
@@ -443,7 +479,8 @@ describe('InspectorStore, lifecycle', () => {
     expect(store.get('s')).toBeUndefined()
     store.resumeAreas()
     await flush()
-    expect(deps.fetchShapeStatistics).not.toHaveBeenCalled()
+    expect(deps.areaQueue.size).toEqual({ queued: 0, running: 0 })
+    expect(store.get('s')).toBeUndefined()
   })
 
   it('drops a line deleted while its samples are read, without an error', async () => {

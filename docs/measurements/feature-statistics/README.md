@@ -22,9 +22,11 @@ by default. On Clementine (100 m pixels) the time grows with area: 5.4 s for
 an 8° box, which puts a 20° box near the proxy's 30 s timeout. At 1024 the time stays
 near 1 s and mean, p15 and p85 move by 0.03 wt% at most. This replaces the
 size cap listed as future work. The overviews are built with average
-resampling, so a capped read keeps the mean exact and narrows only the
-extremes: lowest and highest move inward by up to 1.2 wt% on the boxes
-tested.
+resampling, so on a file without gaps a capped read keeps the mean and narrows
+only the extremes: lowest and highest move inward by up to 1.2 wt% on the boxes
+tested. Next to nodata the mean drifts, by 2.35% on Shi FeO and 6.34% on Shi
+TiO2 for a 200 km circle at 60°S; reading native pixels in pieces removes the
+drift (`docs/measurements/read-cap-accuracy/`).
 
 **The whole Moon statistics are close enough.** `LayerStatsService` reads an
 overview capped at 1024 pixels. Against a read at 4096, the p15 to p85 width

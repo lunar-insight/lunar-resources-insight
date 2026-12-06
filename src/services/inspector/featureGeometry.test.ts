@@ -19,19 +19,24 @@ import {
   isInsideBounds,
   isInsideRing,
   boundsIntersect,
+  cutRing,
+  degreeRingAreaKm2,
+  STRIP_COLUMNS,
+  STRIP_ROWS,
+  type FileGrid,
+  type LonLat,
   ringBounds,
   lineLengthM,
   localShape,
   project,
   ringAreaKm2,
   ringCenter,
-  ringExtentKm,
+  ringCrossesItself,
   ringHoldsPole,
-  ringNearMeridian,
   ringParts,
   sampleLine,
   shapeBounds,
-  shapeParts,
+  shapeStrips,
   shapeRing,
   shapeWord,
   subdivideRing,
@@ -280,7 +285,7 @@ describe('rings across the 180° meridian', () => {
   it('inserts the crossing vertices at the interpolated latitude', () => {
     const slanted = [{ lon: 179, lat: 0 }, { lon: -179, lat: 2 }, { lon: 179, lat: 4 }]
     const [west, east] = ringParts(slanted)
-    expect(west).toEqual([{ lon: 179, lat: 0 }, { lon: 180, lat: 1 }, { lon: 180, lat: 3 }, { lon: 179, lat: 4 }])
+    expect(west).toEqual([{ lon: 180, lat: 3 }, { lon: 179, lat: 4 }, { lon: 179, lat: 0 }, { lon: 180, lat: 1 }])
     expect(east).toEqual([{ lon: -180, lat: 1 }, { lon: -179, lat: 2 }, { lon: -180, lat: 3 }])
   })
 
@@ -422,42 +427,6 @@ describe('shapes read in a local projection', () => {
     localShape(crossing).geojson.geometry.coordinates[0].forEach(([x]) => expect(Math.abs(x)).toBeLessThan(40_000))
   })
 
-  it('splits a shape into parts in degrees at 180°, each with its area', () => {
-    const parts = shapeParts(crossing)
-    expect(parts.map(part => part.geojson.geometry.coordinates[0])).toEqual([
-      [[179.5, -1], [180, -1], [180, 1], [179.5, 1], [179.5, -1]],
-      [[-180, -1], [-179.5, -1], [-179.5, 1], [-180, 1], [-180, -1]],
-    ])
-    expect(parts[0].areaKm2).toBeCloseTo(parts[1].areaKm2, 3)
-    expect((parts[0].areaKm2 + parts[1].areaKm2) / ringAreaKm2(crossing)).toBeCloseTo(1, 4)
-    expect(parts.map(part => part.heightDegrees)).toEqual([2, 2])
-  })
-
-  it('gives no height to a part of a ring on one parallel', () => {
-    const flat = [{ lon: 179.6, lat: 45 }, { lon: -179.7, lat: 45 }, { lon: -179.4, lat: 45 }]
-    expect(shapeParts(flat).map(part => part.heightDegrees)).toEqual([0, 0])
-  })
-
-  it('gives a ring not crossing one part', () => {
-    const parts = shapeParts(square)
-    expect(parts).toHaveLength(1)
-    expect(parts[0].geojson.geometry.coordinates[0]).toHaveLength(5)
-  })
-
-  it('tells a ring reaching close to 180° from the others', () => {
-    expect(ringNearMeridian(crossing)).toBe(true)
-    expect(ringNearMeridian(square)).toBe(false)
-    expect(ringNearMeridian([{ lon: 179.995, lat: 0 }, { lon: 179, lat: 0 }, { lon: 179, lat: 1 }])).toBe(true)
-    expect(ringNearMeridian([{ lon: -179.995, lat: 0 }, { lon: -179, lat: 0 }, { lon: -179, lat: 1 }])).toBe(true)
-    expect(ringNearMeridian([{ lon: 179.9, lat: 0 }, { lon: 179, lat: 0 }, { lon: 179, lat: 1 }])).toBe(false)
-    expect(ringNearMeridian(nearPole[0].ring)).toBe(false)
-  })
-
-  it('measures the longer side of a ring on the ground', () => {
-    expect(ringExtentKm(crossing)).toBeCloseTo(2 * kmPerDegree, -1)
-    expect(ringExtentKm(circleRing({ lon: 0, lat: 0 }, 100_000))).toBeCloseTo(200, 0)
-  })
-
   it('bounds a ring around a pole by every longitude up to that pole', () => {
     expect(shapeBounds(nearPole[0].ring)).toEqual([[-180, -90, 180, -87]])
     const north = nearPole[1].ring.map(p => ({ lon: p.lon, lat: -p.lat }))
@@ -478,5 +447,155 @@ describe('coordinate formatting', () => {
 
   it('builds rings with the given vertex count', () => {
     expect(circleRing({ lon: 0, lat: 0 }, 1000, 8)).toHaveLength(8)
+  })
+})
+
+describe('cutRing', () => {
+  // A U open to the north, and the same turned upside down
+  const cup = [[0, 0], [3, 0], [3, 3], [2, 3], [2, 1], [1, 1], [1, 3], [0, 3]].map(([lon, lat]) => ({ lon, lat }))
+  const arch = [[0, 0], [1, 0], [1, 2], [2, 2], [2, 0], [3, 0], [3, 3], [0, 3]].map(([lon, lat]) => ({ lon, lat }))
+  const box = (piece: LonLat[]) => ringBounds(piece)
+
+  it('keeps a ring on the kept side whole, and drops one on the other side', () => {
+    expect(cutRing(cup, 'lat', -1, 1)).toEqual([cup])
+    expect(cutRing(cup, 'lat', -1, -1)).toEqual([])
+  })
+
+  it('keeps the arms of a concave ring apart, with no edge along the line between them', () => {
+    const pieces = cutRing(cup, 'lat', 2, 1)
+    expect(pieces.map(box)).toEqual([[2, 2, 3, 3], [0, 2, 1, 3]])
+    expect(pieces[0]).toEqual([{ lon: 3, lat: 2 }, { lon: 3, lat: 3 }, { lon: 2, lat: 3 }, { lon: 2, lat: 2 }])
+  })
+
+  it('joins the runs of one piece along the line', () => {
+    const pieces = cutRing(arch, 'lat', 1, 1)
+    expect(pieces).toHaveLength(1)
+    expect(degreeRingAreaKm2(pieces[0])).toBeCloseTo(degreeRingAreaKm2([
+      { lon: 0, lat: 1 }, { lon: 3, lat: 1 }, { lon: 3, lat: 3 }, { lon: 0, lat: 3 },
+    ]) - degreeRingAreaKm2([{ lon: 1, lat: 1 }, { lon: 2, lat: 1 }, { lon: 2, lat: 2 }, { lon: 1, lat: 2 }]), 6)
+  })
+
+  it('cuts along a meridian, keeping the west side', () => {
+    const pieces = cutRing(arch, 'lon', 1.5, -1)
+    expect(pieces.map(box)).toEqual([[0, 0, 1.5, 3]])
+  })
+
+  it('leaves a piece with no area where a ring touches the line from the other side', () => {
+    const touching = [{ lon: 0, lat: 0 }, { lon: 2, lat: 0 }, { lon: 1, lat: 1 }]
+    expect(cutRing(touching, 'lat', 1, 1)).toEqual([[{ lon: 1, lat: 1 }, { lon: 1, lat: 1 }, { lon: 1, lat: 1 }]])
+  })
+})
+
+describe('ringCrossesItself', () => {
+  const ring = (points: number[][]) => points.map(([lon, lat]) => ({ lon, lat }))
+
+  it('finds two edges crossing', () => {
+    expect(ringCrossesItself(ring([[10, 10], [11, 11], [11, 10], [10, 11]]))).toBe(true)
+    expect(ringCrossesItself(ring([[0, 0], [4, 0], [4, 2], [1, -1], [0, 2]]))).toBe(true)
+  })
+
+  it('finds none in a convex or concave ring, nor in a circle', () => {
+    expect(ringCrossesItself(ring([[10, 10], [11, 10], [11, 11], [10, 11]]))).toBe(false)
+    expect(ringCrossesItself(ring([[20, 10], [21, 10], [21, 11], [20.7, 11], [20.7, 10.3], [20.3, 10.3], [20.3, 11], [20, 11]]))).toBe(false)
+    expect(ringCrossesItself(circleRing({ lon: 40, lat: -60 }, 200_000))).toBe(false)
+  })
+
+  it('reads a ring across 180° in continuous longitudes', () => {
+    expect(ringCrossesItself(ring([[179, 0], [-179, 0], [-179, 1], [179, 1]]))).toBe(false)
+    expect(ringCrossesItself(ring([[179, 0], [-179, 1], [-179, 0], [179, 1]]))).toBe(true)
+  })
+})
+
+describe('degreeRingAreaKm2', () => {
+  const radiusKm = MOON_RADIUS_M / 1000
+  const oneDegree = Math.PI / 180
+
+  it('measures a box between meridians and parallels exactly', () => {
+    const box = [{ lon: 0, lat: 0 }, { lon: 1, lat: 0 }, { lon: 1, lat: 1 }, { lon: 0, lat: 1 }]
+    expect(degreeRingAreaKm2(box) / (radiusKm ** 2 * oneDegree * Math.sin(oneDegree))).toBeCloseTo(1, 12)
+  })
+
+  it('measures a ring with an edge straight in degrees exactly, either way round', () => {
+    const triangle = [{ lon: 0, lat: 0 }, { lon: 1, lat: 0 }, { lon: 0, lat: 1 }]
+    const exact = radiusKm ** 2 * (1 - Math.cos(oneDegree))
+    expect(degreeRingAreaKm2(triangle) / exact).toBeCloseTo(1, 12)
+    expect(degreeRingAreaKm2([...triangle].reverse()) / exact).toBeCloseTo(1, 12)
+  })
+})
+
+describe('shapeStrips', () => {
+  // The grid of Shi 2026: 2⁻⁹° pixels from 180°W and 65°N to 65°S
+  const shi: FileGrid = { west: -180, north: 65, pixelWidth: 1 / 512, pixelHeight: 1 / 512, width: 184320, height: 66560 }
+  const ring = (points: number[][]) => points.map(([lon, lat]) => ({ lon, lat }))
+  const coordinates = (strip: { geojson: { geometry: { coordinates: number[][][] } } }) => strip.geojson.geometry.coordinates[0]
+  const bounds = (strip: Parameters<typeof coordinates>[0]) => {
+    const points = coordinates(strip)
+    const lons = points.map(p => p[0])
+    const lats = points.map(p => p[1])
+    return [Math.min(...lons), Math.min(...lats), Math.max(...lons), Math.max(...lats)]
+  }
+  const inset = 0.001 / 512
+  const rowHeight = STRIP_ROWS / 512
+  const columnWidth = STRIP_COLUMNS / 512
+
+  it('cuts a shape into closed strips of the file grid that add up to its area', () => {
+    const shape = shapeStrips(ring([[0, 0], [10, 0], [10, 0.3], [0, 0.3]]), shi)
+    expect(shape.strips).toHaveLength(6)
+    expect(shape.boxPixels).toBeCloseTo(10 * 512, 6)
+    shape.strips.forEach(strip => {
+      const points = coordinates(strip)
+      expect(points[points.length - 1]).toEqual(points[0])
+      const [west, south, east, north] = bounds(strip)
+      expect(north - south).toBeLessThanOrEqual(rowHeight)
+      expect(east - west).toBeLessThanOrEqual(columnWidth)
+    })
+    const total = shape.strips.reduce((sum, strip) => sum + strip.areaKm2, 0)
+    expect(total / shape.areaKm2).toBeCloseTo(1, 9)
+  })
+
+  it('aligns strips to the rows and columns of the grid, edges on a box moved inward', () => {
+    const strips = shapeStrips(ring([[0, 0], [10, 0], [10, 0.3], [0, 0.3]]), shi).strips.map(bounds)
+    // Rows from 65°N in steps of 64 rows meet the equator; columns from 180°W in steps of 4096 do not meet 0°
+    expect(strips).toContainEqual([0, inset, 4 - inset, rowHeight - inset])
+    expect(strips.some(([west, south]) => west === 4 + inset && south === inset)).toBe(true)
+  })
+
+  it('counts the part of a shape beyond the file in its area, with no strip there', () => {
+    const shape = shapeStrips(ring([[0, -64.9], [0.5, -64.9], [0.5, -65.1], [0, -65.1]]), shi)
+    const total = shape.strips.reduce((sum, strip) => sum + strip.areaKm2, 0)
+    expect(total / shape.areaKm2).toBeCloseTo(0.5, 2)
+    shape.strips.forEach(strip => expect(bounds(strip)[1]).toBeCloseTo(-65 + inset, 9))
+  })
+
+  it('splits a shape at 180° and keeps its strips inside the file edges', () => {
+    const shape = shapeStrips(ring([[179.9, 0.01], [-179.9, 0.01], [-179.9, 0.1], [179.9, 0.1]]), shi)
+    expect(shape.strips).toHaveLength(2)
+    expect(shape.strips.map(strip => bounds(strip)[2])).toContain(180 - inset)
+    expect(shape.strips.map(strip => bounds(strip)[0])).toContain(-180 + inset)
+    expect(shape.boxPixels).toBeCloseTo(0.2 * 512, 6)
+  })
+
+  it('reads the arms of a concave shape apart', () => {
+    // A cup whose arms rise past the row band edge at 0.125°
+    const cup = ring([[0, 0.05], [0.3, 0.05], [0.3, 0.2], [0.2, 0.2], [0.2, 0.1], [0.1, 0.1], [0.1, 0.2], [0, 0.2]])
+    const strips = shapeStrips(cup, shi).strips
+    expect(strips).toHaveLength(3)
+    const arms = strips.map(bounds).filter(([, south]) => south > 0.12).sort((a, b) => a[0] - b[0])
+    expect(arms).toHaveLength(2)
+    ;[[0, 0.1], [0.2, 0.3]].forEach(([west, east], i) => {
+      expect(arms[i][0]).toBeCloseTo(west, 9)
+      expect(arms[i][2]).toBeCloseTo(east, 9)
+    })
+  })
+
+  it('drops strips too thin to read', () => {
+    expect(shapeStrips(ring([[0, 0.01], [1, 0.01], [1, 0.01 + 1e-5], [0, 0.01 + 1e-5]]), shi).strips).toEqual([])
+    expect(shapeStrips(ring([[0.01, 0], [0.01 + 1e-5, 0], [0.01 + 1e-5, 1], [0.01, 1]]), shi).strips).toEqual([])
+  })
+
+  it('reads no strip for a shape beyond the file', () => {
+    const shape = shapeStrips(ring([[0, 66], [1, 66], [1, 67], [0, 67]]), shi)
+    expect(shape.strips).toEqual([])
+    expect(shape.areaKm2).toBeGreaterThan(0)
   })
 })

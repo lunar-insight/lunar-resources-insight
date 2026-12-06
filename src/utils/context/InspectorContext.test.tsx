@@ -114,6 +114,18 @@ describe('hooks', () => {
     expect(result.current?.kind).toBe('point')
   })
 
+  it('does not re-render on results of another feature', () => {
+    const store = fakeStore({ a: makeResults('point') })
+    const wrapper = ({ children }: { children: React.ReactNode }) => (
+      <FeaturesProvider><InspectorProvider store={store}>{children}</InspectorProvider></FeaturesProvider>
+    )
+    let renders = 0
+    renderHook(() => { renders++; return useFeatureResults('a') }, { wrapper })
+    const before = renders
+    act(() => store.set('b', makeResults('point')))
+    expect(renders).toBe(before)
+  })
+
   it('counts stored whole Moon statistics', () => {
     const { result } = renderHook(() => useLayerStatsVersion())
     expect(result.current).toBe(0)

@@ -107,12 +107,17 @@ export default defineConfig(({ mode }) => ({
       // The mini viewer stays fully covered, file by file.
       thresholds: {
         'src/services/inspector/featureGeometry.ts': { 100: true },
+        'src/services/inspector/inspectorRequests.ts': { 100: true },
+        'src/services/inspector/inspectorStatistics.ts': { 100: true },
+        'src/services/inspector/InspectorStore.ts': { 100: true },
+        'src/services/inspector/inspectorCsv.ts': { 100: true },
         'src/services/inspector/showOnMap.ts': { 100: true },
         'src/services/inspector/pictureGeometry.ts': { 100: true },
         'src/services/inspector/pictureValues.ts': { 100: true },
         'src/services/inspector/PictureStore.ts': { 100: true },
         'src/components/inspector/ShowOnMap/**': { 100: true },
         'src/components/inspector/MiniViewer/**': { 100: true },
+        'src/components/inspector/InspectorWindow/**': { 100: true },
       },
     },
     // The Inspector window tests take about 2 s alone and over 5 s (the default)

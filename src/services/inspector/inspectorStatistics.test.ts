@@ -336,106 +336,121 @@ describe('statisticsOfSamples', () => {
 })
 
 describe('mergePartStatistics', () => {
-  const FINE = 1200
-  const edges = Array.from({ length: FINE + 1 }, (_, i) => 2 + (i * 6) / FINE)
-  const fine = (bins: Record<number, number>) => ({
-    counts: Array.from({ length: FINE }, (_, i) => bins[i] ?? 0),
-    edges,
+  // A histogram in equal bins from `min` to `max`, as the tiler gives one without a range
+  const own = (min: number, max: number, counts: number[]) => ({
+    counts,
+    edges: [...counts.map((_, i) => min + ((max - min) * i) / counts.length), max],
   })
-  const stats = (over: Partial<FeatureStatistics>): FeatureStatistics => ({
-    mean: 5, median: 5, std: 0, min: 2, max: 8, p15: 2, p85: 8, count: 100, coverage: 100, ...over,
-  })
+  const part = (areaKm2: number, over: Partial<FeatureStatistics> = {}) => {
+    const min = over.min ?? 2
+    const max = over.max ?? 8
+    return {
+      areaKm2,
+      stats: {
+        mean: 5, median: 5, std: 0, p15: 2, p85: 8, count: 100, coverage: 100,
+        ...over,
+        min,
+        max,
+        histogram: over.histogram ?? own(min, max, [1]),
+      },
+    }
+  }
+  const shares = (merged: FeatureStatistics | null) => {
+    const counts = merged!.histogram!.counts
+    const total = counts.reduce((a, b) => a + b, 0)
+    return counts.map(c => c / total)
+  }
 
-  it('weights each part by the ground it holds, not by its pixels', () => {
+  it('weights each strip by the ground it holds, not by its pixels', () => {
     const merged = mergePartStatistics([
-      { areaKm2: 30, stats: stats({ mean: 4, count: 900 }), fine: fine({ 0: 900 }) },
-      { areaKm2: 10, stats: stats({ mean: 8, count: 10 }), fine: fine({ 1199: 10 }) },
-    ], 40, 12)
+      part(30, { mean: 4, count: 900, min: 2, max: 2.5, histogram: own(2, 2.5, [900]) }),
+      part(10, { mean: 8, count: 10, min: 7.5, max: 8, histogram: own(7.5, 8, [10]) }),
+    ], 40, 12)!
     expect(merged.mean).toBe(5)
     expect(merged.count).toBe(910)
     expect(merged.coverage).toBe(100)
-    const shares = merged.histogram!.counts.map(c => c / merged.histogram!.counts.reduce((a, b) => a + b, 0))
-    expect(shares[0]).toBeCloseTo(0.75)
-    expect(shares[11]).toBeCloseTo(0.25)
+    expect(shares(merged)[0]).toBeCloseTo(0.75)
+    expect(shares(merged)[11]).toBeCloseTo(0.25)
   })
 
   it('counts only the ground holding data', () => {
-    const merged = mergePartStatistics([
-      { areaKm2: 10, stats: stats({ mean: 4, coverage: 50 }), fine: fine({ 0: 1 }) },
-      { areaKm2: 10, stats: stats({ mean: 8 }), fine: fine({ 1199: 1 }) },
-    ], 20, 12)
+    const merged = mergePartStatistics([part(10, { mean: 4, coverage: 50 }), part(10, { mean: 8 })], 20, 12)!
     expect(merged.coverage).toBe(75)
     expect(merged.mean).toBeCloseTo((5 * 4 + 10 * 8) / 15)
   })
 
-  it('pools the spread within and between parts', () => {
-    const merged = mergePartStatistics([
-      { areaKm2: 10, stats: stats({ mean: 4, std: 1 }), fine: fine({ 0: 1 }) },
-      { areaKm2: 10, stats: stats({ mean: 6, std: 1 }), fine: fine({ 1199: 1 }) },
-    ], 20, 12)
+  it('pools the spread within and between strips', () => {
+    const merged = mergePartStatistics([part(10, { mean: 4, std: 1 }), part(10, { mean: 6, std: 1 })], 20, 12)!
     expect(merged.std).toBeCloseTo(Math.sqrt(2))
   })
 
-  it('takes the extremes of both parts', () => {
-    const merged = mergePartStatistics([
-      { areaKm2: 1, stats: stats({ min: 2, max: 5 }), fine: fine({ 0: 1 }) },
-      { areaKm2: 1, stats: stats({ min: 4, max: 8 }), fine: fine({ 1199: 1 }) },
-    ], 2, 12)
+  it('takes the extremes of all strips', () => {
+    const merged = mergePartStatistics([part(1, { min: 2, max: 5 }), part(1, { min: 4, max: 8 })], 2, 12)!
     expect([merged.min, merged.max]).toEqual([2, 8])
   })
 
-  it('reads the median and percentiles from the merged histogram', () => {
-    // 100 units evenly over the first half of the range in one part, the second half in the other
-    const half = (from: number) => Object.fromEntries(Array.from({ length: 600 }, (_, i) => [from + i, 1]))
+  it('reads the median and percentiles from the strips spread over the shape range', () => {
+    // Even over 2 to 5 in one strip, over 5 to 8 in the other
     const merged = mergePartStatistics([
-      { areaKm2: 1, stats: stats({}), fine: fine(half(0)) },
-      { areaKm2: 1, stats: stats({}), fine: fine(half(600)) },
-    ], 2, 12)
+      part(1, { min: 2, max: 5, histogram: own(2, 5, [1, 1, 1]) }),
+      part(1, { min: 5, max: 8, histogram: own(5, 8, [1, 1, 1]) }),
+    ], 2, 12)!
     expect(merged.median).toBeCloseTo(5, 6)
     expect(merged.p15).toBeCloseTo(2.9, 6)
     expect(merged.p85).toBeCloseTo(7.1, 6)
   })
 
-  it('stays within the extremes for a shape holding one value', () => {
-    const narrow = Array.from({ length: FINE + 1 }, (_, i) => 4.5 + i / FINE)
-    const one = { counts: Array.from({ length: FINE }, (_, i) => (i === 600 ? 1 : 0)), edges: narrow }
+  it('spreads a strip bin over the fine bins it overlaps, edges held to its extremes', () => {
     const merged = mergePartStatistics([
-      { areaKm2: 1, stats: stats({ min: 5, max: 5 }), fine: one },
-      { areaKm2: 1, stats: stats({ min: 5, max: 5 }), fine: one },
-    ], 2, 12)
+      part(1, { histogram: { counts: [3, 1], edges: [1.9999, 5, 8.0001] } }),
+    ], 1, 12)!
+    shares(merged).forEach((share, i) => expect(share).toBeCloseTo(i < 6 ? 0.75 / 6 : 0.25 / 6, 9))
+  })
+
+  it('puts a strip holding one value in the bin of that value', () => {
+    const merged = mergePartStatistics([
+      part(2, { min: 2, max: 8, histogram: own(2, 8, [1]) }),
+      part(1, { min: 5.2, max: 5.2 }),
+      part(1, { min: 8, max: 8 }),
+    ], 4, 12)!
+    // Of 4 in all: 2 spread evenly over the 12 bins, 1 at 5.2 and 1 at 8
+    expect(shares(merged)[6]).toBeCloseTo(1 / 24 + 1 / 4, 9)
+    expect(shares(merged)[11]).toBeCloseTo(1 / 24 + 1 / 4, 9)
+  })
+
+  it('stays within the extremes for a shape holding one value', () => {
+    const merged = mergePartStatistics([part(1, { min: 5, max: 5 }), part(1, { min: 5, max: 5 })], 2, 12)!
     expect([merged.p15, merged.median, merged.p85]).toEqual([5, 5, 5])
   })
 
   it('groups the fine bins into the bins shown, edges included', () => {
-    const merged = mergePartStatistics([
-      { areaKm2: 1, stats: stats({}), fine: fine({ 0: 1, 99: 1, 100: 2 }) },
-      { areaKm2: 1, stats: stats({}), fine: fine({ 1199: 4 }) },
-    ], 2, 12)
-    const { counts, edges: shown } = merged.histogram!
+    const { counts, edges } = mergePartStatistics([part(1), part(1)], 2, 12)!.histogram!
     expect(counts).toHaveLength(12)
-    expect(shown).toHaveLength(13)
-    expect(shown[0]).toBe(2)
-    expect(shown[1]).toBeCloseTo(2.5)
-    expect(shown[12]).toBe(8)
-    expect(counts[0]).toBeCloseTo(counts[1])
-    expect(counts[11]).toBeCloseTo(counts[0] * 2)
+    expect(edges).toHaveLength(13)
+    expect(edges[0]).toBe(2)
+    expect(edges[1]).toBeCloseTo(2.5)
+    expect(edges[12]).toBe(8)
+    counts.forEach(count => expect(count).toBeCloseTo(2 / 12))
   })
 
-  it('reads a part with an empty histogram as holding no bars', () => {
+  it('reads a strip with an empty histogram as holding no bars', () => {
     const merged = mergePartStatistics([
-      { areaKm2: 1, stats: stats({ mean: 4 }), fine: fine({}) },
-      { areaKm2: 1, stats: stats({ mean: 6 }), fine: fine({ 600: 1 }) },
-    ], 2, 12)
+      part(1, { mean: 4, histogram: own(2, 8, [0]) }),
+      part(1, { mean: 6, histogram: own(2, 8, [0, 1, 0]) }),
+    ], 2, 12)!
     expect(merged.mean).toBe(5)
     expect(merged.histogram!.counts.reduce((a, b) => a + b, 0)).toBeCloseTo(1)
+    expect(merged.median).toBeCloseTo(5, 6)
   })
 
   it('falls to the top of the range when no bar holds anything', () => {
-    const merged = mergePartStatistics([
-      { areaKm2: 1, stats: stats({}), fine: fine({}) },
-      { areaKm2: 1, stats: stats({}), fine: fine({}) },
-    ], 2, 12)
-    expect(merged.median).toBe(8)
+    const empty = own(2, 8, [0])
+    expect(mergePartStatistics([part(1, { histogram: empty }), part(1, { histogram: empty })], 2, 12)!.median).toBe(8)
+  })
+
+  it('has no statistics without ground holding data', () => {
+    expect(mergePartStatistics([part(1, { coverage: 0 })], 1, 12)).toBeNull()
+    expect(mergePartStatistics([], 1, 12)).toBeNull()
   })
 })
 

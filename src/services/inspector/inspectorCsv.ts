@@ -30,10 +30,10 @@ function status(result?: LineResult): string {
   return 'ok';
 }
 
-// Shape statistics come from an overview capped in size; a point reads the file itself.
+// A point reads the file itself; a shape reads it in strips, or in a read capped in size.
 function readAt(kind: FeatureResults['kind'], result?: LineResult): string {
   if (!result || result.value === undefined) return '';
-  if (kind === 'point') return 'full resolution';
+  if (kind === 'point' || result.stats?.fullResolution) return 'full resolution';
   if (kind === 'line') return `${result.profile.length} point samples`;
   return `overview capped at ${SHAPE_MAX_SIZE} px`;
 }

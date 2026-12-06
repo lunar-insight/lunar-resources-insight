@@ -31,6 +31,7 @@ import {
   fetchShapeStatistics,
   sampleElevation,
   type Elevation,
+  type Schedule,
 } from './inspectorRequests';
 import { PictureStore } from './PictureStore';
 import { CanceledError, RequestQueue } from './RequestQueue';
@@ -60,6 +61,8 @@ export interface FeatureResults {
   /** Dataset lines finished, out of `total`. */
   done: number;
   total: number;
+  /** The share read so far of each line still computing, summed, in lines. Shapes read in strips only. */
+  partialDone?: number;
   lines: Record<string, LineResult>;
   /** Requests that failed after their retry. */
   failedRequests: number;
@@ -76,7 +79,12 @@ export interface InspectorDependencies {
   fetchResolution: (stac?: string) => Promise<number | undefined>;
   fetchClip: (stac?: string) => Promise<ClippedRange | undefined>;
   fetchPointValues: (filenames: string[], position: LonLat, signal?: AbortSignal) => Promise<Map<string, number | null>>;
-  fetchShapeStatistics: (filename: string, ring: LonLat[], signal?: AbortSignal) => Promise<FeatureStatistics | null>;
+  fetchShapeStatistics: (
+    filename: string,
+    ring: LonLat[],
+    schedule: Schedule,
+    onProgress?: (read: number, total: number) => void,
+  ) => Promise<FeatureStatistics | null>;
   sampleElevation: (positions: LonLat[], outline?: LonLat[]) => Promise<Elevation | null>;
   /** Shape requests share the tile instance: at most 4 at once, paused while the camera moves. */
   areaQueue: RequestQueue;
@@ -328,11 +336,20 @@ export class InspectorStore {
     const elevation = this.elevation(gridInsideRing(ring), update, ring);
 
     const partBounds = shapeBounds(ring);
-    const setLine = (lineId: string, result: LineResult, failed = false) => update(current => ({
-      lines: { ...current.lines, [lineId]: result },
-      done: current.done + 1,
-      failedRequests: current.failedRequests + (failed ? 1 : 0),
-    }));
+    const shares = new Map<string, number>();
+    const partialDone = () => [...shares.values()].reduce((sum, share) => sum + share, 0);
+    const setLine = (lineId: string, result: LineResult, failed = false) => {
+      shares.delete(lineId);
+      update(current => ({
+        lines: { ...current.lines, [lineId]: result },
+        done: current.done + 1,
+        failedRequests: current.failedRequests + (failed ? 1 : 0),
+        partialDone: partialDone(),
+      }));
+    };
+    // Each tiler request of a line takes its own turn in the queue, so a line
+    // never holds a slot while waiting on its other requests.
+    const schedule: Schedule = task => this.deps.areaQueue.run(feature.id, task);
 
     const targets = await this.targets(center.lat);
     if (areaKm2 < MIN_AREA_KM2) {
@@ -346,8 +363,10 @@ export class InspectorStore {
         return;
       }
       try {
-        const stats = await this.deps.areaQueue.run(feature.id, signal =>
-          this.deps.fetchShapeStatistics(file.filename, ring, signal));
+        const stats = await this.deps.fetchShapeStatistics(file.filename, ring, schedule, (read, total) => {
+          shares.set(line.id, read / total);
+          update(() => ({ partialDone: partialDone() }));
+        });
         if (!stats) {
           setLine(line.id, { file, noData: 'inside', extent });
           return;

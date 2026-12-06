@@ -27,8 +27,10 @@ import {
   resetInspectorRequestCaches,
   sampleElevation,
   PointRequestError,
+  type Schedule,
 } from './inspectorRequests'
-import { circleRing, localShape, shapeParts, subdivideRing } from './featureGeometry'
+import { circleRing, localShape, shapeStrips, type FileGrid, type LonLat } from './featureGeometry'
+import { CanceledError, RequestQueue } from './RequestQueue'
 import { localCrs } from './pictureGeometry'
 
 const json = (body: unknown, status = 200) =>
@@ -239,209 +241,274 @@ describe('fetchPointValues', () => {
 
 describe('fetchShapeStatistics', () => {
   const ring = [{ lon: 10, lat: 10 }, { lon: 11, lat: 10 }, { lon: 11, lat: 11 }, { lon: 10, lat: 11 }]
+  const COARSE = { bounds: [-180, -90, 180, 90], width: 1000, height: 2000, crs: 'GEOGCS["Moon"]' }
+  const WIDE = { bounds: [-180, -65, 180, 65], width: 184320, height: 66560, crs: 'GEOGCS["Moon"]' }
+  const POLAR = { bounds: [-1267472, -1267472, 1267472, 1267472], width: 25290, height: 25290, crs: 'PROJCS["Moon"]' }
+  const GRID: FileGrid = { west: -180, north: 65, pixelWidth: 1 / 512, pixelHeight: 1 / 512, width: 184320, height: 66560 }
+  const NO_DATA = { mean: null as number | null, count: 0, valid_percent: 0 }
+  const b1 = (mean: number, over: Record<string, unknown> = {}) => ({
+    mean, median: mean, std: 1, min: 2, max: 8, count: 100, valid_percent: 100, percentile_15: 2, percentile_85: 8,
+    histogram: [[1, 1], [2, 5, 8]], ...over,
+  })
+  const feature = (stats: unknown) => ({ properties: { statistics: { b1: stats } } })
 
-  it('posts the shape in its local projection, with the read cap and two percentiles', async () => {
-    fetchMock.mockResolvedValue(json({
-      properties: { statistics: { b1: {
+  type Body = { type: string; features: unknown[] }
+  /** The file info, then every statistics request answered by `answer`, with its body and parameters. */
+  const tiler = (info: unknown, answer: (body: Body, params: URLSearchParams) => Promise<Response> | Response) =>
+    fetchMock.mockImplementation(async (url, init) => (url.includes('/cog/info')
+      ? json(info)
+      : answer(JSON.parse(init?.body as string), new URL(url, 'http://host').searchParams)))
+  const statisticsCalls = () => fetchMock.mock.calls.filter(([url]) => url.includes('/cog/statistics'))
+  const search = (call: number) => new URL(statisticsCalls()[call][0], 'http://host').searchParams
+  const body = (call: number) => JSON.parse(statisticsCalls()[call][1]?.body as string)
+  /** Every strip answered with the same statistics. */
+  const everyStrip = (stats: unknown) => (sent: Body) => json({ type: 'FeatureCollection', features: sent.features.map(() => feature(stats)) })
+  const box = (west: number, south: number, east: number, north: number): LonLat[] =>
+    [[west, south], [east, south], [east, north], [west, north]].map(([lon, lat]) => ({ lon, lat }))
+
+  describe('in a local projection', () => {
+    it('posts the shape in its local projection, with the read cap and two percentiles', async () => {
+      tiler(COARSE, () => json(feature({
         mean: 4.75, median: 4.8, std: 0.44, min: 3.6, max: 7.2, count: 576,
         valid_percent: 100, percentile_15: 4.4, percentile_85: 5,
         histogram: [[400, 176], [3.6, 5.4, 7.2]],
-      } } },
-    }))
+      })))
 
-    const stats = await fetchShapeStatistics('chemical_elements/th.tif', ring)
+      const stats = await fetchShapeStatistics('chemical_elements/th.tif', ring)
 
-    expect(stats).toEqual({
-      mean: 4.75, median: 4.8, std: 0.44, min: 3.6, max: 7.2, p15: 4.4, p85: 5, count: 576, coverage: 100,
-      histogram: { counts: [400, 176], edges: [3.6, 5.4, 7.2] },
-    })
-    const [url, init] = fetchMock.mock.calls[0]
-    expect(init?.method).toBe('POST')
-    const { crs, geojson } = localShape(ring)
-    expect(JSON.parse(init?.body as string)).toEqual(geojson)
-    const params = new URL(url, 'http://host').searchParams
-    expect(params.get('coord_crs')).toBe(crs)
-    expect(params.get('dst_crs')).toBe(crs)
-    expect(params.get('max_size')).toBe('1024')
-    expect(params.getAll('p')).toEqual(['15', '85'])
-    expect(params.get('histogram_bins')).toBe('12')
-    expect(params.get('url')).toMatch(/chemical_elements\/th\.tif$/)
-  })
-
-  it('drops a histogram that is not counts and one more edge', async () => {
-    const b1 = { mean: 5, median: 5, std: 1, min: 3, max: 7, count: 10, valid_percent: 100, percentile_15: 4, percentile_85: 6 }
-    for (const histogram of [[[1, 2], [3, 7]], [[1, 'x'], [3, 5, 7]], [[], [3]], 'none', [[1, 2]]]) {
-      fetchMock.mockResolvedValueOnce(json({ properties: { statistics: { b1: { ...b1, histogram } } } }))
-      expect(await fetchShapeStatistics('f.tif', ring)).not.toHaveProperty('histogram')
-    }
-  })
-
-  it('returns null for a shape holding no data', async () => {
-    fetchMock.mockResolvedValue(json({ properties: { statistics: { b1: { mean: null, count: 0, valid_percent: 0 } } } }))
-    expect(await fetchShapeStatistics('f.tif', ring)).toBeNull()
-  })
-
-  it('retries a failed request once', async () => {
-    fetchMock
-      .mockResolvedValueOnce(json({}, 502))
-      .mockResolvedValueOnce(json({ properties: { statistics: { b1: {
-        mean: 5, median: 5, std: 1, min: 3, max: 7, count: 10, valid_percent: 100, percentile_15: 4, percentile_85: 6,
-      } } } }))
-    expect(await fetchShapeStatistics('f.tif', ring)).toMatchObject({ mean: 5, coverage: 100 })
-    expect(fetchMock).toHaveBeenCalledTimes(2)
-  })
-
-  it('fails after the retry fails too', async () => {
-    fetchMock.mockResolvedValue(json({}, 502))
-    await expect(fetchShapeStatistics('f.tif', ring)).rejects.toThrow('HTTP 502')
-    expect(fetchMock).toHaveBeenCalledTimes(2)
-  })
-
-  it('does not retry an aborted request', async () => {
-    const controller = new AbortController()
-    fetchMock.mockImplementation(async () => {
-      controller.abort()
-      throw new DOMException('aborted', 'AbortError')
-    })
-    await expect(fetchShapeStatistics('f.tif', ring, controller.signal)).rejects.toThrow('aborted')
-    expect(fetchMock).toHaveBeenCalledTimes(1)
-  })
-
-  describe('a shape at 180°', () => {
-    const crossing = [{ lon: 179.5, lat: -1 }, { lon: -179.5, lat: -1 }, { lon: -179.5, lat: 1 }, { lon: 179.5, lat: 1 }]
-    const large = circleRing({ lon: 180, lat: 0 }, 300_000)
-    const WIDE = { bounds: [-180, -65, 180, 65], width: 184320, crs: 'GEOGCS["Moon"]' }
-    const b1 = (mean: number, min: number, max: number, histogram?: [number[], number[]], valid = 100) => ({
-      properties: { statistics: { b1: {
-        mean, median: mean, std: 1, min, max, count: 100, valid_percent: valid, percentile_15: min, percentile_85: max,
-        ...(histogram ? { histogram } : {}),
-      } } },
-    })
-    const fine = (bin: number): [number[], number[]] => [
-      Array.from({ length: 1200 }, (_, i) => (i === bin ? 100 : 0)),
-      Array.from({ length: 1201 }, (_, i) => 2 + (i * 6) / 1200),
-    ]
-    const search = (call: number) => new URL(fetchMock.mock.calls[call][0], 'http://host').searchParams
-    const body = (call: number) => JSON.parse(fetchMock.mock.calls[call][1]?.body as string)
-
-    it('reads a wide global file in two parts of its own grid, and merges them', async () => {
-      fetchMock
-        .mockResolvedValueOnce(json(WIDE))
-        .mockResolvedValueOnce(json(b1(4, 2, 5)))
-        .mockResolvedValueOnce(json(b1(6, 5, 8)))
-        .mockResolvedValueOnce(json(b1(4, 2, 5, fine(300))))
-        .mockResolvedValueOnce(json(b1(6, 5, 8, fine(900))))
-
-      const stats = await fetchShapeStatistics('wide-both.tif', crossing)
-
-      expect(stats).toMatchObject({ min: 2, max: 8, count: 200 })
-      expect(stats!.mean).toBeCloseTo(5, 9)
-      expect(stats!.coverage).toBeCloseTo(100, 9)
-      expect(stats!.histogram!.counts).toHaveLength(12)
-      expect(fetchMock).toHaveBeenCalledTimes(5)
-      expect(search(1).get('coord_crs')).toBe('IAU_2015:30100')
-      expect(search(1).has('dst_crs')).toBe(false)
-      expect(search(1).get('histogram_bins')).toBe('12')
-      // Edges in degrees follow the geodesics, a vertex every 0.05°
-      const parts = shapeParts(subdivideRing(crossing, 0.05))
-      expect(body(1)).toEqual(parts[0].geojson)
-      expect(body(2)).toEqual(parts[1].geojson)
-      expect(body(1).geometry.coordinates[0].length).toBeGreaterThan(40)
-      expect(search(3).get('histogram_bins')).toBe('1200')
-      expect(search(3).get('histogram_range')).toBe('2,8')
-      expect(search(4).get('histogram_range')).toBe('2,8')
-      expect(body(4)).toEqual(parts[1].geojson)
+      expect(stats).toEqual({
+        mean: 4.75, median: 4.8, std: 0.44, min: 3.6, max: 7.2, p15: 4.4, p85: 5, count: 576, coverage: 100,
+        histogram: { counts: [400, 176], edges: [3.6, 5.4, 7.2] },
+      })
+      const [url, init] = statisticsCalls()[0]
+      expect(init?.method).toBe('POST')
+      const { crs, geojson } = localShape(ring)
+      expect(JSON.parse(init?.body as string)).toEqual(geojson)
+      const params = new URL(url, 'http://host').searchParams
+      expect(params.get('coord_crs')).toBe(crs)
+      expect(params.get('dst_crs')).toBe(crs)
+      expect(params.get('max_size')).toBe('1024')
+      expect(params.getAll('p')).toEqual(['15', '85'])
+      expect(params.get('histogram_bins')).toBe('12')
+      expect(params.has('cover_scale')).toBe(false)
+      expect(params.get('url')).toMatch(/chemical_elements\/th\.tif$/)
     })
 
-    it('reads the file once for all shapes', async () => {
-      fetchMock
-        .mockResolvedValueOnce(json(WIDE))
-        .mockResolvedValue(json({ properties: { statistics: { b1: { mean: null, count: 0, valid_percent: 0 } } } }))
-      await fetchShapeStatistics('wide-once.tif', crossing)
-      const calls = fetchMock.mock.calls.length
-      await fetchShapeStatistics('wide-once.tif', crossing)
-      expect(fetchMock.mock.calls.length).toBe(calls + 2)
+    it('drops a histogram that is not counts and one more edge', async () => {
+      for (const histogram of [[[1, 2], [3, 7]], [[1, 'x'], [3, 5, 7]], [[], [3]], 'none', [[1, 2]]]) {
+        tiler(COARSE, () => json(feature(b1(5, { histogram }))))
+        expect(await fetchShapeStatistics('f.tif', ring)).not.toHaveProperty('histogram')
+      }
+    })
+
+    it('returns null for a shape holding no data', async () => {
+      tiler(COARSE, () => json(feature(NO_DATA)))
+      expect(await fetchShapeStatistics('f.tif', ring)).toBeNull()
+    })
+
+    it('retries a failed request once', async () => {
+      let calls = 0
+      tiler(COARSE, () => (++calls === 1 ? json({}, 502) : json(feature(b1(5)))))
+      expect(await fetchShapeStatistics('f.tif', ring)).toMatchObject({ mean: 5, coverage: 100 })
+      expect(statisticsCalls()).toHaveLength(2)
+    })
+
+    it('fails after the retry fails too', async () => {
+      tiler(COARSE, () => json({}, 502))
+      await expect(fetchShapeStatistics('f.tif', ring)).rejects.toThrow('HTTP 502')
+      expect(statisticsCalls()).toHaveLength(2)
+    })
+
+    it('does not retry an aborted request', async () => {
+      const controller = new AbortController()
+      const schedule: Schedule = task => task(controller.signal)
+      tiler(COARSE, async () => {
+        controller.abort()
+        throw new DOMException('aborted', 'AbortError')
+      })
+      await expect(fetchShapeStatistics('f.tif', ring, schedule)).rejects.toThrow('aborted')
+      expect(statisticsCalls()).toHaveLength(1)
+    })
+
+    it('reads a projected file this way', async () => {
+      tiler(POLAR, () => json(feature(b1(4))))
+      expect(await fetchShapeStatistics('polar.tif', ring)).toMatchObject({ mean: 4 })
+      expect(search(0).get('dst_crs')).toBe(localShape(ring).crs)
+    })
+
+    it('reads a shape holding a pole this way without asking for the file', async () => {
+      const aroundPole = circleRing({ lon: 0, lat: -89 }, 300_000)
+      tiler(WIDE, () => json(feature(b1(4))))
+      expect(await fetchShapeStatistics('wide-pole.tif', aroundPole)).toMatchObject({ mean: 4 })
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+      expect(search(0).get('dst_crs')).toBe(localShape(aroundPole).crs)
+    })
+
+    it('reads a shape too thin for strips on a wide file this way, as the tiler fails on a strip of no height', async () => {
+      const flat = [{ lon: 179.9, lat: 2 }, { lon: -179.95, lat: 2 }, { lon: -179.9, lat: 2 }]
+      tiler(WIDE, () => json(feature(b1(4))))
+      expect(await fetchShapeStatistics('wide-flat.tif', flat)).toMatchObject({ mean: 4 })
+      expect(statisticsCalls()).toHaveLength(1)
+      expect(search(0).get('dst_crs')).toBe(localShape(flat).crs)
+    })
+
+    it('reads a shape crossing itself this way on a wide file, as strips cannot weigh its lobes', async () => {
+      const bowTie = [{ lon: 10, lat: 10 }, { lon: 11, lat: 11 }, { lon: 11, lat: 10 }, { lon: 10, lat: 11 }]
+      tiler(WIDE, () => json(feature(b1(4))))
+      expect(await fetchShapeStatistics('wide-bow.tif', bowTie)).toMatchObject({ mean: 4 })
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+      expect(search(0).get('dst_crs')).toBe(localShape(bowTie).crs)
+    })
+
+    it('reads this way when the file information fails', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      fetchMock.mockImplementation(async url => (url.includes('/cog/info') ? json({}, 502) : json(feature(b1(4)))))
+      expect(await fetchShapeStatistics('no-info.tif', ring)).toMatchObject({ mean: 4 })
+      expect(search(0).get('dst_crs')).toBe(localShape(ring).crs)
+    })
+
+    it('stops when the file information is canceled', async () => {
+      const schedule: Schedule = () => Promise.reject(new CanceledError())
+      await expect(fetchShapeStatistics('canceled.tif', ring, schedule)).rejects.toBeInstanceOf(CanceledError)
+      expect(statisticsCalls()).toHaveLength(0)
+    })
+
+    it('reads a file once for all shapes', async () => {
+      tiler(COARSE, () => json(feature(b1(4))))
+      await fetchShapeStatistics('once.tif', ring)
+      await fetchShapeStatistics('once.tif', ring)
       expect(fetchMock.mock.calls.filter(([url]) => url.includes('/cog/info'))).toHaveLength(1)
     })
+  })
 
-    it('returns null when neither part holds data', async () => {
-      fetchMock
-        .mockResolvedValueOnce(json(WIDE))
-        .mockResolvedValue(json({ properties: { statistics: { b1: { mean: null, count: 0, valid_percent: 0 } } } }))
-      expect(await fetchShapeStatistics('wide-empty.tif', crossing)).toBeNull()
-      expect(fetchMock).toHaveBeenCalledTimes(3)
+  describe('in strips on a wide file', () => {
+    const small = box(10.01, 10.01, 10.2, 10.3)
+
+    it('posts the strips of the file grid in degrees with no warp, and merges them', async () => {
+      tiler(WIDE, everyStrip(b1(5)))
+
+      const stats = await fetchShapeStatistics('wide.tif', small)
+
+      const shape = shapeStrips(small, GRID)
+      expect(shape.strips).toHaveLength(3)
+      expect(stats).toMatchObject({ mean: 5, min: 2, max: 8, count: 300, fullResolution: true })
+      expect(stats!.coverage).toBeCloseTo(100, 9)
+      expect(stats!.histogram!.counts).toHaveLength(12)
+      expect(stats!.median).toBeCloseTo(5, 6)
+      expect(statisticsCalls()).toHaveLength(3)
+      expect(statisticsCalls().map((_, call) => body(call))).toEqual(shape.strips.map(strip => ({
+        type: 'FeatureCollection', features: [strip.geojson],
+      })))
+      const params = search(0)
+      expect(params.get('coord_crs')).toBe('IAU_2015:30100')
+      expect(params.has('dst_crs')).toBe(false)
+      expect(params.get('max_size')).toBe('4098')
+      expect(params.get('cover_scale')).toBe('10')
+      expect(params.get('histogram_bins')).toBe('300')
+      expect(params.has('histogram_range')).toBe(false)
+      expect(params.getAll('p')).toEqual(['15', '85'])
     })
 
-    it('keeps the statistics of the one part holding data, with coverage over the whole shape', async () => {
-      fetchMock
-        .mockResolvedValueOnce(json(WIDE))
-        .mockResolvedValueOnce(json({ properties: { statistics: { b1: { mean: null, count: 0, valid_percent: 0 } } } }))
-        .mockResolvedValueOnce(json(b1(6, 5, 8, [[100], [5, 8]], 80)))
-      const stats = await fetchShapeStatistics('wide-one.tif', crossing)
-      expect(stats).toMatchObject({ mean: 6, min: 5, max: 8 })
-      expect(stats!.coverage).toBeCloseTo(40, 3)
-      expect(fetchMock).toHaveBeenCalledTimes(3)
+    it('sends up to 32 strips a request, spread over 4 requests when there are fewer, and counts whole touched pixels on a large shape', async () => {
+      tiler(WIDE, everyStrip(b1(5)))
+      const large = box(0, 10, 40, 15)
+      await fetchShapeStatistics('wide-large.tif', large)
+      const strips = shapeStrips(large, GRID).strips.length
+      expect(strips).toBeGreaterThan(128)
+      const sizes = statisticsCalls().map((_, call) => body(call).features.length)
+      expect(sizes.reduce((a: number, b: number) => a + b, 0)).toBe(strips)
+      expect(sizes.slice(0, -1).every((size: number) => size === 32)).toBe(true)
+      expect(search(0).get('cover_scale')).toBe('1')
+
+      fetchMock.mockClear()
+      const medium = box(10, 10, 11, 11)
+      await fetchShapeStatistics('wide-large.tif', medium)
+      const count = shapeStrips(medium, GRID).strips.length
+      expect(statisticsCalls().map((_, call) => body(call).features.length))
+        .toEqual(Array.from({ length: 4 }, (_, i) => Math.min(Math.ceil(count / 4), count - i * Math.ceil(count / 4))).filter(n => n > 0))
     })
 
-    it('fails a merge when a part returns no histogram', async () => {
-      fetchMock
-        .mockResolvedValueOnce(json(WIDE))
-        .mockResolvedValueOnce(json(b1(4, 2, 5)))
-        .mockResolvedValueOnce(json(b1(6, 5, 8)))
-        .mockResolvedValue(json(b1(4, 2, 5)))
-      await expect(fetchShapeStatistics('wide-nohist.tif', crossing)).rejects.toThrow('No histogram')
+    it('tells the strips read as each request returns', async () => {
+      tiler(WIDE, everyStrip(b1(5)))
+      const progress: [number, number][] = []
+      await fetchShapeStatistics('wide-progress.tif', small, undefined, (read, total) => progress.push([read, total]))
+      expect(progress).toEqual([[1, 3], [2, 3], [3, 3]])
     })
 
-    it('reads vertices on one parallel in parts, as the geodesics between them give the parts height', async () => {
-      const onParallel = [{ lon: 179.6, lat: 45 }, { lon: -179.7, lat: 45 }, { lon: -179.4, lat: 45 }]
-      fetchMock
-        .mockResolvedValueOnce(json(WIDE))
-        .mockResolvedValue(json({ properties: { statistics: { b1: { mean: null, count: 0, valid_percent: 0 } } } }))
-      await fetchShapeStatistics('wide-parallel.tif', onParallel)
-      expect(fetchMock).toHaveBeenCalledTimes(3)
-      expect(search(1).get('coord_crs')).toBe('IAU_2015:30100')
-      const lats = body(1).geometry.coordinates[0].map(([, lat]: number[]) => lat)
-      expect(Math.max(...lats) - Math.min(...lats)).toBeGreaterThan(1e-4)
+    it('splits a shape at 180° into strips on both sides', async () => {
+      tiler(WIDE, everyStrip(b1(5)))
+      await fetchShapeStatistics('wide-180.tif', box(179.9, 0.01, -179.9, 0.1))
+      const lons = statisticsCalls().flatMap((_, call) =>
+        body(call).features.flatMap((f: { geometry: { coordinates: number[][][] } }) => f.geometry.coordinates[0].map(p => p[0])))
+      expect(Math.max(...lons)).toBeCloseTo(180, 4)
+      expect(Math.min(...lons)).toBeCloseTo(-180, 4)
     })
 
-    it('reads a shape too flat for parts in one local request, as the tiler fails on a part of no height', async () => {
-      const flat = [{ lon: 179.9, lat: 2 }, { lon: -179.95, lat: 2 }, { lon: -179.9, lat: 2 }]
-      fetchMock
-        .mockResolvedValueOnce(json(WIDE))
-        .mockResolvedValueOnce(json(b1(4, 2, 5)))
-      expect(await fetchShapeStatistics('wide-flat.tif', flat)).toMatchObject({ mean: 4 })
-      expect(fetchMock).toHaveBeenCalledTimes(2)
-      expect(search(1).get('dst_crs')).toBe(localShape(flat).crs)
+    it('weights strips by the ground holding data, and skips strips holding none', async () => {
+      tiler(WIDE, sent => json({ type: 'FeatureCollection', features: sent.features.map(() => feature(NO_DATA)) }))
+      expect(await fetchShapeStatistics('wide-empty.tif', small)).toBeNull()
+
+      let call = 0
+      tiler(WIDE, sent => json({
+        type: 'FeatureCollection',
+        features: sent.features.map(() => feature(call++ === 0 ? b1(4, { valid_percent: 50 }) : NO_DATA)),
+      }))
+      const stats = await fetchShapeStatistics('wide-one.tif', small)
+      const shape = shapeStrips(small, GRID)
+      expect(stats).toMatchObject({ mean: 4, count: 100 })
+      expect(stats!.coverage).toBeCloseTo((50 * shape.strips[0].areaKm2) / shape.areaKm2, 9)
     })
 
-    it('reads a coarse file in one local request', async () => {
-      fetchMock
-        .mockResolvedValueOnce(json({ bounds: [-180, -90, 180, 90], width: 720, crs: 'GEOGCS["Moon"]' }))
-        .mockResolvedValueOnce(json(b1(4, 2, 5)))
-      expect(await fetchShapeStatistics('coarse.tif', crossing)).toMatchObject({ mean: 4 })
-      expect(fetchMock).toHaveBeenCalledTimes(2)
-      expect(search(1).get('dst_crs')).toBe(localShape(crossing).crs)
+    it('takes a strip answered without statistics as holding no data', async () => {
+      let call = 0
+      tiler(WIDE, sent => json({
+        type: 'FeatureCollection',
+        features: sent.features.map(() => (call++ === 0 ? feature(b1(4)) : {})),
+      }))
+      expect(await fetchShapeStatistics('wide-bare.tif', small)).toMatchObject({ mean: 4, count: 100 })
     })
 
-    it('reads a polar file in one local request, as its grid has no seam at 180°', async () => {
-      fetchMock
-        .mockResolvedValueOnce(json({ bounds: [-1267472, -1267472, 1267472, 1267472], width: 25290, crs: 'PROJCS["Moon"]' }))
-        .mockResolvedValueOnce(json(b1(4, 2, 5)))
-      expect(await fetchShapeStatistics('polar.tif', crossing)).toMatchObject({ mean: 4 })
-      expect(search(1).get('dst_crs')).toBe(localShape(crossing).crs)
+    it('reads a shape reaching past the file in strips of the part inside', async () => {
+      tiler(WIDE, everyStrip(b1(5)))
+      const stats = await fetchShapeStatistics('wide-edge.tif', box(0, -64.95, 0.5, -65.05))
+      expect(stats!.coverage).toBeCloseTo(50, 0)
     })
 
-    it('reads a large shape in one local request without asking for the file', async () => {
-      fetchMock.mockResolvedValueOnce(json(b1(4, 2, 5)))
-      expect(await fetchShapeStatistics('wide-large.tif', large)).toMatchObject({ mean: 4 })
-      expect(fetchMock).toHaveBeenCalledTimes(1)
-      expect(search(0).get('dst_crs')).toBe(localShape(large).crs)
+    it('fails when a strip has no histogram', async () => {
+      tiler(WIDE, everyStrip(b1(5, { histogram: 'none' })))
+      await expect(fetchShapeStatistics('wide-nohist.tif', small)).rejects.toThrow('No histogram')
     })
 
-    it('asks for no file info for a shape away from 180°', async () => {
-      fetchMock.mockResolvedValueOnce(json(b1(4, 2, 5)))
-      await fetchShapeStatistics('wide-away.tif', ring)
-      expect(fetchMock).toHaveBeenCalledTimes(1)
+    it('fails when the tiler answers for fewer strips than sent', async () => {
+      tiler(WIDE, () => json({ type: 'FeatureCollection', features: [] }))
+      await expect(fetchShapeStatistics('wide-short.tif', small)).rejects.toThrow('Statistics for 0 of 1 strips')
+      tiler(WIDE, () => json({}))
+      await expect(fetchShapeStatistics('wide-none.tif', small)).rejects.toThrow('Statistics for 0 of 1 strips')
+    })
+
+    it('sends no further request of a line once one has failed', async () => {
+      const queue = new RequestQueue(1)
+      const schedule: Schedule = task => queue.run('line', task)
+      tiler(WIDE, () => json({}, 502))
+      await expect(fetchShapeStatistics('wide-fail.tif', small, schedule)).rejects.toThrow('HTTP 502')
+      // The first request and its retry, then nothing
+      await new Promise(resolve => setTimeout(resolve, 0))
+      expect(statisticsCalls()).toHaveLength(2)
+    })
+
+    it('tells no progress once a request has failed', async () => {
+      let release: (response: Response) => void = () => {}
+      let call = 0
+      tiler(WIDE, sent => {
+        call++
+        if (call === 2) return new Promise<Response>(resolve => { release = resolve })
+        return call === 1 || call === 4 ? json({}, 502) : everyStrip(b1(5))(sent)
+      })
+      const onProgress = vi.fn()
+      await expect(fetchShapeStatistics('wide-late.tif', small, undefined, onProgress)).rejects.toThrow('HTTP 502')
+      release(everyStrip(b1(5))({ type: 'FeatureCollection', features: [{}] }))
+      await new Promise(resolve => setTimeout(resolve, 0))
+      expect(onProgress).toHaveBeenCalledTimes(1)
     })
   })
 })

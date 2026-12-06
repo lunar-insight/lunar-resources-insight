@@ -62,6 +62,14 @@ describe('statisticsCsv', () => {
     expect(rows(statisticsCsv(lines, results('point', { lines: {} })))[1]).toContain(',not computed,')
   })
 
+  it('marks a shape read in strips as read at full resolution', () => {
+    const csv = statisticsCsv([lines[0]], results('shape', { lines: { feo: {
+      file, value: 15.8,
+      stats: { mean: 15.8, median: 15.5, std: 1.7, min: 10, max: 20, p15: 14, p85: 17, count: 576, coverage: 97.5, fullResolution: true },
+    } } }))
+    expect(rows(csv)[1].endsWith(',97.5,full resolution')).toBe(true)
+  })
+
   it('marks a shape with no area apart from no data', () => {
     const csv = statisticsCsv([lines[0]], results('shape', { lines: { feo: { file, noData: 'no-area' } } }))
     expect(rows(csv)[1]).toBe('FeO,Iron oxide,Clementine CNN (Qiu 2025),,wt%,no area,,,,,,,,,,')

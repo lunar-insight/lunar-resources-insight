@@ -133,6 +133,7 @@ export async function fetchCogInfo(filename: string): Promise<{
   bounds: number[];
   crs?: string;
   width: number;
+  height: number;
 }> {
   const fileUrl = `${workspacePath}/${filename}`;
   const encodedFileUrl = safeEncodeURI(fileUrl);
@@ -148,7 +149,8 @@ export async function fetchCogInfo(filename: string): Promise<{
     return {
       bounds: data.bounds || [-180.0, -90, 180.0, 90.0],
       crs: data.crs,
-      width: data.width
+      width: data.width,
+      height: data.height
     };
   } catch (error) {
     console.error("Failed to fetch COG info:", error);

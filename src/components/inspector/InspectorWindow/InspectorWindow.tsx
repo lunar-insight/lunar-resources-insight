@@ -202,7 +202,7 @@ export const InspectorWindow: React.FC<InspectorWindowProps> = ({ feature, casca
             {results && results.kind !== 'point' && (
               <>
                 <span className={styles.progress}>
-                  <span style={{ width: `${(results.done / results.total) * 100}%` }} />
+                  <span style={{ width: `${((results.done + (results.partialDone ?? 0)) / results.total) * 100}%` }} />
                 </span>
                 <span>{results.done} of {results.total} layers</span>
               </>
