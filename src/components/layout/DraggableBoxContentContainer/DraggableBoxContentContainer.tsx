@@ -105,6 +105,8 @@ export const DraggableBoxContentContainer: React.FC<DraggableBoxContentContainer
     }
   };
 
+  // The clamp is computed on render, so a window growing past the boundary
+  // (content arriving after it opens) needs this observer to render again.
   useEffect(() => {
     const resizeObserver = new ResizeObserver(() => {
       setTimeout(updateSizes, 0);
@@ -112,6 +114,9 @@ export const DraggableBoxContentContainer: React.FC<DraggableBoxContentContainer
 
     if (boundaryRef.current) {
       resizeObserver.observe(boundaryRef.current);
+    }
+    if (dialogRef.current) {
+      resizeObserver.observe(dialogRef.current);
     }
 
     window.addEventListener('resize', updateSizes);
