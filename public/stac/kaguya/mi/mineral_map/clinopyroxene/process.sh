@@ -12,6 +12,9 @@
 #
 # The source grid is geographic degrees on the IAU sphere, so IAU:30100 is assigned
 # with -a_srs and no pixel is resampled.
+#
+# ../mask_fill.sh then sets the pixels with no MI data to NoData; it reads the
+# four minerals' COGs together.
 
 set -euo pipefail
 

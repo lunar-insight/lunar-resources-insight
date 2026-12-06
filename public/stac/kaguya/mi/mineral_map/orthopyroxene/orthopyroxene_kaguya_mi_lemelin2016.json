@@ -81,18 +81,20 @@
       1.0
     ],
     "source_nodata_pixel_count": 0,
-    "mean_wt_pct": 11.27,
+    "source_fill_pixel_count": 179443876,
+    "source_fill_pixel_pct": 1.901,
+    "mean_wt_pct": 11.1,
     "pixels_at_100_wt_pct": 39889,
-    "zero_pixel_pct": 7.68,
+    "zero_pixel_pct": 7.83,
     "processing:level": "L4",
-    "processing:lineage": "Topographically corrected Kaguya MI UVVIS reflectance (MI MAP processing level version 2, bands 415, 750, 900, 950 and 1001 nm) inverted for mineral abundance with Hapke radiative transfer modeling (Lemelin et al. 2015, 2016, 2019). Produced at 2048 ppd (15 m/pixel) and resampled by USGS to 512 ppd (59 m/pixel). Distributed as a Float32 GeoTIFF with ISIS3 and PDS3 labels, values in weight fraction. COG: gdal_calc.py multiplies values by 100 to wt% and maps the source NoData (-3.4028227e+38) to -9999; gdal_translate assigns IAU:30100 (same sphere and 512 ppd grid, no resampling) and writes a COG with DEFLATE/PREDICTOR=3 compression.",
+    "processing:lineage": "Topographically corrected Kaguya MI UVVIS reflectance (MI MAP processing level version 2, bands 415, 750, 900, 950 and 1001 nm) inverted for mineral abundance with Hapke radiative transfer modeling (Lemelin et al. 2015, 2016, 2019). Produced at 2048 ppd (15 m/pixel) and resampled by USGS to 512 ppd (59 m/pixel). Distributed as a Float32 GeoTIFF with ISIS3 and PDS3 labels, values in weight fraction. COG: gdal_calc.py multiplies values by 100 to wt% and maps the source NoData (-3.4028227e+38) to -9999; gdal_translate assigns IAU:30100 (same sphere and 512 ppd grid, no resampling) and writes a COG with DEFLATE/PREDICTOR=3 compression. mask_fill.sh then sets the pixels with no MI data, which hold 0, 70, 20 and 10 wt% of plagioclase, clinopyroxene, orthopyroxene and olivine on the four maps, to NoData and rewrites the COG with the same options.",
     "processing:software": {
       "GDAL": "3.12.2"
     },
     "lri:data_use": "quantitative-abundance spatial-prospecting",
     "lri:data_use_note": "Orthopyroxene abundance at 59 m/pixel between 50N and 50S. Low-calcium pyroxene is characteristic of noritic crustal lithologies.",
-    "lri:quality_note_short": "Hapke-model mineral abundance from Kaguya MI, 59 m/pixel, 50N-50S only. Source values are weight fraction, stored as wt% in the COG.",
-    "lri:quality_note": "Coverage is limited to 50N-50S because topographic shading corrections are inadequate at higher latitudes. The source GeoTIFF contains no NoData pixels: every pixel holds a value from 0 to 1, so the COG NoData value (-9999) is declared but unused. The four MI mineral maps sum to exactly 100 wt% at every pixel except 8 pixels where all four are 0, so 0 is a zero abundance (7.68% of pixels in this map). The source stores weight fraction under a product name that says weight percent; the COG multiplies values by 100. Full-resolution mean 11.27 wt%; 39889 pixels are exactly 100 wt%. USGS lists a publication on preparation details and limitations as in review and recommends citing Lemelin et al. (2019); the LPSC 2016 abstract describes these map products."
+    "lri:quality_note_short": "Hapke-model mineral abundance from Kaguya MI, 59 m/pixel, 50N-50S only, NoData in the gaps between orbit strips. Source values are weight fraction, stored as wt% in the COG.",
+    "lri:quality_note": "Coverage is limited to 50N-50S because topographic shading corrections are inadequate at higher latitudes. The source GeoTIFF contains no NoData pixels. Where the Multiband Imager has no data (gaps between orbit strips: 1.9% of pixels, about 556000 km2), it holds the inversion's best match for no data: 0 wt% plagioclase, 70 clinopyroxene, 20 orthopyroxene and 10 olivine. The COG sets these pixels to NoData (-9999), identified by all four maps holding these values at once; this also sets to NoData about 15000 isolated pixels (0.0002%) outside the gaps that hold these values. At every other pixel the four maps sum to 100 wt% within 0.01, except 8 pixels where all four are 0, so 0 is a zero abundance (7.83% of data pixels in this map). The source stores weight fraction under a product name that says weight percent; the COG multiplies values by 100. Full-resolution mean of data pixels 11.1 wt%; 39889 pixels are exactly 100 wt%. USGS lists a publication on preparation details and limitations as in review and recommends citing Lemelin et al. (2019); the LPSC 2016 abstract describes these map products."
   },
   "assets": {
     "data": {
@@ -131,6 +133,15 @@
       "href": "./process.sh",
       "type": "application/x-sh",
       "title": "COG conversion script",
+      "roles": [
+        "metadata",
+        "reproducibility"
+      ]
+    },
+    "fill_mask_script": {
+      "href": "../mask_fill.sh",
+      "type": "application/x-sh",
+      "title": "Fill to NoData script (all four maps)",
       "roles": [
         "metadata",
         "reproducibility"
