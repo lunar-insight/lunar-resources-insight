@@ -1,0 +1,61 @@
+// The size and track of a value bar, so a line keeps its layout when its value arrives
+.bar {
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  width: 72px;
+  height: 12px;
+  flex-shrink: 0;
+  padding: 3px;
+}
+
+.track {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 6px;
+  background: var(--surface-track);
+  border-radius: 2px;
+  overflow: hidden;
+}
+
+// No request of the line has started
+.waiting {
+  background: repeating-linear-gradient(90deg, rgba(151, 165, 171, 0.25) 0 4px, transparent 4px 7px);
+}
+
+.fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  border-radius: 2px;
+  background: var(--accent);
+  transition: width 0.2s ease;
+}
+
+// A single read has no partial progress: a segment moves along the track
+.single .fill {
+  width: 40%;
+  animation: slide 1.1s linear infinite;
+
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+}
+
+@keyframes slide {
+  from {
+    transform: translateX(-100%);
+  }
+
+  to {
+    transform: translateX(250%);
+  }
+}
+
+// Over the value column's own font and color
+span.state {
+  font: 400 0.7rem/1.25rem var(--font-text);
+  color: var(--text-secondary);
+}

@@ -351,6 +351,104 @@ describe('InspectorStore, shapes', () => {
     expect(store.get('s')).toMatchObject({ status: 'ready', done: 3, partialDone: 0 })
   })
 
+  it('passes the schedule options on to the area queue', async () => {
+    const areaQueue = new RequestQueue(4)
+    const run = vi.spyOn(areaQueue, 'run')
+    const { store } = setup({
+      areaQueue,
+      fetchShapeStatistics: vi.fn(async (_filename: string, _ring: LonLat[], schedule: Schedule) =>
+        schedule(async () => shapeStats(5), { deferred: true })),
+    })
+    store.sync([square(10, 10)])
+    await settle()
+    expect(run).toHaveBeenCalledWith('s', expect.any(Function), { deferred: true })
+  })
+
+  it('follows each line: reading from its first request past the file information, then the strips read', async () => {
+    const gate = () => {
+      let release!: () => void
+      const promise = new Promise<void>(resolve => { release = resolve })
+      return { promise, release }
+    }
+    const strips = [gate(), gate()]
+    const info = gate()
+    const band = gate()
+    const { store } = setup({
+      fetchShapeStatistics: vi.fn(async (filename: string, _ring: LonLat[], schedule: Schedule, onProgress?: (read: number, total: number) => void) => {
+        if (filename === 'band.tif') {
+          await schedule(() => info.promise, { fileInfo: true })
+          return schedule(async (): Promise<FeatureStatistics | null> => { await band.promise; return null })
+        }
+        await schedule(async () => 'info', { fileInfo: true })
+        onProgress!(0, 2)
+        await Promise.all(strips.map((strip, i) => schedule(async () => {
+          await strip.promise
+          onProgress!(i + 1, 2)
+        }, { deferred: true })))
+        return shapeStats(5)
+      }),
+    })
+    store.sync([square(10, 10)])
+    await settle()
+    expect(store.get('s')!.progress).toEqual({ global: { started: true, read: 0, total: 2 } })
+
+    strips[0].release()
+    await settle()
+    expect(store.get('s')).toMatchObject({ partialDone: 0.5, progress: { global: { started: true, read: 1, total: 2 } } })
+
+    info.release()
+    await settle()
+    expect(store.get('s')!.progress!.band).toEqual({ started: true })
+
+    strips[1].release()
+    band.release()
+    await settle()
+    expect(store.get('s')).toMatchObject({ status: 'ready', done: 3, partialDone: 0, progress: {} })
+  })
+
+  it('ignores a request of a line that starts after the line is done', async () => {
+    const late: Promise<unknown>[] = []
+    const { store } = setup({
+      fetchShapeStatistics: vi.fn(async (_filename: string, _ring: LonLat[], schedule: Schedule) => {
+        await schedule(async () => { throw new Error('strip') }).finally(() => {
+          late.push(new Promise(resolve => setTimeout(() => resolve(schedule(async () => 'late')), 0)))
+        })
+        return null
+      }),
+    })
+    store.sync([square(10, 10)])
+    await settle()
+    await Promise.all(late)
+    await settle()
+    expect(store.get('s')).toMatchObject({ status: 'ready', failedRequests: 2, progress: {} })
+  })
+
+  it('clears the progress when a shape computes again, and ignores the run it replaced', async () => {
+    let release!: () => void
+    const gate = new Promise<void>(resolve => { release = resolve })
+    let calls = 0
+    const { store } = setup({
+      fetchShapeStatistics: vi.fn(async (_filename: string, _ring: LonLat[], schedule: Schedule, onProgress?: (read: number, total: number) => void) => {
+        if (++calls > 2) return shapeStats(6)
+        onProgress!(0, 2)
+        return schedule(async () => {
+          await gate
+          onProgress!(1, 2)
+          return shapeStats(5)
+        })
+      }),
+    })
+    store.sync([square(10, 10)])
+    await settle()
+    expect(store.get('s')!.progress).toMatchObject({ global: { started: true }, band: { started: true } })
+
+    store.retry('s')
+    expect(store.get('s')!.progress).toBeUndefined()
+    release()
+    await settle()
+    expect(store.get('s')).toMatchObject({ status: 'ready', progress: {}, partialDone: 0, lines: { global: { value: 6 } } })
+  })
+
   it('finishes a shape without a ring at once', async () => {
     const { store } = setup()
     store.sync([feature('x', 'polygon', { positions: [deg(0, 0)] })])

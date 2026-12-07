@@ -222,19 +222,73 @@ describe('shape window', () => {
     expect(inspector.isComparisonOpen).toBe(true)
   })
 
-  it('shows one computing state with the count', async () => {
-    await renderWindow(polygon, { ...makeResults('shape'), status: 'computing', done: 12 })
-    expect(screen.getByRole('status')).toHaveTextContent('Computing12 of 47 layers')
-    expect(screen.getByRole('status').querySelector('span > span')).toHaveStyle({ width: `${(12 / 47) * 100}%` })
-    expect(screen.queryByRole('region', { name: 'Chemical Elements' })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Export CSV' })).toBeDisabled()
-    expect(screen.getByRole('textbox', { name: 'Filter layers' })).toBeDisabled()
+  /** A shape still computing: a strip line reading, a single read reading, a line waiting, the rest done. */
+  const computingShape = (extra: Partial<FeatureResults> = {}): FeatureResults => {
+    const results = makeResults('shape')
+    const lines = { ...results.lines }
+    delete lines.feo_kaguya_mi_shi2026
+    delete lines.thorium_kaguya_grs
+    delete lines.thorium_grs
+    return {
+      ...results, status: 'computing', lines, done: 44, partialDone: 0.4,
+      progress: { feo_kaguya_mi_shi2026: { started: true, read: 2, total: 5 }, thorium_kaguya_grs: { started: true } },
+      ...extra,
+    }
+  }
+  const rowIds = () => [...document.querySelectorAll<HTMLElement>('[data-line]')].map(row => row.dataset.line)
+
+  it('shows every row of a computing shape, each with its state, and the count above them', async () => {
+    await renderWindow(polygon, computingShape())
+    expect(rowIds()).toHaveLength(47)
+    expect(lineOf('thorium_grs')).toHaveTextContent('Waiting')
+    expect(lineOf('thorium_grs')).toHaveClass(styles.lineNoData)
+    expect(lineOf('feo_kaguya_mi_shi2026')).toHaveTextContent('Reading 40%')
+    expect(lineOf('thorium_kaguya_grs')).toHaveTextContent(/Reading$/)
+    expect(lineOf('feo_lp_grs')).toHaveTextContent('avg')
+    expect(screen.getByRole('status')).toHaveTextContent('Computing 44 of 47 layers')
+    expect(screen.getByRole('status').querySelector('span > span')).toHaveStyle({ width: `${(44.4 / 47) * 100}%` })
   })
 
-  it('fills the bar with the share read of the layers still computing, the count in whole layers', async () => {
-    await renderWindow(polygon, { ...makeResults('shape'), status: 'computing', done: 12, partialDone: 2.5 })
+  it('lets the filter work while a shape computes, and keeps the export disabled', async () => {
+    await renderWindow(polygon, computingShape())
+    expect(screen.getByRole('button', { name: 'Export CSV' })).toBeDisabled()
+    await userEvent.type(screen.getByRole('textbox', { name: 'Filter layers' }), 'thorium')
+    expect(rowIds()).toEqual(expect.arrayContaining(['thorium_grs', 'thorium_kaguya_grs']))
+    expect(lineOf('feo_lp_grs')).toBeNull()
+  })
+
+  it('turns a pending row into its value in place, and drops the count once ready', async () => {
+    const store = await renderWindow(polygon, computingShape())
+    const order = rowIds()
+    const done = makeResults('shape')
+    act(() => store.set('plateau', { ...computingShape(), lines: { ...done.lines }, done: 45 }))
+    expect(rowIds()).toEqual(order)
+    expect(lineOf('thorium_grs')).toHaveTextContent('avg')
+
+    act(() => store.set('plateau', done))
+    expect(rowIds()).toEqual(order)
+    expect(screen.queryByRole('status')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Export CSV' })).toBeEnabled()
+  })
+
+  it('shows the failed requests only once the shape is ready', async () => {
+    await renderWindow(polygon, computingShape({ failedRequests: 1 }))
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull()
+  })
+
+  it('shows one computing state with the count for a line feature', async () => {
+    await renderWindow(line, { ...makeResults('line'), status: 'computing', done: 12, partialDone: 2.5 })
     expect(screen.getByRole('status')).toHaveTextContent('Computing12 of 47 layers')
     expect(screen.getByRole('status').querySelector('span > span')).toHaveStyle({ width: `${(14.5 / 47) * 100}%` })
+    expect(screen.queryByRole('region', { name: 'Chemical Elements' })).not.toBeInTheDocument()
+  })
+
+  it('shows one computing state for a point, the filter disabled', async () => {
+    await renderWindow(point, { ...makeResults('point'), status: 'computing', done: 0 })
+    expect(screen.getByRole('status')).toHaveTextContent(/^Computing$/)
+    expect(screen.queryByRole('region', { name: 'Chemical Elements' })).not.toBeInTheDocument()
+    expect(screen.getByRole('textbox', { name: 'Filter layers' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Export CSV' })).toBeDisabled()
   })
 
   it('offers a retry after failed requests', async () => {

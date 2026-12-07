@@ -94,6 +94,9 @@ export const InspectorWindow: React.FC<InspectorWindowProps> = ({ feature, casca
     : undefined;
 
   const computing = !results || results.status === 'computing';
+  // A shape lists its lines while it computes; points and line features once all are done
+  const listsWhileComputing = results?.kind === 'shape';
+  const progressShare = results ? (results.done + (results.partialDone ?? 0)) / results.total : 0;
 
   return (
     <DraggableBoxContentContainer
@@ -134,7 +137,13 @@ export const InspectorWindow: React.FC<InspectorWindowProps> = ({ feature, casca
       )}
 
       <div className={styles.toolbar}>
-        <TextField aria-label="Filter layers" value={query} onChange={setQuery} isDisabled={computing} className={styles.filter}>
+        <TextField
+          aria-label="Filter layers"
+          value={query}
+          onChange={setQuery}
+          isDisabled={computing && !listsWhileComputing}
+          className={styles.filter}
+        >
           <Input placeholder="Filter layers" className={styles.filterInput} />
         </TextField>
         {isLine ? (
@@ -170,6 +179,15 @@ export const InspectorWindow: React.FC<InspectorWindowProps> = ({ feature, casca
         />
       </div>
 
+      {computing && listsWhileComputing && (
+        <div className={styles.overall} role="status">
+          <span>Computing {results.done} of {results.total} layers</span>
+          <span className={styles.progress}>
+            <span style={{ width: `${progressShare * 100}%` }} />
+          </span>
+        </div>
+      )}
+
       {isLine && (
         <div className={styles.sparkScale}>
           Sparklines
@@ -196,13 +214,13 @@ export const InspectorWindow: React.FC<InspectorWindowProps> = ({ feature, casca
       )}
 
       <div className={styles.content}>
-        {computing ? (
+        {computing && !listsWhileComputing ? (
           <div className={styles.computing} role="status">
             <span>Computing</span>
             {results && results.kind !== 'point' && (
               <>
                 <span className={styles.progress}>
-                  <span style={{ width: `${((results.done + (results.partialDone ?? 0)) / results.total) * 100}%` }} />
+                  <span style={{ width: `${progressShare * 100}%` }} />
                 </span>
                 <span>{results.done} of {results.total} layers</span>
               </>

@@ -78,6 +78,8 @@ arrives for a short time, so dragging a vertex sends no request per frame.
 Deleting a feature cancels its requests and drops its results. Each update
 replaces that feature's results object, and a window re-renders only when its
 own feature's object changes, so open windows do not slow the reads of others.
+Inside a shape's window, a line's row re-renders only when that line's result
+or progress changes.
 
 - **Point.** One batched point request reads every line's file. Files whose
   bounds do not hold the point are left out of the request, since one file not
@@ -131,9 +133,30 @@ own feature's object changes, so open windows do not slow the reads of others.
 `services/inspector/RequestQueue.ts` runs queued requests up to a concurrency,
 pauses on demand, and cancels by feature. Each tiler request of a shape takes
 its own turn in the queue, so the lines of a shape finish one after another and
-a line never holds a slot while waiting on its other requests. The progress bar
-adds the share of strips read of each line still computing; its text counts
-whole layers.
+a line never holds a slot while waiting on its other requests. The order of
+waiting requests:
+
+- **Pictures first.** A popover picture goes ahead of every waiting statistics
+  request; its time counts toward its feature.
+- **A fair share of slot time between features.** A free slot goes to the
+  feature that has used the slots for the least time so far. A feature that
+  starts reading, or reads again after having nothing queued, starts level with
+  the least served feature still reading, so it shares the slots from then on instead of
+  taking all of them to catch up. A small shape drawn after a large one is done
+  in seconds, not after the large one. An edit or a retry starts the feature
+  level again.
+- **Single reads before strips inside a feature.** Strip requests are
+  deferred, so the lines read in one request are done before the lines read in
+  strips.
+
+While a shape computes, its window lists every line in its final place. A line
+without a result shows its state: waiting until a request for its pixels takes a
+slot, then reading, with the share of strips read for a line read in strips. A
+line under the toolbar counts the layers done, and its bar adds the share of
+strips read of each line still computing. The filter works meanwhile; the CSV
+export waits until every line is done, and so does the notice of failed
+requests. Points, read in one request, and line features, whose lines advance
+together sample by sample, show one computing state until they are ready.
 
 ### Displayed statistics
 

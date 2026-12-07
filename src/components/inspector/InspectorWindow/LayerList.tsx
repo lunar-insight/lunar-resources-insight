@@ -1,10 +1,12 @@
-import React from 'react';
+import React, { useMemo } from 'react';
+import { layerStatsService } from 'services/LayerStatsService';
 import { lineCount, type InspectorGroup } from 'services/inspector/inspectorLayers';
 import type { FeatureResults } from 'services/inspector/InspectorStore';
 import type { SparkScale } from 'components/inspector/Sparkline/Sparkline';
 import type { Feature } from 'components/navigation/FeaturesSection/types';
 import { CATEGORY_COLOR, pointLimit } from 'components/inspector/lineView';
-import { DatasetLine, type ChartControl } from './DatasetLine';
+import { DatasetLine, type ChartControl, type LineContext } from './DatasetLine';
+import { PendingLine } from './PendingLine';
 import styles from './InspectorWindow.module.scss';
 
 interface LayerListProps {
@@ -15,10 +17,18 @@ interface LayerListProps {
   chartControl?: (lineId: string, unit: string) => ChartControl;
 }
 
-/** Cards by category, one per symbol, one line per dataset reporting it. */
+/**
+ * Cards by category, one per symbol, one line per dataset reporting it. A shape
+ * still computing lists every line, those without a result as pending.
+ */
 export const LayerList: React.FC<LayerListProps> = ({ feature, groups, results, sparkScale, chartControl }) => {
-  const lengthKm = results.samples?.[results.samples.length - 1]?.distanceKm ?? 0;
-  const fractions = (results.samples ?? []).map(s => (lengthKm > 0 ? s.distanceKm / lengthKm : 0));
+  const { samples, kind, areaKm2, center } = results;
+  const fractions = useMemo(() => {
+    const lengthKm = samples?.[samples.length - 1]?.distanceKm ?? 0;
+    return (samples ?? []).map(s => (lengthKm > 0 ? s.distanceKm / lengthKm : 0));
+  }, [samples]);
+  const context = useMemo<LineContext>(() => ({ kind, areaKm2, center }), [kind, areaKm2, center]);
+  const pending = kind === 'shape' && results.status === 'computing';
   // Taken over every line, not the filtered ones, so filtering never moves the bars
   const limitSlot = Object.values(results.lines).some(result => pointLimit(result, results) !== null);
 
@@ -44,14 +54,17 @@ export const LayerList: React.FC<LayerListProps> = ({ feature, groups, results, 
               </div>
               {card.lines.map(line => {
                 const result = results.lines[line.id];
-                if (!result) return null;
+                if (!result) {
+                  return pending ? <PendingLine key={line.id} line={line} progress={results.progress?.[line.id]} /> : null;
+                }
                 return (
                   <DatasetLine
                     key={line.id}
                     feature={feature}
                     line={line}
                     result={result}
-                    results={results}
+                    results={context}
+                    moon={layerStatsService.getFileStats(result.file.filename)}
                     sparkScale={sparkScale}
                     sparkFractions={fractions}
                     limitSlot={limitSlot}

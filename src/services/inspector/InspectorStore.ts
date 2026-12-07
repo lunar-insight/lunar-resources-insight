@@ -53,6 +53,15 @@ export interface LineResult {
   profile?: (number | null)[];
 }
 
+/** A shape's line still computing. */
+export interface LineProgress {
+  /** A request reading the line's pixels has taken a slot. */
+  started: boolean;
+  /** Strips read, out of `total`, on a line read in strips. */
+  read?: number;
+  total?: number;
+}
+
 export interface FeatureResults {
   featureId: string;
   geometryKey: string;
@@ -64,6 +73,8 @@ export interface FeatureResults {
   /** The share read so far of each line still computing, summed, in lines. Shapes read in strips only. */
   partialDone?: number;
   lines: Record<string, LineResult>;
+  /** Shapes: the lines still computing that have started or have strips to read, by line id. */
+  progress?: Record<string, LineProgress>;
   /** Requests that failed after their retry. */
   failedRequests: number;
   center?: LonLat;
@@ -336,20 +347,36 @@ export class InspectorStore {
     const elevation = this.elevation(gridInsideRing(ring), update, ring);
 
     const partBounds = shapeBounds(ring);
-    const shares = new Map<string, number>();
-    const partialDone = () => [...shares.values()].reduce((sum, share) => sum + share, 0);
+    const progress = new Map<string, LineProgress>();
+    const settled = new Set<string>();
+    const progressFields = () => ({
+      progress: Object.fromEntries(progress),
+      partialDone: [...progress.values()].reduce((sum, line) => sum + (line.total ? line.read! / line.total : 0), 0),
+    });
+    const setProgress = (lineId: string, change: Partial<LineProgress>) => {
+      // A strip request queued before its line failed can start after it
+      if (settled.has(lineId)) return;
+      progress.set(lineId, { started: false, ...progress.get(lineId), ...change });
+      update(progressFields);
+    };
     const setLine = (lineId: string, result: LineResult, failed = false) => {
-      shares.delete(lineId);
+      settled.add(lineId);
+      progress.delete(lineId);
       update(current => ({
         lines: { ...current.lines, [lineId]: result },
         done: current.done + 1,
         failedRequests: current.failedRequests + (failed ? 1 : 0),
-        partialDone: partialDone(),
+        ...progressFields(),
       }));
     };
     // Each tiler request of a line takes its own turn in the queue, so a line
-    // never holds a slot while waiting on its other requests.
-    const schedule: Schedule = task => this.deps.areaQueue.run(feature.id, task);
+    // never holds a slot while waiting on its other requests. The line is
+    // reading once a request for its pixels takes a slot.
+    const scheduleFor = (lineId: string): Schedule => (task, options) =>
+      this.deps.areaQueue.run(feature.id, signal => {
+        if (!options?.fileInfo && !progress.get(lineId)?.started) setProgress(lineId, { started: true });
+        return task(signal);
+      }, options);
 
     const targets = await this.targets(center.lat);
     if (areaKm2 < MIN_AREA_KM2) {
@@ -363,10 +390,9 @@ export class InspectorStore {
         return;
       }
       try {
-        const stats = await this.deps.fetchShapeStatistics(file.filename, ring, schedule, (read, total) => {
-          shares.set(line.id, read / total);
-          update(() => ({ partialDone: partialDone() }));
-        });
+        const stats = await this.deps.fetchShapeStatistics(
+          file.filename, ring, scheduleFor(line.id), (read, total) => setProgress(line.id, { read, total }),
+        );
         if (!stats) {
           setLine(line.id, { file, noData: 'inside', extent });
           return;

@@ -28,6 +28,7 @@ import {
   sampleElevation,
   PointRequestError,
   type Schedule,
+  type ScheduleOptions,
 } from './inspectorRequests'
 import { circleRing, localShape, shapeStrips, type FileGrid, type LonLat } from './featureGeometry'
 import { CanceledError, RequestQueue } from './RequestQueue'
@@ -319,6 +320,17 @@ describe('fetchShapeStatistics', () => {
       expect(statisticsCalls()).toHaveLength(2)
     })
 
+    it('marks the file information request and leaves the read undeferred', async () => {
+      tiler(COARSE, () => json(feature(b1(5))))
+      const options: (ScheduleOptions | undefined)[] = []
+      const schedule: Schedule = (task, taskOptions) => {
+        options.push(taskOptions)
+        return task(new AbortController().signal)
+      }
+      await fetchShapeStatistics('f.tif', ring, schedule)
+      expect(options).toEqual([{ fileInfo: true }, undefined])
+    })
+
     it('does not retry an aborted request', async () => {
       const controller = new AbortController()
       const schedule: Schedule = task => task(controller.signal)
@@ -420,11 +432,22 @@ describe('fetchShapeStatistics', () => {
         .toEqual(Array.from({ length: 4 }, (_, i) => Math.min(Math.ceil(count / 4), count - i * Math.ceil(count / 4))).filter(n => n > 0))
     })
 
-    it('tells the strips read as each request returns', async () => {
+    it('tells the strips to read once they are queued, then the strips read as each request returns', async () => {
       tiler(WIDE, everyStrip(b1(5)))
       const progress: [number, number][] = []
       await fetchShapeStatistics('wide-progress.tif', small, undefined, (read, total) => progress.push([read, total]))
-      expect(progress).toEqual([[1, 3], [2, 3], [3, 3]])
+      expect(progress).toEqual([[0, 3], [1, 3], [2, 3], [3, 3]])
+    })
+
+    it('defers the strip requests and marks the file information request', async () => {
+      tiler(WIDE, everyStrip(b1(5)))
+      const options: (ScheduleOptions | undefined)[] = []
+      const schedule: Schedule = (task, taskOptions) => {
+        options.push(taskOptions)
+        return task(new AbortController().signal)
+      }
+      await fetchShapeStatistics('wide-deferred.tif', small, schedule)
+      expect(options).toEqual([{ fileInfo: true }, { deferred: true }, { deferred: true }, { deferred: true }])
     })
 
     it('splits a shape at 180° into strips on both sides', async () => {
@@ -469,6 +492,12 @@ describe('fetchShapeStatistics', () => {
       expect(await fetchShapeStatistics('wide-bare.tif', small)).toMatchObject({ mean: 4, count: 100 })
     })
 
+    it('reads a shape wholly outside the file in its local projection, as it has no strip there', async () => {
+      tiler(WIDE, () => json(feature(NO_DATA)))
+      expect(await fetchShapeStatistics('wide-outside.tif', box(0, 70, 1, 71))).toBeNull()
+      expect(search(0).get('max_size')).toBe('1024')
+    })
+
     it('reads a shape reaching past the file in strips of the part inside', async () => {
       tiler(WIDE, everyStrip(b1(5)))
       const stats = await fetchShapeStatistics('wide-edge.tif', box(0, -64.95, 0.5, -65.05))
@@ -509,7 +538,7 @@ describe('fetchShapeStatistics', () => {
       await expect(fetchShapeStatistics('wide-late.tif', small, undefined, onProgress)).rejects.toThrow('HTTP 502')
       release(everyStrip(b1(5))({ type: 'FeatureCollection', features: [{}] }))
       await new Promise(resolve => setTimeout(resolve, 0))
-      expect(onProgress).toHaveBeenCalledTimes(1)
+      expect(onProgress.mock.calls).toEqual([[0, 3], [1, 3]])
     })
   })
 })

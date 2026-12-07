@@ -195,8 +195,15 @@ const STRIP_REQUESTS = 4;
  */
 const FINE_COVER_BELOW_PIXELS = 2048;
 
+export interface ScheduleOptions {
+  /** Behind the feature's other waiting requests. */
+  deferred?: boolean;
+  /** Reads the file's information, not its pixels. */
+  fileInfo?: boolean;
+}
+
 /** Runs a tiler request: in the store, through its queue; otherwise at once. */
-export type Schedule = <T>(task: (signal: AbortSignal) => Promise<T>) => Promise<T>;
+export type Schedule = <T>(task: (signal: AbortSignal) => Promise<T>, options?: ScheduleOptions) => Promise<T>;
 
 const runAtOnce: Schedule = task => task(new AbortController().signal);
 
@@ -230,8 +237,9 @@ function fileGrid({ bounds, width, height }: Awaited<ReturnType<typeof fetchCogI
 
 /**
  * A shape's strips read in requests of several strips each, merged by the ground
- * each holds. Once a request fails, those still waiting are not sent and the
- * progress stops.
+ * each holds. The requests are deferred, so the feature's single reads go first.
+ * Progress starts at 0 once they are queued. Once a request fails, those still
+ * waiting are not sent and the progress stops.
  */
 async function fetchStripStatistics(
   filename: string,
@@ -252,6 +260,7 @@ async function fetchStripStatistics(
 
   let failed = false;
   let read = 0;
+  onProgress?.(0, strips.length);
   const answers = await Promise.all(requests.map(group => schedule(async signal => {
     if (failed) throw new Error(`A strip of ${filename} failed`);
     try {
@@ -269,7 +278,7 @@ async function fetchStripStatistics(
       failed = true;
       throw error;
     }
-  })));
+  }, { deferred: true })));
 
   const parts: StatisticsPart[] = [];
   answers.flat().forEach(({ strip, stats }) => {
@@ -296,7 +305,7 @@ export async function fetchShapeStatistics(
   onProgress?: (read: number, total: number) => void,
 ): Promise<FeatureStatistics | null> {
   if (!ringHoldsPole(ring) && !ringCrossesItself(ring)) {
-    const info = await schedule(() => fetchFileInfo(filename)).catch((error): null => {
+    const info = await schedule(() => fetchFileInfo(filename), { fileInfo: true }).catch((error): null => {
       if (error instanceof CanceledError) throw error;
       return null;
     });

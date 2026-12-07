@@ -115,6 +115,7 @@ export default defineConfig(({ mode }) => ({
         'src/services/inspector/pictureGeometry.ts': { 100: true },
         'src/services/inspector/pictureValues.ts': { 100: true },
         'src/services/inspector/PictureStore.ts': { 100: true },
+        'src/services/inspector/RequestQueue.ts': { 100: true },
         'src/components/inspector/ShowOnMap/**': { 100: true },
         'src/components/inspector/MiniViewer/**': { 100: true },
         'src/components/inspector/InspectorWindow/**': { 100: true },

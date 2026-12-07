@@ -10,7 +10,7 @@ import type { Feature } from 'components/navigation/FeaturesSection/types';
 import { Sparkline, type SparkScale } from 'components/inspector/Sparkline/Sparkline';
 import { StatPopover } from 'components/inspector/StatPopover/StatPopover';
 import { barView, CATEGORY_COLOR, fullLineName, pointLimit } from 'components/inspector/lineView';
-import { layerStatsService } from 'services/LayerStatsService';
+import type { LayerStats } from 'services/LayerStatsService';
 import type { InspectorLine } from 'services/inspector/inspectorLayers';
 import type { FeatureResults, LineResult } from 'services/inspector/InspectorStore';
 import { formatValue, showsCoverage, spreadState } from 'services/inspector/inspectorStatistics';
@@ -23,11 +23,16 @@ export interface ChartControl {
   onToggle: () => void;
 }
 
+/** What a line reads of its feature's results. Equal between updates, so unchanged lines skip rendering. */
+export type LineContext = Pick<FeatureResults, 'kind' | 'areaKm2' | 'center'>;
+
 interface DatasetLineProps {
   feature: Feature;
   line: InspectorLine;
   result: LineResult;
-  results: FeatureResults;
+  results: LineContext;
+  /** Whole Moon statistics of the line's file. */
+  moon: LayerStats;
   sparkScale: SparkScale;
   sparkFractions: number[];
   /** Chart button of a line feature's row. */
@@ -67,10 +72,9 @@ export const DatasetName: React.FC<{ line: InspectorLine }> = ({ line }) => (
   </span>
 );
 
-export const DatasetLine: React.FC<DatasetLineProps> = ({
-  feature, line, result, results, sparkScale, sparkFractions, chart, limitSlot = false,
+export const DatasetLine = React.memo<DatasetLineProps>(({
+  feature, line, result, results, moon, sparkScale, sparkFractions, chart, limitSlot = false,
 }) => {
-  const moon = layerStatsService.getFileStats(result.file.filename);
   const categoryColor = CATEGORY_COLOR[line.category];
   const bar = barView(line, result, moon);
   const isShape = results.kind === 'shape';
@@ -138,4 +142,5 @@ export const DatasetLine: React.FC<DatasetLineProps> = ({
       <span className={styles.value}>{value}</span>
     </div>
   );
-};
+});
+DatasetLine.displayName = 'DatasetLine';

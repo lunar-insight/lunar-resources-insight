@@ -42,7 +42,7 @@ export function barView(line: InspectorLine, result: LineResult, moon: LayerStat
 }
 
 /** The limit mark of a point's line, or null. */
-export function pointLimit(result: LineResult, results: FeatureResults): LimitState | null {
+export function pointLimit(result: LineResult, results: Pick<FeatureResults, 'kind' | 'center'>): LimitState | null {
   if (results.kind !== 'point' || !results.center || result.value === undefined || result.noData) return null;
   return limitState(result.value, result.clip, results.center.lon);
 }
