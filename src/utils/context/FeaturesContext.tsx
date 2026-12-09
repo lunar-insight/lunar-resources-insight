@@ -58,8 +58,10 @@ export const FeaturesProvider: React.FC<{ children: ReactNode }> = ({ children }
   const [showLabels, setShowLabels] = useState<boolean>(true);
   const { viewer } = useViewer();
 
+  // A feature whose id is already in the list is ignored, so a repeated add
+  // cannot list one shape twice.
   const addFeature = useCallback((feature: Feature) => {
-    setFeatures(prev => [...prev, feature]);
+    setFeatures(prev => prev.some(f => f.id === feature.id) ? prev : [...prev, feature]);
   }, []);
 
   const removeFeature = useCallback((id: string) => {

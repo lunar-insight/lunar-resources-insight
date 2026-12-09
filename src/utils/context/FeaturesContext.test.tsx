@@ -23,6 +23,42 @@ const makeFeature = (overrides: Partial<Feature>): Feature => ({
   ...overrides,
 })
 
+describe('addFeature', () => {
+  it('ignores a feature whose id is already listed', () => {
+    const { result } = renderHook(() => useFeaturesContext(), { wrapper })
+    const line = makeFeature({ id: 'line-1', type: 'line', name: 'Line 1' })
+
+    act(() => result.current.addFeature(line))
+    act(() => result.current.addFeature({ ...line, name: 'Line 2' }))
+
+    expect(result.current.features).toHaveLength(1)
+    expect(result.current.features[0].name).toBe('Line 1')
+  })
+
+  it('keeps the first of two adds in one batch', () => {
+    const { result } = renderHook(() => useFeaturesContext(), { wrapper })
+    const line = makeFeature({ id: 'line-1', type: 'line' })
+
+    act(() => {
+      result.current.addFeature(line)
+      result.current.addFeature(line)
+    })
+
+    expect(result.current.features).toHaveLength(1)
+  })
+
+  it('adds features with different ids', () => {
+    const { result } = renderHook(() => useFeaturesContext(), { wrapper })
+
+    act(() => {
+      result.current.addFeature(makeFeature({ id: 'a' }))
+      result.current.addFeature(makeFeature({ id: 'b' }))
+    })
+
+    expect(result.current.features.map(f => f.id)).toEqual(['a', 'b'])
+  })
+})
+
 describe('updateFeaturePosition', () => {
   it('renames a coordinate-origin point to match its new position, when still auto-named', () => {
     const { result } = renderHook(() => useFeaturesContext(), { wrapper })
