@@ -4,8 +4,8 @@ node_modules/
 dist
 .vscode/*
 !.vscode/settings.json
-.claude
-claude.md
+.claude/settings.local.json
+CLAUDE.local.md
 settings.local.json
 mockups
 docs/local-only

@@ -1,0 +1,66 @@
+{
+  "permissions": {
+    "deny": [
+      "Bash(npm *)",
+      "Bash(npx *)",
+      "Bash(pnpm *)",
+      "Bash(yarn *)",
+      "Bash(vite *)",
+      "Bash(vitest *)",
+      "Bash(node node_modules/*)",
+      "Bash(node ./node_modules/*)",
+      "Bash(node_modules/*)",
+      "Bash(./node_modules/*)",
+      "PowerShell(npm *)",
+      "PowerShell(npx *)",
+      "PowerShell(pnpm *)",
+      "PowerShell(yarn *)",
+      "PowerShell(vite *)",
+      "PowerShell(vitest *)",
+      "PowerShell(node node_modules*)",
+      "PowerShell(node ./node_modules*)",
+      "PowerShell(node .\\node_modules*)",
+      "PowerShell(node_modules*)",
+      "PowerShell(./node_modules*)",
+      "PowerShell(.\\node_modules*)"
+    ],
+    "ask": [
+      "Edit(/package.json)",
+      "Edit(/package-lock.json)",
+      "Edit(/docker-compose.titiler-ui.yml)",
+      "Edit(/scripts/bundle-hosts.txt)",
+      "Edit(/scripts/check-*.cjs)",
+      "Edit(/.claude/**)",
+      "Bash(pip install:*)",
+      "Bash(pip3 install:*)",
+      "Bash(python -m pip install:*)",
+      "Bash(python3 -m pip install:*)",
+      "Bash(py -m pip install:*)",
+      "Bash(uv pip install:*)",
+      "PowerShell(pip install:*)",
+      "PowerShell(pip3 install:*)",
+      "PowerShell(python -m pip install:*)",
+      "PowerShell(python3 -m pip install:*)",
+      "PowerShell(py -m pip install:*)",
+      "PowerShell(uv pip install:*)"
+    ],
+    "allow": [
+      "PowerShell(docker exec planetcantile-planetcantile-1 rm -f /tmp/*)",
+      "Bash(docker exec planetcantile-planetcantile-1 rm -f /tmp/*)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PROJECT_DIR}/.claude/hooks/guard-security-edits.cjs\"",
+            "timeout": 30
+          }
+        ]
+      }
+    ]
+  }
+}
