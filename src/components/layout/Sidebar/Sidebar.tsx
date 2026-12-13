@@ -188,7 +188,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ width = 400 }) => {
             <>
               No geographic layer selected.
               <br /><br />
-              Select via Base Maps, Minerals or Chemistry.
+              Select via Base Maps, Chemistry or Geology.
             </>
           }
         >

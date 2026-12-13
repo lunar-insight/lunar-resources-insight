@@ -406,7 +406,7 @@ const ChemistrySection: React.FC = () => {
         <DraggableBoxContentContainer
           className='map-hover-values-box'
           width={400}
-          title="Element concentration"
+          title="Element Scanner"
           isOpen={showElementScanner}
           onClose={() => toggleElementScanner(false)}
           boundaryRef={boundaryRef}
