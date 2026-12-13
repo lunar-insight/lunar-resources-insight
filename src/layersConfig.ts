@@ -53,7 +53,7 @@ export const layersConfig: LayersConfig = {
       category: "chemical",
       element: "hydrogen",
       units: "ppm",
-      displayName: "Hydrogen Abundance ppm (Lawrence 2022)",
+      displayName: "Hydrogen Abundance · LP NS (Lawrence 2022)",
       datasetLabel: "LP NS (Lawrence 2022)",
       datasetShort: "Lawrence",
       decimals: 0,
