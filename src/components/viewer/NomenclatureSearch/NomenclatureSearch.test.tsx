@@ -243,7 +243,7 @@ describe('Enter key without navigating the menu', () => {
 })
 
 describe('temporary search marker', () => {
-  it('shows an on-map callout with Save, Analyze and dismiss actions after selecting a result', async () => {
+  it('shows an on-map callout with Save, Inspect and dismiss actions after selecting a result', async () => {
     const user = userEvent.setup()
     render(<NomenclatureSearch />)
     await user.click(screen.getByRole('button', { name: SEARCH_LABEL }))
@@ -253,22 +253,22 @@ describe('temporary search marker', () => {
 
     expect(screen.getByText('Tycho')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Save' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Analyze' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Inspect' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Dismiss marker' })).toBeInTheDocument()
   })
 
-  it('creates a feature point and opens its Inspector when Analyze is pressed', async () => {
+  it('creates a feature point and opens its Inspector when Inspect is pressed', async () => {
     const user = userEvent.setup()
     render(<NomenclatureSearch />)
     await user.click(screen.getByRole('button', { name: SEARCH_LABEL }))
     await user.type(screen.getByRole('combobox'), 'Tycho')
     await user.click(screen.getByRole('option', { name: 'Tycho' }))
 
-    await user.click(screen.getByRole('button', { name: 'Analyze' }))
+    await user.click(screen.getByRole('button', { name: 'Inspect' }))
 
     expect(entitiesAddMock).toHaveBeenCalledTimes(1)
     expect(openFeatureInspectorMock).toHaveBeenCalledTimes(1)
-    expect(screen.queryByRole('button', { name: 'Analyze' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Inspect' })).not.toBeInTheDocument()
   })
 
   it('creates a feature point without opening the Inspector when Save is pressed', async () => {
@@ -284,11 +284,11 @@ describe('temporary search marker', () => {
     expect(openFeatureInspectorMock).not.toHaveBeenCalled()
     // The callout stays open, reflecting the saved state.
     expect(screen.getByText('Saved')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Analyze' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Inspect' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument()
   })
 
-  it('keeps Analyze available after saving, opening the Inspector on the existing feature without duplicating it', async () => {
+  it('keeps Inspect available after saving, opening the Inspector on the existing feature without duplicating it', async () => {
     const user = userEvent.setup()
     render(<NomenclatureSearch />)
     await user.click(screen.getByRole('button', { name: SEARCH_LABEL }))
@@ -297,7 +297,7 @@ describe('temporary search marker', () => {
     await user.click(screen.getByRole('button', { name: 'Save' }))
     entitiesAddMock.mockClear()
 
-    await user.click(screen.getByRole('button', { name: 'Analyze' }))
+    await user.click(screen.getByRole('button', { name: 'Inspect' }))
 
     expect(entitiesAddMock).not.toHaveBeenCalled() // no duplicate feature created
     expect(openFeatureInspectorMock).toHaveBeenCalledTimes(1)
@@ -313,7 +313,7 @@ describe('temporary search marker', () => {
     await user.click(screen.getByRole('button', { name: 'Dismiss marker' }))
 
     expect(entitiesAddMock).not.toHaveBeenCalled() // no feature created
-    expect(screen.queryByRole('button', { name: 'Analyze' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Inspect' })).not.toBeInTheDocument()
   })
 
   it('does not clear the marker when the search box is closed', async () => {
@@ -323,7 +323,7 @@ describe('temporary search marker', () => {
     await user.type(screen.getByRole('combobox'), 'Tycho')
     await user.click(screen.getByRole('option', { name: 'Tycho' }))
 
-    expect(screen.getByRole('button', { name: 'Analyze' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Inspect' })).toBeInTheDocument()
     expect(screen.queryByRole('combobox')).not.toBeInTheDocument()
   })
 })
@@ -340,7 +340,7 @@ describe('saving a feature point from the dropdown', () => {
 
     expect(entitiesAddMock).toHaveBeenCalledTimes(1)
     expect(flyToMock).not.toHaveBeenCalled()
-    expect(screen.queryByRole('button', { name: 'Analyze' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Inspect' })).not.toBeInTheDocument()
     // Popover should stay open.
     expect(screen.getByRole('option', { name: 'Tycho' })).toBeInTheDocument()
   })

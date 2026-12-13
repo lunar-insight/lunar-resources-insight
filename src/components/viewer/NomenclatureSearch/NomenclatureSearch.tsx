@@ -193,7 +193,7 @@ const NomenclatureSearch: React.FC = () => {
     saveAsFeaturePoint(activeMarker);
   };
 
-  const handleAnalyze = () => {
+  const handleInspect = () => {
     if (!activeMarker) return;
     const existing = features.find((feature) => feature.metadata.sourceId === activeMarker.sourceId);
     const feature = existing ?? saveAsFeaturePoint(activeMarker);
@@ -306,7 +306,7 @@ const NomenclatureSearch: React.FC = () => {
             label={activeMarker.name}
             alreadySaved={savedSourceIds.has(activeMarker.sourceId)}
             onSave={handleSaveFromCallout}
-            onAnalyze={handleAnalyze}
+            onInspect={handleInspect}
             onDismiss={handleDismissMarker}
           />
         </>
