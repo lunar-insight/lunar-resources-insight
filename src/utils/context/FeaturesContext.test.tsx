@@ -18,9 +18,45 @@ const makeFeature = (overrides: Partial<Feature>): Feature => ({
   entity: {} as Cesium.Entity,
   color: '#00FFFFFF',
   metadata: { createdAt: new Date() },
-  insightsOpen: false,
+  inspectorOpen: false,
   visible: true,
   ...overrides,
+})
+
+describe('addFeature', () => {
+  it('ignores a feature whose id is already listed', () => {
+    const { result } = renderHook(() => useFeaturesContext(), { wrapper })
+    const line = makeFeature({ id: 'line-1', type: 'line', name: 'Line 1' })
+
+    act(() => result.current.addFeature(line))
+    act(() => result.current.addFeature({ ...line, name: 'Line 2' }))
+
+    expect(result.current.features).toHaveLength(1)
+    expect(result.current.features[0].name).toBe('Line 1')
+  })
+
+  it('keeps the first of two adds in one batch', () => {
+    const { result } = renderHook(() => useFeaturesContext(), { wrapper })
+    const line = makeFeature({ id: 'line-1', type: 'line' })
+
+    act(() => {
+      result.current.addFeature(line)
+      result.current.addFeature(line)
+    })
+
+    expect(result.current.features).toHaveLength(1)
+  })
+
+  it('adds features with different ids', () => {
+    const { result } = renderHook(() => useFeaturesContext(), { wrapper })
+
+    act(() => {
+      result.current.addFeature(makeFeature({ id: 'a' }))
+      result.current.addFeature(makeFeature({ id: 'b' }))
+    })
+
+    expect(result.current.features.map(f => f.id)).toEqual(['a', 'b'])
+  })
 })
 
 describe('updateFeaturePosition', () => {
@@ -91,5 +127,27 @@ describe('updateFeaturePosition', () => {
 
     act(() => result.current.updateFeaturePosition('feature-1', Cesium.Cartographic.fromDegrees(20, -5)))
     expect(result.current.features[0].name).toBe(formatCoordinateFeatureName(20, -5))
+  })
+})
+
+describe('Inspector open state', () => {
+  it('toggles the Inspector of one feature', () => {
+    const { result } = renderHook(() => useFeaturesContext(), { wrapper })
+    act(() => result.current.addFeature(makeFeature({})))
+
+    act(() => result.current.toggleFeatureInspector('feature-1'))
+    expect(result.current.features[0].inspectorOpen).toBe(true)
+
+    act(() => result.current.toggleFeatureInspector('feature-1'))
+    expect(result.current.features[0].inspectorOpen).toBe(false)
+  })
+
+  it('opens the Inspector and keeps an open one open', () => {
+    const { result } = renderHook(() => useFeaturesContext(), { wrapper })
+    act(() => result.current.addFeature(makeFeature({})))
+
+    act(() => result.current.openFeatureInspector('feature-1'))
+    act(() => result.current.openFeatureInspector('feature-1'))
+    expect(result.current.features[0].inspectorOpen).toBe(true)
   })
 })

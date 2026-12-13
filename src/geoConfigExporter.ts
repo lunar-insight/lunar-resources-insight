@@ -4,12 +4,20 @@ export const workspacePath = import.meta.env.VITE_WORKSPACE_PATH;
 export const tilerEndpoints = {
   tiles: `${mapServerUrl}/cog/tiles/MoonGeographicSphere/{z}/{x}/{y}`,
   tilejson: `${mapServerUrl}/cog/MoonGeographicSphere/tilejson.json`,
-  point: `${mapServerUrl}/cog/point/{lon},{lat}`,
+  stacPoint: `${mapServerUrl}/stac/point/{lon},{lat}`,
   info: `${mapServerUrl}/cog/info`,
   statistics: `${mapServerUrl}/cog/statistics`,
+  bbox: `${mapServerUrl}/cog/bbox`,
   preview: `${mapServerUrl}/cog/preview`,
   colorMap: `${mapServerUrl}/colorMaps/{colormap}`
 };
+
+// The point index, a STAC item holding every raster as an asset, read by the
+// tiler from its own mount. scripts/generate-point-index.mjs writes it.
+export const pointIndexItemPath = `${workspacePath}/index/point-index.json`;
+
+// The asset keys that item holds, served by the proxy from the same directory.
+export const pointIndexAssetsUrl = `${mapServerUrl}/point-index/assets.json`;
 
 if (mapServerUrl === undefined) {
   throw new Error('VITE_SERVER_URL is not defined in environment variables.');
@@ -59,11 +67,18 @@ export interface CogStatistics {
 }
 
 import { layersConfig } from './layersConfig';
+import { stacService } from './services/StacService';
 export { layersConfig };
 
 export function getLayersByCompound(compoundId: string): string[] {
   return Object.entries(layersConfig.layers)
     .filter(([, config]) => config.compound === compoundId)
+    .map(([id]) => id);
+}
+
+export function getLayersByMineral(mineral: string): string[] {
+  return Object.entries(layersConfig.layers)
+    .filter(([, config]) => config.mineral === mineral)
     .map(([id]) => id);
 }
 
@@ -116,6 +131,9 @@ export function buildCogTileUrl(filename: string, options: {
 // TODO check if saved cache on app start
 export async function fetchCogInfo(filename: string): Promise<{
   bounds: number[];
+  crs?: string;
+  width: number;
+  height: number;
 }> {
   const fileUrl = `${workspacePath}/${filename}`;
   const encodedFileUrl = safeEncodeURI(fileUrl);
@@ -129,12 +147,35 @@ export async function fetchCogInfo(filename: string): Promise<{
     const data = await response.json();
 
     return {
-      bounds: data.bounds || [-180.0, -90, 180.0, 90.0]
+      bounds: data.bounds || [-180.0, -90, 180.0, 90.0],
+      crs: data.crs,
+      width: data.width,
+      height: data.height
     };
   } catch (error) {
     console.error("Failed to fetch COG info:", error);
     throw error;
   }
+}
+
+/** Whether the tiler's `crs` text names a projected system, whose bounds are in meters. */
+export const isProjectedCrs = (crs?: string): boolean => !!crs && /^PROJ(CS|CRS)\[/.test(crs);
+
+/**
+ * Layer bounds in degrees, [west, south, east, north]. The tiler reports bounds
+ * in the raster's own CRS, so a projected raster (such as a polar stereographic
+ * map) takes the bbox of its catalog item.
+ */
+export async function fetchLayerBounds(filename: string, stacPath?: string): Promise<number[]> {
+  const { bounds, crs } = await fetchCogInfo(filename);
+  if (!isProjectedCrs(crs)) return bounds;
+
+  const item = stacPath ? await stacService.fetchStacItem(stacPath) : null;
+  const bbox = item?.bbox;
+  if (Array.isArray(bbox) && bbox.length === 4) return bbox as number[];
+
+  console.warn(`${filename} is projected and has no catalog bbox, using global bounds`);
+  return [-180, -90, 180, 90];
 }
 
 export async function fetchCogStatistics(filename: string): Promise<CogStatistics> {
@@ -199,26 +240,32 @@ export function getCogTileJsonUrl(filename: string, options: {
   return url;
 }
 
-export function getPointValueUrl(filename: string, lon: number, lat: number, options: {
-  bidx?: number[];
-  expression?: string;
+/**
+ * Asset key for a raster: the basename without its extension and without a
+ * trailing _COG. scripts/generate-point-index.mjs applies the same rule.
+ */
+export function pointIndexAssetKey(filename: string): string {
+  const base = filename.slice(filename.lastIndexOf('/') + 1);
+  return base.replace(/\.[^.]*$/, '').replace(/_cog$/i, '');
+}
+
+/**
+ * Builds the URL for reading several rasters at one coordinate in one request.
+ * The tiler opens only the assets named here.
+ */
+export function getBatchedPointValueUrl(assetKeys: string[], lon: number, lat: number, options: {
   coord_crs?: string;
 } = {}): string {
-  const fileUrl = `${workspacePath}/${filename}`;
-  const encodedFileUrl = safeEncodeURI(fileUrl);
+  let url = tilerEndpoints.stacPoint.replace('{lon}', lon.toString()).replace('{lat}', lat.toString());
+  url += `?url=${safeEncodeURI(pointIndexItemPath)}`;
 
-  let url = tilerEndpoints.point.replace('{lon}', lon.toString()).replace('{lat}', lat.toString());
-  url += `?url=${encodedFileUrl}`;
+  assetKeys.forEach(key => {
+    url += `&assets=${encodeURIComponent(key)}`;
+  });
 
-  if (options.bidx && options.bidx.length > 0) {
-    options.bidx.forEach(band => {
-      url += `&bidx=${band}`;
-    });
-  }
-
-  if (options.expression) {
-    url += `&expression=${encodeURIComponent(options.expression)}`;
-  }
+  // Names each band for its asset, so values map back by name and not by
+  // position. An asset holding more than one band is rejected.
+  url += '&asset_as_band=true';
 
   if (options.coord_crs) {
     url += `&coord_crs=${encodeURIComponent(options.coord_crs)}`;

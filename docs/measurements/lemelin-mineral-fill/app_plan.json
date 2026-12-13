@@ -1,0 +1,38 @@
+{
+  "pages": [
+    {
+      "url": "http://localhost:5173/",
+      "width": 1400,
+      "height": 900,
+      "waitFor": "[...document.querySelectorAll('button')].some(b => b.textContent.trim() === 'shapesFeatures')",
+      "waitForTimeout": 120000,
+      "delay": 9000,
+      "steps": [
+        {
+          "js": "window.lines = id => { const r = results(id); const keys = ['plagioclase_kaguya_mi_lemelin2016', 'clinopyroxene_kaguya_mi_lemelin2016', 'orthopyroxene_kaguya_mi_lemelin2016', 'olivine_kaguya_mi_lemelin2016', 'feo_kaguya_mi_shi2026']; return JSON.stringify({ id, status: r.status, area: r.areaKm2, lines: keys.map(k => { const l = r.lines[k]; return k.split('_')[0] + ': ' + (l ? (l.value === undefined ? 'no value' : (+l.value).toFixed(3)) + ' coverage ' + (l.stats?.coverage === undefined ? '-' : (+l.stats.coverage).toFixed(4)) + (l.noData ? ' noData ' + l.noData : '') + (l.failed ? ' failed' : '') : 'missing'); }) }); }; 'lines'",
+          "wait": 100
+        },
+        {
+          "js": "window.t1 = performance.now(); addPolygon('flat2N', [[179.9, 2], [-179.95, 2], [-179.9, 2]])",
+          "wait": 100
+        },
+        {
+          "js": "(async () => { await waitReady('flat2N', 300000); return lines('flat2N') + ' seconds ' + ((performance.now() - t1) / 1000).toFixed(1); })()",
+          "wait": 1500
+        },
+        {
+          "js": "window.t2 = performance.now(); addPolygon('strip111W', [[-111.5, -0.5], [-110.2, -0.5], [-110.2, -1], [-111.5, -1]])",
+          "wait": 100
+        },
+        {
+          "js": "(async () => { await waitReady('strip111W', 600000); return lines('strip111W') + ' seconds ' + ((performance.now() - t2) / 1000).toFixed(1); })()",
+          "wait": 1500
+        },
+        {
+          "js": "requests('/cog/statistics')",
+          "wait": 100
+        }
+      ]
+    }
+  ]
+}

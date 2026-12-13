@@ -52,7 +52,11 @@ export const layersConfig: LayersConfig = {
       layerType: "raster",
       category: "chemical",
       element: "hydrogen",
-      displayName: "Hydrogen Abundance ppm (Lawrence 2022)",
+      units: "ppm",
+      displayName: "Hydrogen Abundance · LP NS (Lawrence 2022)",
+      datasetLabel: "LP NS (Lawrence 2022)",
+      datasetShort: "Lawrence",
+      decimals: 0,
       stac: "lunar_prospector/lawrence2022/hydrogen_abundance/hydrogen_abundance_lawrence.json"
     },
     thorium_grs: {
@@ -60,7 +64,11 @@ export const layersConfig: LayersConfig = {
       layerType: "raster",
       category: "chemical",
       element: "thorium",
+      units: "ppm",
       displayName: "Thorium Abundance · LP GRS",
+      datasetLabel: "LP GRS",
+      datasetShort: "LP GRS",
+      decimals: 1,
       stac: "lunar_prospector/grs/0.5deg/thorium/thoriumhd.json",
       variants: [
         {
@@ -85,6 +93,35 @@ export const layersConfig: LayersConfig = {
         }
       ]
     },
+    thorium_lp_grs_prettyman2006: {
+      filename: "chemical_elements/thorium/thorium_2d_prettyman2006_COG.tif",
+      layerType: "raster",
+      category: "chemical",
+      element: "thorium",
+      units: "ppm",
+      displayName: "Thorium Abundance · LP GRS (Prettyman 2006)",
+      datasetLabel: "LP GRS (Prettyman 2006)",
+      datasetShort: "Prettyman",
+      decimals: 1,
+      stac: "lunar_prospector/prettyman2006/2deg/thorium/thorium_2d_prettyman2006.json",
+      variants: [
+        {
+          label: "2°",
+          filename: "chemical_elements/thorium/thorium_2d_prettyman2006_COG.tif",
+          stac: "lunar_prospector/prettyman2006/2deg/thorium/thorium_2d_prettyman2006.json"
+        },
+        {
+          label: "5°",
+          filename: "chemical_elements/thorium/thorium_5d_prettyman2006_COG.tif",
+          stac: "lunar_prospector/prettyman2006/5deg/thorium/thorium_5d_prettyman2006.json"
+        },
+        {
+          label: "20°",
+          filename: "chemical_elements/thorium/thorium_20d_prettyman2006_COG.tif",
+          stac: "lunar_prospector/prettyman2006/20deg/thorium/thorium_20d_prettyman2006.json"
+        }
+      ]
+    },
     thorium_count_rate_wilson: {
       filename: "chemical_elements/thorium/thorium_grs_wilson_COG.tif",
       layerType: "raster",
@@ -94,6 +131,18 @@ export const layersConfig: LayersConfig = {
       displayName: "Thorium Count Rate · Wilson 2018",
       stac: "lunar_prospector/wilson2018/thorium_grs/thorium_grs_wilson.json"
     },
+    thorium_kaguya_grs: {
+      filename: "chemical_elements/thorium/thorium_nmap_COG.tif",
+      layerType: "raster",
+      category: "chemical",
+      element: "thorium",
+      units: "ppm",
+      displayName: "Thorium Abundance · Kaguya GRS",
+      datasetLabel: "Kaguya GRS",
+      datasetShort: "Kaguya",
+      decimals: 1,
+      stac: "kaguya/grs/nuclide_map/thorium/thorium_nmap.json"
+    },
     uranium_lp_grs: {
       filename: "chemical_elements/uranium/uranium5d_COG.tif",
       layerType: "raster",
@@ -101,7 +150,51 @@ export const layersConfig: LayersConfig = {
       element: "uranium",
       units: "ppm",
       displayName: "Uranium Abundance · LP GRS",
+      datasetLabel: "LP GRS",
+      datasetShort: "LP GRS",
+      decimals: 2,
       stac: "lunar_prospector/grs/5deg/uranium/uranium5d.json"
+    },
+    uranium_lp_grs_prettyman2006: {
+      filename: "chemical_elements/uranium/uranium_2d_prettyman2006_COG.tif",
+      layerType: "raster",
+      category: "chemical",
+      element: "uranium",
+      units: "ppm",
+      displayName: "Uranium Abundance · LP GRS (Prettyman 2006)",
+      datasetLabel: "LP GRS (Prettyman 2006)",
+      datasetShort: "Prettyman",
+      decimals: 2,
+      stac: "lunar_prospector/prettyman2006/2deg/uranium/uranium_2d_prettyman2006.json",
+      variants: [
+        {
+          label: "2°",
+          filename: "chemical_elements/uranium/uranium_2d_prettyman2006_COG.tif",
+          stac: "lunar_prospector/prettyman2006/2deg/uranium/uranium_2d_prettyman2006.json"
+        },
+        {
+          label: "5°",
+          filename: "chemical_elements/uranium/uranium_5d_prettyman2006_COG.tif",
+          stac: "lunar_prospector/prettyman2006/5deg/uranium/uranium_5d_prettyman2006.json"
+        },
+        {
+          label: "20°",
+          filename: "chemical_elements/uranium/uranium_20d_prettyman2006_COG.tif",
+          stac: "lunar_prospector/prettyman2006/20deg/uranium/uranium_20d_prettyman2006.json"
+        }
+      ]
+    },
+    uranium_kaguya_grs: {
+      filename: "chemical_elements/uranium/uranium_nmap_COG.tif",
+      layerType: "raster",
+      category: "chemical",
+      element: "uranium",
+      units: "ppm",
+      displayName: "Uranium Abundance · Kaguya GRS",
+      datasetLabel: "Kaguya GRS",
+      datasetShort: "Kaguya",
+      decimals: 2,
+      stac: "kaguya/grs/nuclide_map/uranium/uranium_nmap.json"
     },
     titanium_lp_grs: {
       filename: "chemical_elements/titanium/titanium2d_COG.tif",
@@ -110,6 +203,9 @@ export const layersConfig: LayersConfig = {
       element: "titanium",
       units: "wt%",
       displayName: "Titanium Abundance · LP GRS",
+      datasetLabel: "LP GRS",
+      datasetShort: "LP GRS",
+      decimals: 2,
       stac: "lunar_prospector/grs/2deg/titanium/titanium2d.json",
       variants: [
         {
@@ -131,7 +227,22 @@ export const layersConfig: LayersConfig = {
       element: "silicon",
       units: "wt%",
       displayName: "Silicon Abundance · LP GRS",
+      datasetLabel: "LP GRS",
+      datasetShort: "LP GRS",
+      decimals: 1,
       stac: "lunar_prospector/grs/5deg/silicon/silicon5d.json"
+    },
+    silicon_ch2_class: {
+      filename: "chemical_elements/silicon/silicon_ch2_class_COG.tif",
+      layerType: "raster",
+      category: "chemical",
+      element: "silicon",
+      units: "wt%",
+      displayName: "Silicon Abundance · Chandrayaan-2 CLASS",
+      datasetLabel: "Chandrayaan-2 CLASS",
+      datasetShort: "CLASS",
+      decimals: 1,
+      stac: "chandrayaan2/class/l2_map/silicon/silicon_ch2_class.json"
     },
     samarium_lp_grs: {
       filename: "chemical_elements/samarium/samarium2d_COG.tif",
@@ -140,6 +251,9 @@ export const layersConfig: LayersConfig = {
       element: "samarium",
       units: "ppm",
       displayName: "Samarium Abundance · LP GRS",
+      datasetLabel: "LP GRS",
+      datasetShort: "LP GRS",
+      decimals: 0,
       stac: "lunar_prospector/grs/2deg/samarium/samarium2d.json"
     },
     gadolinium_lp_grs: {
@@ -149,6 +263,9 @@ export const layersConfig: LayersConfig = {
       element: "gadolinium",
       units: "ppm",
       displayName: "Gadolinium Abundance · LP GRS",
+      datasetLabel: "LP GRS",
+      datasetShort: "LP GRS",
+      decimals: 1,
       stac: "lunar_prospector/grs/2deg/gadolinium/gadolinium2d.json"
     },
     radon222_lp_aps: {
@@ -167,6 +284,9 @@ export const layersConfig: LayersConfig = {
       element: "potassium",
       units: "ppm",
       displayName: "Potassium Abundance · LP GRS",
+      datasetLabel: "LP GRS",
+      datasetShort: "LP GRS",
+      decimals: 0,
       stac: "lunar_prospector/grs/2deg/potassium/potassium2d.json",
       variants: [
         {
@@ -180,6 +300,47 @@ export const layersConfig: LayersConfig = {
           stac: "lunar_prospector/grs/5deg/potassium/potassium5d.json"
         }
       ]
+    },
+    potassium_lp_grs_prettyman2006: {
+      filename: "chemical_elements/potassium/potassium_2d_prettyman2006_COG.tif",
+      layerType: "raster",
+      category: "chemical",
+      element: "potassium",
+      units: "ppm",
+      displayName: "Potassium Abundance · LP GRS (Prettyman 2006)",
+      datasetLabel: "LP GRS (Prettyman 2006)",
+      datasetShort: "Prettyman",
+      decimals: 0,
+      stac: "lunar_prospector/prettyman2006/2deg/potassium/potassium_2d_prettyman2006.json",
+      variants: [
+        {
+          label: "2°",
+          filename: "chemical_elements/potassium/potassium_2d_prettyman2006_COG.tif",
+          stac: "lunar_prospector/prettyman2006/2deg/potassium/potassium_2d_prettyman2006.json"
+        },
+        {
+          label: "5°",
+          filename: "chemical_elements/potassium/potassium_5d_prettyman2006_COG.tif",
+          stac: "lunar_prospector/prettyman2006/5deg/potassium/potassium_5d_prettyman2006.json"
+        },
+        {
+          label: "20°",
+          filename: "chemical_elements/potassium/potassium_20d_prettyman2006_COG.tif",
+          stac: "lunar_prospector/prettyman2006/20deg/potassium/potassium_20d_prettyman2006.json"
+        }
+      ]
+    },
+    potassium_kaguya_grs: {
+      filename: "chemical_elements/potassium/potassium_nmap_COG.tif",
+      layerType: "raster",
+      category: "chemical",
+      element: "potassium",
+      units: "ppm",
+      displayName: "Potassium Abundance · Kaguya GRS",
+      datasetLabel: "Kaguya GRS",
+      datasetShort: "Kaguya",
+      decimals: 0,
+      stac: "kaguya/grs/nuclide_map/potassium/potassium_nmap.json"
     },
     polonium210_lp_aps: {
       filename: "chemical_elements/polonium/polonium210_COG.tif",
@@ -197,6 +358,9 @@ export const layersConfig: LayersConfig = {
       element: "oxygen",
       units: "wt%",
       displayName: "Oxygen Abundance · LP GRS",
+      datasetLabel: "LP GRS",
+      datasetShort: "LP GRS",
+      decimals: 1,
       stac: "lunar_prospector/grs/5deg/oxygen/oxygen5d.json"
     },
     magnesium_lp_grs: {
@@ -206,7 +370,22 @@ export const layersConfig: LayersConfig = {
       element: "magnesium",
       units: "wt%",
       displayName: "Magnesium Abundance · LP GRS",
+      datasetLabel: "LP GRS",
+      datasetShort: "LP GRS",
+      decimals: 1,
       stac: "lunar_prospector/grs/5deg/magnesium/magnesium5d.json"
+    },
+    magnesium_ch2_class: {
+      filename: "chemical_elements/magnesium/magnesium_ch2_class_COG.tif",
+      layerType: "raster",
+      category: "chemical",
+      element: "magnesium",
+      units: "wt%",
+      displayName: "Magnesium Abundance · Chandrayaan-2 CLASS",
+      datasetLabel: "Chandrayaan-2 CLASS",
+      datasetShort: "CLASS",
+      decimals: 1,
+      stac: "chandrayaan2/class/l2_map/magnesium/magnesium_ch2_class.json"
     },
     iron_lp_grs: {
       filename: "chemical_elements/iron/iron5d_COG.tif",
@@ -215,7 +394,22 @@ export const layersConfig: LayersConfig = {
       element: "iron",
       units: "wt%",
       displayName: "Iron Abundance · LP GRS",
+      datasetLabel: "LP GRS",
+      datasetShort: "LP GRS",
+      decimals: 1,
       stac: "lunar_prospector/grs/5deg/iron/iron5d.json"
+    },
+    iron_ch2_class: {
+      filename: "chemical_elements/iron/iron_ch2_class_COG.tif",
+      layerType: "raster",
+      category: "chemical",
+      element: "iron",
+      units: "wt%",
+      displayName: "Iron Abundance · Chandrayaan-2 CLASS",
+      datasetLabel: "Chandrayaan-2 CLASS",
+      datasetShort: "CLASS",
+      decimals: 1,
+      stac: "chandrayaan2/class/l2_map/iron/iron_ch2_class.json"
     },
     calcium_lp_grs: {
       filename: "chemical_elements/calcium/calcium5d_COG.tif",
@@ -224,6 +418,9 @@ export const layersConfig: LayersConfig = {
       element: "calcium",
       units: "wt%",
       displayName: "Calcium Abundance · LP GRS",
+      datasetLabel: "LP GRS",
+      datasetShort: "LP GRS",
+      decimals: 1,
       stac: "lunar_prospector/grs/5deg/calcium/calcium5d.json"
     },
     aluminum_lp_grs: {
@@ -233,7 +430,34 @@ export const layersConfig: LayersConfig = {
       element: "aluminum",
       units: "wt%",
       displayName: "Aluminium Abundance · LP GRS",
+      datasetLabel: "LP GRS",
+      datasetShort: "LP GRS",
+      decimals: 1,
       stac: "lunar_prospector/grs/5deg/aluminum/aluminum5d.json"
+    },
+    aluminum_ch2_class: {
+      filename: "chemical_elements/aluminum/aluminum_ch2_class_COG.tif",
+      layerType: "raster",
+      category: "chemical",
+      element: "aluminum",
+      units: "wt%",
+      displayName: "Aluminium Abundance · Chandrayaan-2 CLASS",
+      datasetLabel: "Chandrayaan-2 CLASS",
+      datasetShort: "CLASS",
+      decimals: 1,
+      stac: "chandrayaan2/class/l2_map/aluminum/aluminum_ch2_class.json"
+    },
+    sodium_ch2_class: {
+      filename: "chemical_elements/sodium/sodium_ch2_class_COG.tif",
+      layerType: "raster",
+      category: "chemical",
+      element: "sodium",
+      units: "wt%",
+      displayName: "Sodium Abundance · Chandrayaan-2 CLASS",
+      datasetLabel: "Chandrayaan-2 CLASS",
+      datasetShort: "CLASS",
+      decimals: 2,
+      stac: "chandrayaan2/class/l2_map/sodium/sodium_ch2_class.json"
     },
     /*
       --------
@@ -247,52 +471,425 @@ export const layersConfig: LayersConfig = {
       compound: "feo",
       units: "wt% FeO",
       displayName: "FeO Abundance · LP GRS",
+      datasetLabel: "LP GRS",
+      datasetShort: "LP GRS",
+      decimals: 1,
       stac: "lunar_prospector/grs/0.5deg/iron/ironhd.json"
     },
-    feo_clementine_cnn_qiu2025: {
-      filename: "compounds/feo/feo_clementine_cnn_qiu2025_COG.tif",
+    feo_lp_grs_prettyman2006: {
+      filename: "compounds/feo/feo_2d_prettyman2006_COG.tif",
       layerType: "raster",
       category: "compound",
       compound: "feo",
       units: "wt%",
-      displayName: "FeO Abundance · Clementine CNN (Qiu 2025)",
-      stac: "clementine/qiu2025/feo/feo_clementine_cnn_qiu2025.json"
+      displayName: "FeO Abundance · LP GRS (Prettyman 2006)",
+      datasetLabel: "LP GRS (Prettyman 2006)",
+      datasetShort: "Prettyman",
+      decimals: 1,
+      stac: "lunar_prospector/prettyman2006/2deg/feo/feo_2d_prettyman2006.json",
+      variants: [
+        {
+          label: "2°",
+          filename: "compounds/feo/feo_2d_prettyman2006_COG.tif",
+          stac: "lunar_prospector/prettyman2006/2deg/feo/feo_2d_prettyman2006.json"
+        },
+        {
+          label: "5°",
+          filename: "compounds/feo/feo_5d_prettyman2006_COG.tif",
+          stac: "lunar_prospector/prettyman2006/5deg/feo/feo_5d_prettyman2006.json"
+        },
+        {
+          label: "20°",
+          filename: "compounds/feo/feo_20d_prettyman2006_COG.tif",
+          stac: "lunar_prospector/prettyman2006/20deg/feo/feo_20d_prettyman2006.json"
+        }
+      ]
     },
-    tio2_clementine_cnn_qiu2025: {
-      filename: "compounds/tio2/tio2_clementine_cnn_qiu2025_COG.tif",
+    feo_kaguya_mi_shi2026: {
+      filename: "compounds/feo/feo_kaguya_mi_shi2026_COG.tif",
+      layerType: "raster",
+      category: "compound",
+      compound: "feo",
+      units: "wt%",
+      displayName: "FeO Abundance · Kaguya Multiband Imager, 65°N-65°S (Shi 2026)",
+      datasetLabel: "Kaguya Multiband Imager (Shi 2026)",
+      datasetShort: "Kaguya MI",
+      decimals: 1,
+      stac: "kaguya/mi/oxide_map/feo/feo_kaguya_mi_shi2026.json"
+    },
+    tio2_lp_grs_prettyman2006: {
+      filename: "compounds/tio2/tio2_2d_prettyman2006_COG.tif",
       layerType: "raster",
       category: "compound",
       compound: "tio2",
       units: "wt%",
-      displayName: "TiO₂ Abundance · Clementine CNN (Qiu 2025)",
-      stac: "clementine/qiu2025/tio2/tio2_clementine_cnn_qiu2025.json"
+      displayName: "TiO₂ Abundance · LP GRS (Prettyman 2006)",
+      datasetLabel: "LP GRS (Prettyman 2006)",
+      datasetShort: "Prettyman",
+      decimals: 1,
+      stac: "lunar_prospector/prettyman2006/2deg/tio2/tio2_2d_prettyman2006.json",
+      variants: [
+        {
+          label: "2°",
+          filename: "compounds/tio2/tio2_2d_prettyman2006_COG.tif",
+          stac: "lunar_prospector/prettyman2006/2deg/tio2/tio2_2d_prettyman2006.json"
+        },
+        {
+          label: "5°",
+          filename: "compounds/tio2/tio2_5d_prettyman2006_COG.tif",
+          stac: "lunar_prospector/prettyman2006/5deg/tio2/tio2_5d_prettyman2006.json"
+        },
+        {
+          label: "20°",
+          filename: "compounds/tio2/tio2_20d_prettyman2006_COG.tif",
+          stac: "lunar_prospector/prettyman2006/20deg/tio2/tio2_20d_prettyman2006.json"
+        }
+      ]
     },
-    al2o3_clementine_cnn_qiu2025: {
-      filename: "compounds/al2o3/al2o3_clementine_cnn_qiu2025_COG.tif",
+    tio2_kaguya_mi_shi2026: {
+      filename: "compounds/tio2/tio2_kaguya_mi_shi2026_COG.tif",
+      layerType: "raster",
+      category: "compound",
+      compound: "tio2",
+      units: "wt%",
+      displayName: "TiO₂ Abundance · Kaguya Multiband Imager, 65°N-65°S (Shi 2026)",
+      datasetLabel: "Kaguya Multiband Imager (Shi 2026)",
+      datasetShort: "Kaguya MI",
+      decimals: 1,
+      stac: "kaguya/mi/oxide_map/tio2/tio2_kaguya_mi_shi2026.json"
+    },
+    al2o3_lp_grs_prettyman2006: {
+      filename: "compounds/al2o3/al2o3_2d_prettyman2006_COG.tif",
       layerType: "raster",
       category: "compound",
       compound: "al2o3",
       units: "wt%",
-      displayName: "Al₂O₃ Abundance · Clementine CNN (Qiu 2025)",
-      stac: "clementine/qiu2025/al2o3/al2o3_clementine_cnn_qiu2025.json"
+      displayName: "Al₂O₃ Abundance · LP GRS (Prettyman 2006)",
+      datasetLabel: "LP GRS (Prettyman 2006)",
+      datasetShort: "Prettyman",
+      decimals: 1,
+      stac: "lunar_prospector/prettyman2006/2deg/al2o3/al2o3_2d_prettyman2006.json",
+      variants: [
+        {
+          label: "2°",
+          filename: "compounds/al2o3/al2o3_2d_prettyman2006_COG.tif",
+          stac: "lunar_prospector/prettyman2006/2deg/al2o3/al2o3_2d_prettyman2006.json"
+        },
+        {
+          label: "5°",
+          filename: "compounds/al2o3/al2o3_5d_prettyman2006_COG.tif",
+          stac: "lunar_prospector/prettyman2006/5deg/al2o3/al2o3_5d_prettyman2006.json"
+        },
+        {
+          label: "20°",
+          filename: "compounds/al2o3/al2o3_20d_prettyman2006_COG.tif",
+          stac: "lunar_prospector/prettyman2006/20deg/al2o3/al2o3_20d_prettyman2006.json"
+        }
+      ]
     },
-    mgo_clementine_cnn_qiu2025: {
-      filename: "compounds/mgo/mgo_clementine_cnn_qiu2025_COG.tif",
+    al2o3_kaguya_mi_shi2026: {
+      filename: "compounds/al2o3/al2o3_kaguya_mi_shi2026_COG.tif",
+      layerType: "raster",
+      category: "compound",
+      compound: "al2o3",
+      units: "wt%",
+      displayName: "Al₂O₃ Abundance · Kaguya Multiband Imager, 65°N-65°S (Shi 2026)",
+      datasetLabel: "Kaguya Multiband Imager (Shi 2026)",
+      datasetShort: "Kaguya MI",
+      decimals: 1,
+      stac: "kaguya/mi/oxide_map/al2o3/al2o3_kaguya_mi_shi2026.json"
+    },
+    sio2_lp_grs_prettyman2006: {
+      filename: "compounds/sio2/sio2_2d_prettyman2006_COG.tif",
+      layerType: "raster",
+      category: "compound",
+      compound: "sio2",
+      units: "wt%",
+      displayName: "SiO₂ Abundance · LP GRS (Prettyman 2006)",
+      datasetLabel: "LP GRS (Prettyman 2006)",
+      datasetShort: "Prettyman",
+      decimals: 1,
+      stac: "lunar_prospector/prettyman2006/2deg/sio2/sio2_2d_prettyman2006.json",
+      variants: [
+        {
+          label: "2°",
+          filename: "compounds/sio2/sio2_2d_prettyman2006_COG.tif",
+          stac: "lunar_prospector/prettyman2006/2deg/sio2/sio2_2d_prettyman2006.json"
+        },
+        {
+          label: "5°",
+          filename: "compounds/sio2/sio2_5d_prettyman2006_COG.tif",
+          stac: "lunar_prospector/prettyman2006/5deg/sio2/sio2_5d_prettyman2006.json"
+        },
+        {
+          label: "20°",
+          filename: "compounds/sio2/sio2_20d_prettyman2006_COG.tif",
+          stac: "lunar_prospector/prettyman2006/20deg/sio2/sio2_20d_prettyman2006.json"
+        }
+      ]
+    },
+    sio2_kaguya_mi_shi2026: {
+      filename: "compounds/sio2/sio2_kaguya_mi_shi2026_COG.tif",
+      layerType: "raster",
+      category: "compound",
+      compound: "sio2",
+      units: "wt%",
+      displayName: "SiO₂ Abundance · Kaguya Multiband Imager, 65°N-65°S (Shi 2026)",
+      datasetLabel: "Kaguya Multiband Imager (Shi 2026)",
+      datasetShort: "Kaguya MI",
+      decimals: 1,
+      stac: "kaguya/mi/oxide_map/sio2/sio2_kaguya_mi_shi2026.json"
+    },
+    mgo_lp_grs_prettyman2006: {
+      filename: "compounds/mgo/mgo_2d_prettyman2006_COG.tif",
       layerType: "raster",
       category: "compound",
       compound: "mgo",
       units: "wt%",
-      displayName: "MgO Abundance · Clementine CNN (Qiu 2025)",
-      stac: "clementine/qiu2025/mgo/mgo_clementine_cnn_qiu2025.json"
+      displayName: "MgO Abundance · LP GRS (Prettyman 2006)",
+      datasetLabel: "LP GRS (Prettyman 2006)",
+      datasetShort: "Prettyman",
+      decimals: 1,
+      stac: "lunar_prospector/prettyman2006/2deg/mgo/mgo_2d_prettyman2006.json",
+      variants: [
+        {
+          label: "2°",
+          filename: "compounds/mgo/mgo_2d_prettyman2006_COG.tif",
+          stac: "lunar_prospector/prettyman2006/2deg/mgo/mgo_2d_prettyman2006.json"
+        },
+        {
+          label: "5°",
+          filename: "compounds/mgo/mgo_5d_prettyman2006_COG.tif",
+          stac: "lunar_prospector/prettyman2006/5deg/mgo/mgo_5d_prettyman2006.json"
+        },
+        {
+          label: "20°",
+          filename: "compounds/mgo/mgo_20d_prettyman2006_COG.tif",
+          stac: "lunar_prospector/prettyman2006/20deg/mgo/mgo_20d_prettyman2006.json"
+        }
+      ]
     },
-    cao_clementine_cnn_qiu2025: {
-      filename: "compounds/cao/cao_clementine_cnn_qiu2025_COG.tif",
+    mgo_kaguya_mi_shi2026: {
+      filename: "compounds/mgo/mgo_kaguya_mi_shi2026_COG.tif",
+      layerType: "raster",
+      category: "compound",
+      compound: "mgo",
+      units: "wt%",
+      displayName: "MgO Abundance · Kaguya Multiband Imager, 65°N-65°S (Shi 2026)",
+      datasetLabel: "Kaguya Multiband Imager (Shi 2026)",
+      datasetShort: "Kaguya MI",
+      decimals: 1,
+      stac: "kaguya/mi/oxide_map/mgo/mgo_kaguya_mi_shi2026.json"
+    },
+    cao_lp_grs_prettyman2006: {
+      filename: "compounds/cao/cao_2d_prettyman2006_COG.tif",
       layerType: "raster",
       category: "compound",
       compound: "cao",
       units: "wt%",
-      displayName: "CaO Abundance · Clementine CNN (Qiu 2025)",
-      stac: "clementine/qiu2025/cao/cao_clementine_cnn_qiu2025.json"
+      displayName: "CaO Abundance · LP GRS (Prettyman 2006)",
+      datasetLabel: "LP GRS (Prettyman 2006)",
+      datasetShort: "Prettyman",
+      decimals: 1,
+      stac: "lunar_prospector/prettyman2006/2deg/cao/cao_2d_prettyman2006.json",
+      variants: [
+        {
+          label: "2°",
+          filename: "compounds/cao/cao_2d_prettyman2006_COG.tif",
+          stac: "lunar_prospector/prettyman2006/2deg/cao/cao_2d_prettyman2006.json"
+        },
+        {
+          label: "5°",
+          filename: "compounds/cao/cao_5d_prettyman2006_COG.tif",
+          stac: "lunar_prospector/prettyman2006/5deg/cao/cao_5d_prettyman2006.json"
+        },
+        {
+          label: "20°",
+          filename: "compounds/cao/cao_20d_prettyman2006_COG.tif",
+          stac: "lunar_prospector/prettyman2006/20deg/cao/cao_20d_prettyman2006.json"
+        }
+      ]
+    },
+    cao_kaguya_mi_shi2026: {
+      filename: "compounds/cao/cao_kaguya_mi_shi2026_COG.tif",
+      layerType: "raster",
+      category: "compound",
+      compound: "cao",
+      units: "wt%",
+      displayName: "CaO Abundance · Kaguya Multiband Imager, 65°N-65°S (Shi 2026)",
+      datasetLabel: "Kaguya Multiband Imager (Shi 2026)",
+      datasetShort: "Kaguya MI",
+      decimals: 1,
+      stac: "kaguya/mi/oxide_map/cao/cao_kaguya_mi_shi2026.json"
+    },
+    cao_kaguya_grs: {
+      filename: "compounds/cao/calcium_nmap_COG.tif",
+      layerType: "raster",
+      category: "compound",
+      compound: "cao",
+      units: "wt%",
+      displayName: "CaO Abundance · Kaguya GRS",
+      datasetLabel: "Kaguya GRS",
+      datasetShort: "Kaguya",
+      decimals: 1,
+      stac: "kaguya/grs/nuclide_map/calcium/calcium_nmap.json"
+    },
+    /*
+      -------
+      Mineral
+      -------
+    */
+    plagioclase_kaguya_mi_lemelin2016: {
+      filename: "minerals/Plagioclase/plagioclase_kaguya_mi_lemelin2016_COG.tif",
+      layerType: "raster",
+      category: "mineral",
+      mineral: "plagioclase",
+      units: "wt%",
+      displayName: "Plagioclase Abundance · Kaguya Multiband Imager, 50°N-50°S (Lemelin 2016)",
+      datasetLabel: "Kaguya Multiband Imager (Lemelin 2016)",
+      datasetShort: "Kaguya MI",
+      decimals: 0,
+      stac: "kaguya/mi/mineral_map/plagioclase/plagioclase_kaguya_mi_lemelin2016.json"
+    },
+    plagioclase_kaguya_sp_lemelin2022_north_pole: {
+      filename: "minerals/Plagioclase/plagioclase_kaguya_sp_lemelin2022_north_pole_COG.tif",
+      layerType: "raster",
+      category: "mineral",
+      mineral: "plagioclase",
+      units: "wt%",
+      displayName: "Plagioclase Abundance · Kaguya Spectral Profiler, North Pole (Lemelin 2022)",
+      datasetLabel: "Kaguya Spectral Profiler, poles (Lemelin 2022)",
+      datasetShort: "Kaguya SP",
+      decimals: 0,
+      inspectorPair: "plagioclase_kaguya_sp_lemelin2022",
+      stac: "kaguya/sp/polar_mineral_map/plagioclase/plagioclase_kaguya_sp_lemelin2022_north_pole.json"
+    },
+    plagioclase_kaguya_sp_lemelin2022_south_pole: {
+      filename: "minerals/Plagioclase/plagioclase_kaguya_sp_lemelin2022_south_pole_COG.tif",
+      layerType: "raster",
+      category: "mineral",
+      mineral: "plagioclase",
+      units: "wt%",
+      displayName: "Plagioclase Abundance · Kaguya Spectral Profiler, South Pole (Lemelin 2022)",
+      datasetLabel: "Kaguya Spectral Profiler, poles (Lemelin 2022)",
+      datasetShort: "Kaguya SP",
+      decimals: 0,
+      inspectorPair: "plagioclase_kaguya_sp_lemelin2022",
+      stac: "kaguya/sp/polar_mineral_map/plagioclase/plagioclase_kaguya_sp_lemelin2022_south_pole.json"
+    },
+    clinopyroxene_kaguya_mi_lemelin2016: {
+      filename: "minerals/Clinopyroxene/clinopyroxene_kaguya_mi_lemelin2016_COG.tif",
+      layerType: "raster",
+      category: "mineral",
+      mineral: "clinopyroxene",
+      units: "wt%",
+      displayName: "Clinopyroxene Abundance · Kaguya Multiband Imager, 50°N-50°S (Lemelin 2016)",
+      datasetLabel: "Kaguya Multiband Imager (Lemelin 2016)",
+      datasetShort: "Kaguya MI",
+      decimals: 0,
+      stac: "kaguya/mi/mineral_map/clinopyroxene/clinopyroxene_kaguya_mi_lemelin2016.json"
+    },
+    clinopyroxene_kaguya_sp_lemelin2022_north_pole: {
+      filename: "minerals/Clinopyroxene/clinopyroxene_kaguya_sp_lemelin2022_north_pole_COG.tif",
+      layerType: "raster",
+      category: "mineral",
+      mineral: "clinopyroxene",
+      units: "wt%",
+      displayName: "Clinopyroxene Abundance · Kaguya Spectral Profiler, North Pole (Lemelin 2022)",
+      datasetLabel: "Kaguya Spectral Profiler, poles (Lemelin 2022)",
+      datasetShort: "Kaguya SP",
+      decimals: 0,
+      inspectorPair: "clinopyroxene_kaguya_sp_lemelin2022",
+      stac: "kaguya/sp/polar_mineral_map/clinopyroxene/clinopyroxene_kaguya_sp_lemelin2022_north_pole.json"
+    },
+    clinopyroxene_kaguya_sp_lemelin2022_south_pole: {
+      filename: "minerals/Clinopyroxene/clinopyroxene_kaguya_sp_lemelin2022_south_pole_COG.tif",
+      layerType: "raster",
+      category: "mineral",
+      mineral: "clinopyroxene",
+      units: "wt%",
+      displayName: "Clinopyroxene Abundance · Kaguya Spectral Profiler, South Pole (Lemelin 2022)",
+      datasetLabel: "Kaguya Spectral Profiler, poles (Lemelin 2022)",
+      datasetShort: "Kaguya SP",
+      decimals: 0,
+      inspectorPair: "clinopyroxene_kaguya_sp_lemelin2022",
+      stac: "kaguya/sp/polar_mineral_map/clinopyroxene/clinopyroxene_kaguya_sp_lemelin2022_south_pole.json"
+    },
+    orthopyroxene_kaguya_mi_lemelin2016: {
+      filename: "minerals/Orthopyroxene/orthopyroxene_kaguya_mi_lemelin2016_COG.tif",
+      layerType: "raster",
+      category: "mineral",
+      mineral: "orthopyroxene",
+      units: "wt%",
+      displayName: "Orthopyroxene Abundance · Kaguya Multiband Imager, 50°N-50°S (Lemelin 2016)",
+      datasetLabel: "Kaguya Multiband Imager (Lemelin 2016)",
+      datasetShort: "Kaguya MI",
+      decimals: 0,
+      stac: "kaguya/mi/mineral_map/orthopyroxene/orthopyroxene_kaguya_mi_lemelin2016.json"
+    },
+    orthopyroxene_kaguya_sp_lemelin2022_north_pole: {
+      filename: "minerals/Orthopyroxene/orthopyroxene_kaguya_sp_lemelin2022_north_pole_COG.tif",
+      layerType: "raster",
+      category: "mineral",
+      mineral: "orthopyroxene",
+      units: "wt%",
+      displayName: "Orthopyroxene Abundance · Kaguya Spectral Profiler, North Pole (Lemelin 2022)",
+      datasetLabel: "Kaguya Spectral Profiler, poles (Lemelin 2022)",
+      datasetShort: "Kaguya SP",
+      decimals: 0,
+      inspectorPair: "orthopyroxene_kaguya_sp_lemelin2022",
+      stac: "kaguya/sp/polar_mineral_map/orthopyroxene/orthopyroxene_kaguya_sp_lemelin2022_north_pole.json"
+    },
+    orthopyroxene_kaguya_sp_lemelin2022_south_pole: {
+      filename: "minerals/Orthopyroxene/orthopyroxene_kaguya_sp_lemelin2022_south_pole_COG.tif",
+      layerType: "raster",
+      category: "mineral",
+      mineral: "orthopyroxene",
+      units: "wt%",
+      displayName: "Orthopyroxene Abundance · Kaguya Spectral Profiler, South Pole (Lemelin 2022)",
+      datasetLabel: "Kaguya Spectral Profiler, poles (Lemelin 2022)",
+      datasetShort: "Kaguya SP",
+      decimals: 0,
+      inspectorPair: "orthopyroxene_kaguya_sp_lemelin2022",
+      stac: "kaguya/sp/polar_mineral_map/orthopyroxene/orthopyroxene_kaguya_sp_lemelin2022_south_pole.json"
+    },
+    olivine_kaguya_mi_lemelin2016: {
+      filename: "minerals/Olivine/olivine_kaguya_mi_lemelin2016_COG.tif",
+      layerType: "raster",
+      category: "mineral",
+      mineral: "olivine",
+      units: "wt%",
+      displayName: "Olivine Abundance · Kaguya Multiband Imager, 50°N-50°S (Lemelin 2016)",
+      datasetLabel: "Kaguya Multiband Imager (Lemelin 2016)",
+      datasetShort: "Kaguya MI",
+      decimals: 0,
+      stac: "kaguya/mi/mineral_map/olivine/olivine_kaguya_mi_lemelin2016.json"
+    },
+    olivine_kaguya_sp_lemelin2022_north_pole: {
+      filename: "minerals/Olivine/olivine_kaguya_sp_lemelin2022_north_pole_COG.tif",
+      layerType: "raster",
+      category: "mineral",
+      mineral: "olivine",
+      units: "wt%",
+      displayName: "Olivine Abundance · Kaguya Spectral Profiler, North Pole (Lemelin 2022)",
+      datasetLabel: "Kaguya Spectral Profiler, poles (Lemelin 2022)",
+      datasetShort: "Kaguya SP",
+      decimals: 0,
+      inspectorPair: "olivine_kaguya_sp_lemelin2022",
+      stac: "kaguya/sp/polar_mineral_map/olivine/olivine_kaguya_sp_lemelin2022_north_pole.json"
+    },
+    olivine_kaguya_sp_lemelin2022_south_pole: {
+      filename: "minerals/Olivine/olivine_kaguya_sp_lemelin2022_south_pole_COG.tif",
+      layerType: "raster",
+      category: "mineral",
+      mineral: "olivine",
+      units: "wt%",
+      displayName: "Olivine Abundance · Kaguya Spectral Profiler, South Pole (Lemelin 2022)",
+      datasetLabel: "Kaguya Spectral Profiler, poles (Lemelin 2022)",
+      datasetShort: "Kaguya SP",
+      decimals: 0,
+      inspectorPair: "olivine_kaguya_sp_lemelin2022",
+      stac: "kaguya/sp/polar_mineral_map/olivine/olivine_kaguya_sp_lemelin2022_south_pole.json"
     },
     /*
       -------------
@@ -300,13 +897,16 @@ export const layersConfig: LayersConfig = {
       -------------
     */
     mg_number: {
-      filename: "derived/mg_number/mg_number_clementine_cnn_qiu2025_COG.tif",
+      filename: "derived/mg_number/mg_number_kaguya_mi_shi2026_COG.tif",
       layerType: "raster",
       category: "derived-index",
-      displayName: "Mg# Magnesium Number · Clementine CNN (Qiu 2025)",
+      displayName: "Mg# Magnesium Number · Kaguya Multiband Imager, 65°N-65°S (Shi 2026)",
+      datasetLabel: "Kaguya Multiband Imager (Shi 2026)",
+      datasetShort: "Kaguya MI",
+      decimals: 0,
       isDerivedIndex: true,
-      units: "Mg# (0 to 1)",
-      stac: "clementine/qiu2025/mg_number/mg_number_clementine_cnn_qiu2025.json"
+      units: "Mg# (0 to 100)",
+      stac: "kaguya/mi/oxide_map/mg_number/mg_number_kaguya_mi_shi2026.json"
     }
   }
 } satisfies LayersConfig;

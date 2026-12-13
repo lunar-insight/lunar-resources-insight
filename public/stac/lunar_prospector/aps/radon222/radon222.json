@@ -41,6 +41,7 @@
   "properties": {
     "datetime": "2002-01-03T00:00:00Z",
     "title": "LP APS Radon-222 Relative Count Rate",
+    "lri:role": "Indicator",
     "lri:data_use_note": "²²²Rn relative count rate from the LP Alpha Particle Spectrometer (Lawson et al. 2002). Reflects radon outgassing from recent or ongoing volcanic activity. This is an APS measurement — distinct from GRS-derived thorium count rates, which use a different instrument and physical process.",
     "mission": "Lunar Prospector",
     "instruments": [
@@ -49,6 +50,7 @@
     "platform": "lunar-prospector",
     "element": "Rn-222",
     "units": "counts/s",
+    "lri:resolution_km": 150,
     "scale_factor": 0.001,
     "pixel_count": 336,
     "grid_note": "336 equal-area pixels, ~300 km (longitude) × ~450 km (latitude) at equator. Within the 720×360 binary container, each cell value is repeated across all 0.5° pixels covering that cell.",

@@ -41,6 +41,7 @@
   "properties": {
     "datetime": "2002-06-15T00:00:00Z",
     "title": "LP GRS Potassium 5° Elemental Abundance",
+    "lri:role": "Measured",
     "lri:data_use_note": "Potassium abundance (ppm) from LP GRS at 5° resolution (~150 km). Global K distribution for identifying KREEP terrain extents. Lower resolution but broader and more uniform coverage than the 2° map.",
     "mission": "Lunar Prospector",
     "instruments": [
@@ -52,6 +53,7 @@
     "scale_factor": 1.0,
     "grid_size_deg": 5.0,
     "grid_size_km": 150,
+    "lri:resolution_km": 150,
     "observation_period_start": "1998-01-16",
     "observation_period_end": "1999-07-31",
     "measurement_depth": "few tens of centimeters (bulk subsurface, not surface)",

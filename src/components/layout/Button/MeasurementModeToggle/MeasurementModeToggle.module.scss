@@ -1,0 +1,44 @@
+.modeToggle {
+  display: flex;
+  align-items: stretch;
+  height: 2rem;
+  border-radius: 0.25rem;
+  border: 1px solid var(--control-border);
+  box-shadow: inset 0 0 1px 1px black;
+  overflow: hidden;
+}
+
+.modeOption {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0 0.6rem;
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+  background-color: var(--control-bg);
+  border: none;
+  cursor: pointer;
+
+  &:not(:first-child) {
+    border-left: 1px solid var(--control-border);
+  }
+
+  &[data-hovered] {
+    background-color: var(--control-bg-hover);
+  }
+
+  &[data-pressed] {
+    background-color: var(--control-bg-pressed);
+  }
+
+  &[data-selected] {
+    background-color: var(--control-bg-selected);
+    color: var(--control-icon-selected);
+  }
+}
+
+.modeIcon {
+  width: 0.875rem;
+  height: 0.875rem;
+  flex-shrink: 0;
+}

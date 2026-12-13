@@ -41,6 +41,7 @@
   "properties": {
     "datetime": "2002-06-15T00:00:00Z",
     "title": "LP GRS Titanium 2° Elemental Abundance",
+    "lri:role": "Measured",
     "lri:data_use_note": "Titanium abundance (wt%) from LP GRS at 2° resolution (~60 km), low-altitude mission phase. Higher spatial resolution than the 5° global map. Useful for identifying ilmenite-rich mare deposits for ISRU.",
     "mission": "Lunar Prospector",
     "instruments": [
@@ -52,6 +53,7 @@
     "scale_factor": 0.1,
     "grid_size_deg": 2.0,
     "grid_size_km": 60,
+    "lri:resolution_km": 60,
     "observation_period_start": "1998-01-16",
     "observation_period_end": "1999-07-31",
     "measurement_depth": "few tens of centimeters (bulk subsurface, not surface)",

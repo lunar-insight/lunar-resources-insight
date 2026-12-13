@@ -1,0 +1,103 @@
+.popover {
+  // Above the floating windows and the comparison overlay
+  z-index: 3000;
+  min-width: 11rem;
+  max-width: 16rem;
+  background: var(--surface-popover);
+  backdrop-filter: var(--glass-filter);
+  -webkit-backdrop-filter: var(--glass-filter);
+  border: 1px solid var(--border-glass);
+  border-radius: 0.5rem;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.3);
+  outline: none;
+
+  &[data-entering] {
+    animation: popover-slide 150ms;
+  }
+
+  &[data-exiting] {
+    animation: popover-slide 150ms reverse ease-in;
+  }
+}
+
+.withChart {
+  width: 15rem;
+  max-width: none;
+}
+
+.dialog {
+  padding: 0.75rem 0.9rem;
+  outline: none;
+}
+
+.title {
+  margin: 0 0 0.45rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.lines {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.2rem 0.9rem;
+  margin: 0;
+  font-size: 0.78rem;
+
+  dt {
+    color: var(--text-secondary);
+  }
+
+  dd {
+    margin: 0;
+    color: var(--text-body);
+    text-align: right;
+    font-family: var(--font-text);
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.sentence {
+  margin: 0;
+  font-size: 0.78rem;
+  color: var(--text-body);
+}
+
+.sentence + .sentence {
+  margin-top: 0.35rem;
+}
+
+.note {
+  color: var(--text-secondary);
+}
+
+// A sentence after rows: it reads the numbers above it
+.callout {
+  margin-top: 0.55rem;
+  padding: 0.35rem 0.5rem;
+  border-left: 2px solid var(--data-coverage);
+  border-radius: 0 0.25rem 0.25rem 0;
+  background: color-mix(in srgb, var(--data-coverage) 12%, transparent);
+
+  .sentence {
+    font-size: 0.75rem;
+    line-height: 1.35;
+    color: var(--text-primary);
+  }
+
+  .note {
+    color: var(--text-secondary);
+  }
+}
+
+@keyframes popover-slide {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}

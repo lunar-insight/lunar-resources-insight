@@ -2,7 +2,11 @@ node_modules/
 .env
 .env.production
 dist
-.vscode
+.vscode/*
+!.vscode/settings.json
+.claude/settings.local.json
+CLAUDE.local.md
 settings.local.json
-docs
 mockups
+docs/local-only
+src/scratch/

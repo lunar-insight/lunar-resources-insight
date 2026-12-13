@@ -1,7 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import * as Cesium from 'cesium';
-import 'cesium/Source/Widgets/widgets.css';
-import './CesiumComponent.module.scss';
+import 'cesium/Source/Widgets/CesiumWidget/CesiumWidget.css';
 import { useViewer } from 'utils/context/ViewerContext';
 import { pointValueService } from 'services/PointValueService';
 import BottomRightControls from '../BottomRightControls/BottomRightControls';
@@ -19,6 +18,7 @@ import negativeZ from 'assets/images/skybox/nz.jpg';
 import { useMouseTrackingControl } from 'hooks/useMouseTrackingControl';
 import useLoadingScreen from 'hooks/useLoadingScreen';
 import { useFeaturesContext } from 'utils/context/FeaturesContext';
+import { applyLunarTerrainBounds } from 'utils/lunarTerrainBounds';
 
 interface CesiumComponentProps {
   className?: string;
@@ -26,7 +26,8 @@ interface CesiumComponentProps {
 
 const CesiumComponent: React.FC<CesiumComponentProps> = ({ className }) => {
   const [isCameraMoving, setIsCameraMoving] = useState(false);
-  const [localViewer, setLocalViewer] = useState<Cesium.Viewer | null>(null);
+  const [isMouseOffCanvas, setIsMouseOffCanvas] = useState(false);
+  const [localViewer, setLocalViewer] = useState<Cesium.CesiumWidget | null>(null);
   const [terrainLoaded, setTerrainLoaded] = useState(false);
 
   const cesiumContainerRef = useRef<HTMLDivElement>(null);
@@ -34,9 +35,11 @@ const CesiumComponent: React.FC<CesiumComponentProps> = ({ className }) => {
   const { activeDrawingTool } = useFeaturesContext();
 
   const resumeTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const canvasLeaveTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const activeDrawingToolRef = useRef<string | null>(null);
 
   useMouseTrackingControl(isCameraMoving, 'cesium-camera');
+  useMouseTrackingControl(isMouseOffCanvas, 'cesium-canvas-boundary');
   useLoadingScreen(localViewer);
 
   // For Cesium initialisation
@@ -44,32 +47,21 @@ const CesiumComponent: React.FC<CesiumComponentProps> = ({ className }) => {
     if (cesiumContainerRef.current) {
       Cesium.Ion.defaultAccessToken = ''; // No Cesium Key (to remove the message)
       Cesium.Ellipsoid.default = Cesium.Ellipsoid.MOON
+      applyLunarTerrainBounds();
 
       const mapProjection = new Cesium.GeographicProjection(Cesium.Ellipsoid.default);
       const globe = new Cesium.Globe(Cesium.Ellipsoid.default);
 
-      // Viewer creation
-      const viewer = new Cesium.Viewer(cesiumContainerRef.current, {
+      // A CesiumWidget keeps Cesium's Viewer widgets out of the bundle. They include
+      // Knockout, which calls eval on load, and the production CSP blocks eval.
+      const viewer = new Cesium.CesiumWidget(cesiumContainerRef.current, {
         globe: globe,
         mapProjection: mapProjection,
         baseLayer: false,            // Disable default Ion imagery (empty token)
-        timeline: false,
-        animation: false,
-        baseLayerPicker: false,
-        infoBox: false,
-        selectionIndicator: false,
-        fullscreenButton: false,
         requestRenderMode: true,
-        sceneModePicker: false,
-        geocoder: false,
-        homeButton: false,
-        navigationHelpButton: true,   // Enabled for API access (UI hidden by CSS)
+        // Credits go to an element that is never attached, so none is shown.
+        creditContainer: document.createElement('div'),
       });
-
-      // Disable automatic display of navigation help on startup
-      if (viewer.navigationHelpButton && viewer.navigationHelpButton.viewModel) {
-        viewer.navigationHelpButton.viewModel.showInstructions = false;
-      }
 
       /*
           More Cesium option
@@ -81,13 +73,8 @@ const CesiumComponent: React.FC<CesiumComponentProps> = ({ className }) => {
       globe.showWaterEffect = false;
 
       // Remove the default double click of Cesium that can conflict with custom selection tools
-      viewer.cesiumWidget.screenSpaceEventHandler.removeInputAction(
+      viewer.screenSpaceEventHandler.removeInputAction(
         Cesium.ScreenSpaceEventType.LEFT_DOUBLE_CLICK
-      );
-
-      // Remove Ion credit
-      viewer.cesiumWidget.creditContainer.parentNode?.removeChild(
-        viewer.cesiumWidget.creditContainer
       );
 
       viewer.scene.skyBox = new Cesium.SkyBox({
@@ -118,8 +105,8 @@ const CesiumComponent: React.FC<CesiumComponentProps> = ({ className }) => {
       viewer.imageryLayers.add(baseLayer);
 
       // Grab cursor style management
-      const canvas = viewer.cesiumWidget.canvas;
-      const handler = viewer.cesiumWidget.screenSpaceEventHandler;
+      const canvas = viewer.canvas;
+      const handler = viewer.screenSpaceEventHandler;
 
       const startMovement = () => {
         setIsCameraMoving(true);
@@ -134,6 +121,16 @@ const CesiumComponent: React.FC<CesiumComponentProps> = ({ className }) => {
 
       const mouseLeaveHandler = () => {
         canvas.style.cursor = 'default';
+
+        // Same grace-window debounce as the box-hover pause, absorbing
+        // leave/enter jitter at the canvas edge.
+        if (canvasLeaveTimeoutRef.current) {
+          clearTimeout(canvasLeaveTimeoutRef.current);
+        }
+        canvasLeaveTimeoutRef.current = setTimeout(() => {
+          setIsMouseOffCanvas(true);
+          canvasLeaveTimeoutRef.current = null;
+        }, 120);
       };
 
       const mouseEnterHandler = () => {
@@ -143,6 +140,12 @@ const CesiumComponent: React.FC<CesiumComponentProps> = ({ className }) => {
         } else {
           canvas.style.cursor = 'default';
         }
+
+        if (canvasLeaveTimeoutRef.current) {
+          clearTimeout(canvasLeaveTimeoutRef.current);
+          canvasLeaveTimeoutRef.current = null;
+        }
+        setIsMouseOffCanvas(false);
       };
 
       const moveStartRemover = viewer.camera.moveStart.addEventListener(startMovement);
@@ -206,6 +209,10 @@ const CesiumComponent: React.FC<CesiumComponentProps> = ({ className }) => {
           clearTimeout(resumeTimeoutRef.current);
         }
 
+        if (canvasLeaveTimeoutRef.current) {
+          clearTimeout(canvasLeaveTimeoutRef.current);
+        }
+
         if (moveStartRemover) {
           moveStartRemover();
         }
@@ -229,8 +236,8 @@ const CesiumComponent: React.FC<CesiumComponentProps> = ({ className }) => {
     // Update ref so event handlers can access current value
     activeDrawingToolRef.current = activeDrawingTool;
 
-    const canvas = localViewer.cesiumWidget.canvas;
-    const handler = localViewer.cesiumWidget.screenSpaceEventHandler;
+    const canvas = localViewer.canvas;
+    const handler = localViewer.screenSpaceEventHandler;
 
     if (activeDrawingTool) {
       // In selection mode, use crosshair cursor

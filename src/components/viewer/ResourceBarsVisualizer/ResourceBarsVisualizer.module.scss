@@ -2,6 +2,7 @@
 $wt-color:         #6ee7b7;
 $ppm-color:        #93c5fd;
 $count-rate-color: #fcd34d;
+$mineral-color:    #c4b5fd;
 
 .resourceBarsVisualizer {
   position: relative;
@@ -12,7 +13,12 @@ $count-rate-color: #fcd34d;
   align-items: center;
   flex-direction: column;
 
-  // ── D3-managed classes — :global prevents CSS Modules from hashing these names
+  .svgWrapper {
+    position: relative;
+    width: 100%;
+  }
+
+  // ── D3-managed classes; :global prevents CSS Modules from hashing these names
   :global {
     svg {
       width: 100%;
@@ -135,6 +141,7 @@ $count-rate-color: #fcd34d;
     &.wt        { color: $wt-color; }
     &.ppm       { color: $ppm-color; }
     &.countRate { color: $count-rate-color; }
+    &.mineral   { color: $mineral-color; }
   }
 
   .panelRule {
@@ -154,19 +161,25 @@ $count-rate-color: #fcd34d;
     &.wt {
       color: $wt-color;
       border-color: rgba(110, 231, 183, 0.75);
-      background: rgba(110, 231, 183, 0.15);
+      background: rgba(110, 231, 183, 0.1);
     }
 
     &.ppm {
       color: $ppm-color;
       border-color: rgba(147, 197, 253, 0.75);
-      background: rgba(147, 197, 253, 0.15);
+      background: rgba(147, 197, 253, 0.1);
     }
 
     &.countRate {
       color: $count-rate-color;
       border-color: rgba(252, 211, 77, 0.75);
-      background: rgba(252, 211, 77, 0.15);
+      background: rgba(252, 211, 77, 0.1);
+    }
+
+    &.mineral {
+      color: $mineral-color;
+      border-color: rgba(196, 181, 253, 0.75);
+      background: rgba(196, 181, 253, 0.1);
     }
   }
 
@@ -174,7 +187,7 @@ $count-rate-color: #fcd34d;
     height: 1px;
     width: 100%;
     margin: 0.35rem 0;
-    background: var(--color-secondary);
+    background: var(--accent);
   }
 
   .countRateRows {
@@ -226,5 +239,23 @@ $count-rate-color: #fcd34d;
   .nodataMuted {
     color: #555555;
     border-color: rgba(85, 85, 85, 0.4);
+  }
+
+  // Scanning is paused (cursor off the globe, or over this box's own UI):
+  // real bars and count-rate rows stay visible at their last known values,
+  // just dimmed. Nodata bars already communicate "no data" on their own and
+  // are left untouched.
+  &.paused {
+    :global {
+      .resource-group {
+        opacity: 0.4;
+        transition: opacity 0.3s ease;
+      }
+    }
+
+    .countRateRow:not(.countRateRowNodata) {
+      opacity: 0.4;
+      transition: opacity 0.3s ease;
+    }
   }
 }

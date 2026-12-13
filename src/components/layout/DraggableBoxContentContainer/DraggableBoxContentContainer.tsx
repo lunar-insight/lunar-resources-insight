@@ -18,6 +18,8 @@ export interface DraggableBoxContentContainerProps {
   boundaryRef: React.RefObject<HTMLDivElement>;
   id?: string;
   cascadeIndex?: number;
+  /** Replaces the padding and gap of the content area. */
+  contentClassName?: string;
 }
 
 interface ViewerContainerSize {
@@ -41,6 +43,7 @@ export const DraggableBoxContentContainer: React.FC<DraggableBoxContentContainer
   boundaryRef,
   id = 'draggable-box-' + Math.random().toString(36).substring(2, 11),
   cascadeIndex = 0,
+  contentClassName = '',
 }) => {
   const dialogRef = useRef<HTMLDivElement>(null);
   const { dialogProps, titleProps } = useDialog({}, dialogRef);
@@ -54,8 +57,17 @@ export const DraggableBoxContentContainer: React.FC<DraggableBoxContentContainer
   const [isHovered, setIsHovered] = useState(false);
   const [isPositionReady, setIsPositionReady] = useState(false);
   const [hasBeenPositioned, setHasBeenPositioned] = useState(false);
+  const hoverLeaveTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useMouseTrackingControl(isDragging || isHovered, `draggable-box-${id}`);
+
+  useEffect(() => {
+    return () => {
+      if (hoverLeaveTimeoutRef.current) {
+        clearTimeout(hoverLeaveTimeoutRef.current);
+      }
+    };
+  }, []);
 
   // Calculate initial centered position with cascade
   const initialPosition = useInitialPosition({
@@ -93,6 +105,8 @@ export const DraggableBoxContentContainer: React.FC<DraggableBoxContentContainer
     }
   };
 
+  // The clamp is computed on render, so a window growing past the boundary
+  // (content arriving after it opens) needs this observer to render again.
   useEffect(() => {
     const resizeObserver = new ResizeObserver(() => {
       setTimeout(updateSizes, 0);
@@ -100,6 +114,9 @@ export const DraggableBoxContentContainer: React.FC<DraggableBoxContentContainer
 
     if (boundaryRef.current) {
       resizeObserver.observe(boundaryRef.current);
+    }
+    if (dialogRef.current) {
+      resizeObserver.observe(dialogRef.current);
     }
 
     window.addEventListener('resize', updateSizes);
@@ -170,12 +187,24 @@ export const DraggableBoxContentContainer: React.FC<DraggableBoxContentContainer
 
   const titleBarProps = mergeProps(moveProps, pressProps);
 
+  // Leaving is delayed slightly to absorb sub-pixel mouseleave/mouseenter
+  // jitter at the box's edge, so scan tracking doesn't thrash on and off.
   const handleMouseEnter = () => {
+    if (hoverLeaveTimeoutRef.current) {
+      clearTimeout(hoverLeaveTimeoutRef.current);
+      hoverLeaveTimeoutRef.current = null;
+    }
     setIsHovered(true);
   };
 
   const handleMouseLeave = () => {
-    setIsHovered(false);
+    if (hoverLeaveTimeoutRef.current) {
+      clearTimeout(hoverLeaveTimeoutRef.current);
+    }
+    hoverLeaveTimeoutRef.current = setTimeout(() => {
+      setIsHovered(false);
+      hoverLeaveTimeoutRef.current = null;
+    }, 120);
   }
 
   const inlineStyles: React.CSSProperties = {
@@ -247,12 +276,11 @@ export const DraggableBoxContentContainer: React.FC<DraggableBoxContentContainer
           <CloseButton
             onPress={onClose}
             className={styles.closeButton}
-            light
           />
         </div>
       )}
 
-      <div className={styles.contentArea}>
+      <div className={`${styles.contentArea} ${contentClassName}`}>
         {children}
       </div>
     </div>

@@ -93,6 +93,42 @@ export default defineConfig(({ mode }) => ({
   test: {
     environment: 'jsdom',
     globals: true,
+    // App tests only; scripts/tests runs with node --test.
+    include: ['src/**/*.{test,spec}.?(c|m)[jt]s?(x)'],
     setupFiles: ['./src/setupTests.ts'],
+    // Runs with --coverage. The test container is read-only apart from /tmp, so
+    // the report prints to the terminal.
+    coverage: {
+      provider: 'v8',
+      reportsDirectory: '/tmp/coverage',
+      reporter: ['text'],
+      include: ['src/**/*.{ts,tsx}'],
+      exclude: ['src/**/*.{test,spec}.?(c|m)[jt]s?(x)', 'src/**/*TestUtils.tsx', 'src/setupTests.ts', 'src/scratch/**', 'src/**/*.d.ts'],
+      // The mini viewer stays fully covered, file by file.
+      thresholds: {
+        'src/services/inspector/featureGeometry.ts': { 100: true },
+        'src/services/inspector/inspectorRequests.ts': { 100: true },
+        'src/services/inspector/inspectorStatistics.ts': { 100: true },
+        'src/services/inspector/InspectorStore.ts': { 100: true },
+        'src/services/inspector/inspectorCsv.ts': { 100: true },
+        'src/services/inspector/showOnMap.ts': { 100: true },
+        'src/services/inspector/pictureGeometry.ts': { 100: true },
+        'src/services/inspector/pictureValues.ts': { 100: true },
+        'src/services/inspector/PictureStore.ts': { 100: true },
+        'src/services/inspector/RequestQueue.ts': { 100: true },
+        'src/components/inspector/ShowOnMap/**': { 100: true },
+        'src/components/inspector/MiniViewer/**': { 100: true },
+        'src/components/inspector/InspectorWindow/**': { 100: true },
+      },
+    },
+    // The Inspector window tests take about 2 s alone and over 5 s (the default)
+    // in a full parallel run on a loaded machine; the prod build runs the suite.
+    testTimeout: 20000,
+    // Test values, independent of .env.
+    env: {
+      VITE_SERVER_URL: '',
+      VITE_WORKSPACE_PATH: '/data',
+      VITE_TERRAIN_URL: 'http://localhost:3001',
+    },
   },
 }))
