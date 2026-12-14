@@ -26,20 +26,20 @@ export const Sidebar: React.FC<SidebarProps> = ({ width = 400 }) => {
   const { isSidebarOpen, closeSidebar } = useSidebarContext();
   const {
     selectedLayers,
-    visibleLayers,
+    selectedEntries,
+    visibleEntries,
     dynamicLayerMetadata,
     removeLayer,
     reorderLayers,
     updateRampValues,
     updateLayerOpacity,
-    setBulkLayerVisibility,
-    statsVersion: _statsVersion,
+    setVisibleEntries,
   } = useLayerContext();
 
   const { showAll, hideAll } = useLayerBulkVisibility(
-    selectedLayers,
-    visibleLayers,
-    setBulkLayerVisibility,
+    selectedEntries,
+    visibleEntries,
+    setVisibleEntries,
   );
 
   const debounceTimeoutRef = useRef<NodeJS.Timeout | null>(null);

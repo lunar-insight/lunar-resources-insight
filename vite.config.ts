@@ -104,7 +104,7 @@ export default defineConfig(({ mode }) => ({
       reporter: ['text'],
       include: ['src/**/*.{ts,tsx}'],
       exclude: ['src/**/*.{test,spec}.?(c|m)[jt]s?(x)', 'src/**/*TestUtils.tsx', 'src/setupTests.ts', 'src/scratch/**', 'src/**/*.d.ts'],
-      // The mini viewer stays fully covered, file by file.
+      // These files stay fully covered, file by file.
       thresholds: {
         'src/services/inspector/featureGeometry.ts': { 100: true },
         'src/services/inspector/inspectorRequests.ts': { 100: true },
@@ -120,6 +120,9 @@ export default defineConfig(({ mode }) => ({
         'src/components/inspector/MiniViewer/**': { 100: true },
         'src/components/inspector/InspectorWindow/**': { 100: true },
         'src/utils/layerEntries.ts': { 100: true },
+        'src/utils/layerState.ts': { 100: true },
+        'src/utils/context/LayerContext.tsx': { 100: true },
+        'src/services/GlobeLayers.ts': { 100: true },
       },
     },
     // The Inspector window tests take about 2 s alone and over 5 s (the default)

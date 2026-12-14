@@ -1,453 +1,450 @@
-import { renderHook, act, waitFor } from '@testing-library/react'
-import { vi, describe, it, expect } from 'vitest'
+import { act, renderHook } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, imageryLayers, requests } from 'services/globeLayersTestUtils'
 
-const mockImageryProviderInstances: any[] = []
-
-vi.mock('cesium', () => ({
-  ImageryLayer: class {
-    show = true
-    alpha = 1
-    constructor(public imageryProvider: any, options?: any) {
-      Object.assign(this, options)
-    }
-    destroy() {}
-  },
-  UrlTemplateImageryProvider: class {
-    constructor(public options: any) {
-      mockImageryProviderInstances.push(this)
-    }
-  },
-  GeographicTilingScheme: class {},
-  Rectangle: {
-    fromDegrees: (...args: number[]) => ({ args }),
-  },
+const viewerContext = vi.hoisted(() => ({ viewer: undefined as any }))
+const stats = vi.hoisted(() => ({
+  values: new Map<string, { min: number; max: number }>(),
+  activeFiles: new Map<string, string>(),
+  listeners: new Set<() => void>(),
 }))
 
-// Each layer's fetchLayerBounds resolves via its own deferred promise, so the test
-// controls resolution order independently of call order.
-const deferredByFilename = new Map<string, { resolve: (v: any) => void }>()
-
-vi.mock('geoConfigExporter', () => ({
-  layersConfig: {
-    layers: {
-      thorium_grs: { filename: 'thorium_grs.tif', displayName: 'Thorium GRS' },
-      thorium_count_rate_wilson: { filename: 'thorium_count_rate.tif', displayName: 'Thorium Count Rate' },
-      thorium_kaguya_grs: { filename: 'thorium_kaguya.tif', displayName: 'Thorium Kaguya' },
-      feo: {
-        filename: 'feo_2.tif',
-        displayName: 'FeO',
-        variants: [{ label: '2°', filename: 'feo_2.tif' }, { label: '5°', filename: 'feo_5.tif' }],
-      },
-    },
-  },
-  buildCogTileUrl: (filename: string, options?: { colormap?: string }) =>
-    `https://example.test/${filename}${options?.colormap ? `?colormap=${options.colormap}` : ''}`,
-  fetchLayerBounds: (filename: string) =>
-    new Promise(resolve => {
-      deferredByFilename.set(filename, { resolve })
-    }),
-  fetchCogStatistics: vi.fn(),
-  getLayersByCompound: (): string[] => [],
+vi.mock('cesium', async () => (await import('services/globeLayersTestUtils')).cesiumMock)
+vi.mock('geoConfigExporter', async importOriginal => ({
+  ...await importOriginal<object>(),
+  ...(await import('services/globeLayersTestUtils')).tilerMock,
 }))
-
-vi.mock('services/ColormapService', () => ({
-  colormapService: { getColormapFirstColor: () => '#000000' },
-}))
-
+vi.mock('services/ColormapService', () => ({ colormapService: { getColormapFirstColor: () => '#000000' } }))
 vi.mock('services/LayerStatsService', () => ({
   layerStatsService: {
-    getLayerStats: () => ({ min: 2, max: 40, loaded: true }),
-    getFileStats: () => ({ min: 3, max: 50, loaded: true }),
-    setActiveFile: vi.fn().mockResolvedValue({ min: 0, max: 100, loaded: false }),
-    clearActiveFile: vi.fn(),
+    getLayerStats: (layer: string) => {
+      const found = stats.values.get(stats.activeFiles.get(layer) ?? layer)
+      return found ? { ...found, loaded: true } : { min: 0, max: 100, loaded: false }
+    },
+    setActiveFile: async (layer: string, filename: string) => { stats.activeFiles.set(layer, filename) },
+    clearActiveFile: (layer: string) => stats.activeFiles.delete(layer),
+    subscribe: (listener: () => void) => {
+      stats.listeners.add(listener)
+      return () => stats.listeners.delete(listener)
+    },
   },
 }))
-
 vi.mock('services/PointValueService', () => ({
   pointValueService: {
     setLayerBounds: vi.fn().mockResolvedValue(undefined),
     enableMouseTracking: vi.fn(),
     updateActiveFilename: vi.fn(),
+    clearActiveFilename: vi.fn(),
   },
 }))
+vi.mock('utils/MouseTrackingProvider', () => ({ useMouseTracking: () => ({ hasDisableRequests: () => false }) }))
+vi.mock('utils/context/ViewerContext', () => ({ useViewer: () => viewerContext }))
 
-vi.mock('utils/MouseTrackingProvider', () => ({
-  useMouseTracking: () => ({ hasDisableRequests: () => false }),
-}))
+import { layersConfig } from 'geoConfigExporter'
+import { pointValueService } from 'services/PointValueService'
+import { LayerProvider, useLayerContext, useLayerOpacity } from './LayerContext'
 
-const fakeImageryLayers = {
-  order: [] as any[],
-  add(layer: any) {
-    this.order.push(layer)
-  },
-  remove(layer: any) {
-    this.order = this.order.filter(l => l !== layer)
-  },
-  contains(layer: any) {
-    return this.order.includes(layer)
-  },
-  indexOf(layer: any) {
-    return this.order.indexOf(layer)
-  },
+const THORIUM = 'chemical:thorium'
+const KAGUYA = 'thorium_kaguya_grs'
+const LP = 'thorium_grs'
+const MAPS = [KAGUYA, 'thorium_count_rate_wilson', 'thorium_lp_grs_prettyman2006', LP]
+const FEO_MAPS = ['feo_kaguya_mi_shi2026', 'feo_lp_grs_prettyman2006', 'feo_lp_grs']
+const LP_5D = layersConfig.layers[LP].variants!.findIndex(({ label }) => label === '5°')
+const LP_5D_FILE = layersConfig.layers[LP].variants![LP_5D].filename
+
+type Context = { current: ReturnType<typeof useLayerContext> }
+
+const wrapper = ({ children }: { children: React.ReactNode }) => <LayerProvider>{children}</LayerProvider>
+const setup = () => renderHook(() => useLayerContext(), { wrapper }).result
+
+/** Answers the bounds requests of every file asked for. */
+async function finishLoads() {
+  act(() => requests.forEach(request => request.resolve([-180, -90, 180, 90])))
+  await flushPromises()
 }
 
-vi.mock('utils/context/ViewerContext', () => ({
-  useViewer: () => ({ viewer: { imageryLayers: fakeImageryLayers } }),
-}))
-
-import { LayerProvider, useLayerContext } from './LayerContext'
-
-const wrapper = ({ children }: { children: React.ReactNode }) => (
-  <LayerProvider>{children}</LayerProvider>
-)
-
-function setup() {
-  fakeImageryLayers.order = []
-  deferredByFilename.clear()
-  return renderHook(() => useLayerContext(), { wrapper }).result
+async function open(result: Context, ...args: Parameters<Context['current']['addLayer']>) {
+  act(() => result.current.addLayer(...args))
+  await finishLoads()
 }
 
-/** Adds a layer and lets it reach the map. */
-async function addToMap(
-  result: { current: ReturnType<typeof useLayerContext> },
-  layer: string,
-  filename: string,
-  options?: { colormap?: string; fromInspector?: boolean },
-) {
-  const before = fakeImageryLayers.order.length
-  act(() => result.current.addLayer(layer, undefined, options))
-  await waitFor(() => expect(deferredByFilename.has(filename)).toBe(true))
-  act(() => deferredByFilename.get(filename)!.resolve([0, 0, 1, 1]))
-  await waitFor(() => expect(fakeImageryLayers.order).toHaveLength(before + 1))
-}
+const drawn = (result: Context) => [...result.current.visibleLayers]
+const imageryOfFile = (filename: string) =>
+  imageryLayers.order.find(({ imageryProvider }) => imageryProvider.url.startsWith(filename))
+const imageryOf = (layer: string) => imageryOfFile(layersConfig.layers[layer].filename)
 
-const flush = () => act(() => new Promise(resolve => setTimeout(resolve, 0)))
+beforeEach(() => {
+  vi.clearAllMocks()
+  imageryLayers.reset()
+  requests.clear()
+  viewerContext.viewer = { imageryLayers }
+  stats.activeFiles.clear()
+  stats.values = new Map([
+    [KAGUYA, { min: 1, max: 12 }],
+    [LP, { min: 2, max: 11 }],
+    [LP_5D_FILE, { min: 0.2, max: 30 }],
+  ])
+})
 
-describe('addLayer twice', () => {
-  it('gives one list entry', () => {
+afterEach(() => vi.restoreAllMocks())
+
+describe('addEntry', () => {
+  it('lists every map and draws the one it opens on', async () => {
     const result = setup()
-    act(() => {
-      result.current.addLayer('thorium_grs')
-      result.current.addLayer('thorium_grs')
-    })
-    expect(result.current.selectedLayers).toEqual(['thorium_grs'])
+    act(() => result.current.addEntry(THORIUM))
+    await finishLoads()
+    expect(result.current.selectedLayers).toEqual(MAPS)
+    expect(result.current.selectedEntries).toEqual([THORIUM])
+    expect([...result.current.tickedLayers]).toEqual([LP])
+    expect([...result.current.visibleEntries]).toEqual([THORIUM])
+    expect(drawn(result)).toEqual([LP])
+    expect(imageryLayers.order.map(({ show }) => show)).toEqual([true, false, false, false])
   })
 
-  it('makes one imagery layer', async () => {
+  it('opens a mineral on its three regions', () => {
     const result = setup()
-    await addToMap(result, 'thorium_grs', 'thorium_grs.tif')
-    act(() => result.current.addLayer('thorium_grs'))
-    await flush()
-    expect(fakeImageryLayers.order).toHaveLength(1)
-  })
-
-  it('makes one imagery layer while the first add is pending', async () => {
-    const result = setup()
-    act(() => {
-      result.current.addLayer('thorium_grs')
-      result.current.addLayer('thorium_grs')
-    })
-    await waitFor(() => expect(deferredByFilename.has('thorium_grs.tif')).toBe(true))
-    act(() => deferredByFilename.get('thorium_grs.tif')!.resolve([0, 0, 1, 1]))
-    await waitFor(() => expect(fakeImageryLayers.order).toHaveLength(1))
-    await flush()
-    expect(fakeImageryLayers.order).toHaveLength(1)
+    act(() => result.current.addEntry('mineral:olivine'))
+    expect(drawn(result)).toHaveLength(3)
   })
 })
 
-describe('removeLayer while an add is pending', () => {
-  it('leaves no imagery layer', async () => {
+describe('addLayer', () => {
+  it('adds the entry with this map alone ticked', async () => {
     const result = setup()
-    act(() => result.current.addLayer('thorium_grs'))
-    await waitFor(() => expect(deferredByFilename.has('thorium_grs.tif')).toBe(true))
-    act(() => result.current.removeLayer('thorium_grs'))
-    act(() => deferredByFilename.get('thorium_grs.tif')!.resolve([0, 0, 1, 1]))
-    await flush()
-    expect(fakeImageryLayers.order).toHaveLength(0)
+    await open(result, KAGUYA)
+    expect(result.current.selectedLayers).toEqual(MAPS)
+    expect(drawn(result)).toEqual([KAGUYA])
+    expect(imageryOf(KAGUYA).show).toBe(true)
+    expect(imageryOf(LP).show).toBe(false)
+  })
+
+  it('ticks the map of an entry in the list, and keeps its colors', async () => {
+    const result = setup()
+    await open(result, LP, undefined, { colormap: 'magma' })
+    act(() => result.current.addLayer(KAGUYA, undefined, { colormap: 'viridis' }))
+    expect(drawn(result)).toEqual([KAGUYA, LP])
+    expect(result.current.getLayerStyle(KAGUYA)?.colormap).toBe('magma')
+    expect(imageryLayers.order).toHaveLength(4)
+  })
+
+  it('ticks every map of a compound', () => {
+    const result = setup()
+    act(() => result.current.addLayer('feo', { displayName: 'FeO', category: 'compound' }))
+    expect(result.current.selectedLayers).toEqual(FEO_MAPS)
+    expect(drawn(result)).toEqual(FEO_MAPS)
+  })
+
+  it('lists a resource without a layer once, with its name', () => {
+    const result = setup()
+    const basalt = { displayName: 'Basalt', category: 'rock' }
+    act(() => {
+      result.current.addLayer('basalt', basalt)
+      result.current.addLayer('basalt', basalt)
+    })
+    expect(result.current.selectedLayers).toEqual(['basalt'])
+    expect(result.current.dynamicLayerMetadata.get('basalt')).toEqual(basalt)
+    expect(requests.size).toBe(0)
+  })
+
+  it('lists a layer while there is no globe', () => {
+    viewerContext.viewer = null
+    const result = setup()
+    act(() => result.current.addLayer(LP))
+    expect(drawn(result)).toEqual([LP])
+    expect(result.current.getMapDisplay(LP)).toBeUndefined()
+    act(() => {
+      result.current.reorderLayers([LP])
+      result.current.removeLayer(LP)
+      stats.listeners.forEach(listener => listener())
+    })
     expect(result.current.selectedLayers).toEqual([])
-  })
-
-  it('stops when the remove arrives while the bounds are stored', async () => {
-    const result = setup()
-    const { pointValueService } = await import('services/PointValueService')
-    let finishBounds: (() => void) | undefined
-    vi.mocked(pointValueService.setLayerBounds).mockImplementationOnce(
-      () => new Promise<void>(resolve => { finishBounds = resolve }),
-    )
-    act(() => result.current.addLayer('thorium_grs'))
-    await waitFor(() => expect(deferredByFilename.has('thorium_grs.tif')).toBe(true))
-    act(() => deferredByFilename.get('thorium_grs.tif')!.resolve([0, 0, 1, 1]))
-    await waitFor(() => expect(finishBounds).toBeDefined())
-    act(() => result.current.removeLayer('thorium_grs'))
-    finishBounds!()
-    await flush()
-    expect(fakeImageryLayers.order).toHaveLength(0)
-  })
-
-  it('stops while waiting for the insert slot', async () => {
-    const result = setup()
-    act(() => {
-      result.current.addLayer('thorium_grs')
-      result.current.addLayer('thorium_kaguya_grs')
-    })
-    await waitFor(() => expect(deferredByFilename.size).toBe(2))
-    act(() => deferredByFilename.get('thorium_kaguya.tif')!.resolve([0, 0, 1, 1]))
-    await flush()
-    act(() => result.current.removeLayer('thorium_kaguya_grs'))
-    act(() => deferredByFilename.get('thorium_grs.tif')!.resolve([0, 0, 1, 1]))
-    await waitFor(() => expect(fakeImageryLayers.order).toHaveLength(1))
-    await flush()
-    expect(fakeImageryLayers.order.map((l: any) => l.imageryProvider.options.url))
-      .toEqual(['https://example.test/thorium_grs.tif'])
-  })
-
-  it('lets a later add of the same layer through, and only that one', async () => {
-    const result = setup()
-    act(() => result.current.addLayer('thorium_grs'))
-    await waitFor(() => expect(deferredByFilename.has('thorium_grs.tif')).toBe(true))
-    const first = deferredByFilename.get('thorium_grs.tif')!
-    act(() => result.current.removeLayer('thorium_grs'))
-    deferredByFilename.clear()
-    act(() => result.current.addLayer('thorium_grs'))
-    await waitFor(() => expect(deferredByFilename.has('thorium_grs.tif')).toBe(true))
-    act(() => first.resolve([0, 0, 1, 1]))
-    await flush()
-    expect(fakeImageryLayers.order).toHaveLength(0)
-    act(() => deferredByFilename.get('thorium_grs.tif')!.resolve([0, 0, 1, 1]))
-    await waitFor(() => expect(fakeImageryLayers.order).toHaveLength(1))
-  })
-
-  it('keeps later adds in call order behind an earlier add still pending', async () => {
-    const result = setup()
-    act(() => {
-      result.current.addLayer('thorium_grs')
-      result.current.addLayer('thorium_count_rate_wilson')
-      result.current.addLayer('thorium_kaguya_grs')
-    })
-    await waitFor(() => expect(deferredByFilename.size).toBe(3))
-    act(() => result.current.removeLayer('thorium_count_rate_wilson'))
-    act(() => deferredByFilename.get('thorium_count_rate.tif')!.resolve([0, 0, 1, 1]))
-    act(() => deferredByFilename.get('thorium_kaguya.tif')!.resolve([0, 0, 1, 1]))
-    await flush()
-    expect(fakeImageryLayers.order).toHaveLength(0)
-    act(() => deferredByFilename.get('thorium_grs.tif')!.resolve([0, 0, 1, 1]))
-    await waitFor(() => expect(fakeImageryLayers.order).toHaveLength(2))
-    expect(fakeImageryLayers.order.map((l: any) => l.imageryProvider.options.url)).toEqual([
-      'https://example.test/thorium_grs.tif',
-      'https://example.test/thorium_kaguya.tif',
-    ])
   })
 })
 
 describe('removeLayer', () => {
-  it('forgets the style, so a new add starts clean', async () => {
+  it('removes the whole entry and forgets its state', async () => {
     const result = setup()
-    await addToMap(result, 'thorium_grs', 'thorium_grs.tif')
-    await act(() => result.current.updateStyle('thorium_grs', { type: 'magma', colors: [], min: 1, max: 2 }))
-    expect(result.current.getLayerStyle('thorium_grs')?.type).toBe('magma')
-    act(() => result.current.removeLayer('thorium_grs'))
-    expect(result.current.getLayerStyle('thorium_grs')).toBeUndefined()
-    deferredByFilename.clear()
-    await addToMap(result, 'thorium_grs', 'thorium_grs.tif')
-    expect(result.current.getLayerStyle('thorium_grs')).toBeUndefined()
-  })
-
-  it('forgets the lock and the filter', async () => {
-    const result = setup()
-    await addToMap(result, 'thorium_grs', 'thorium_grs.tif', { colormap: 'viridis' })
+    await open(result, LP, { displayName: 'Thorium', category: 'chemical' })
     act(() => {
-      result.current.updateLayerGradientLock('thorium_grs', true)
-      result.current.updateLayerRangeFilter('thorium_grs', true)
+      result.current.updateColormap(LP, 'magma')
+      result.current.updateLayerOpacity(LP, 0.3)
+      result.current.removeLayer(KAGUYA)
     })
-    act(() => result.current.removeLayer('thorium_grs'))
-    deferredByFilename.clear()
-    await addToMap(result, 'thorium_grs', 'thorium_grs.tif', { colormap: 'viridis' })
-    await act(() => result.current.updateRampValues('thorium_grs', 5, 15))
-    expect(result.current.getMapDisplay('thorium_grs')).toEqual({ colormap: 'viridis', rescale: [5, 15], filter: null })
-  })
-})
+    expect(result.current.selectedLayers).toEqual([])
+    expect(result.current.dynamicLayerMetadata.size).toBe(0)
+    expect(result.current.getLayerStyle(LP)).toBeUndefined()
+    expect(imageryLayers.order).toEqual([])
+    expect(pointValueService.clearActiveFilename).toHaveBeenCalledWith(LP)
 
-describe('addLayer with a colormap', () => {
-  it('sets the style before the first request ends and builds the first URL with it', async () => {
-    const result = setup()
-    act(() => result.current.addLayer('thorium_grs', undefined, { colormap: 'viridis' }))
-    expect(result.current.getLayerStyle('thorium_grs')).toEqual({ type: 'viridis', colors: [] })
-    await waitFor(() => expect(deferredByFilename.has('thorium_grs.tif')).toBe(true))
-    act(() => deferredByFilename.get('thorium_grs.tif')!.resolve([0, 0, 1, 1]))
-    await waitFor(() => expect(fakeImageryLayers.order).toHaveLength(1))
-    expect(fakeImageryLayers.order[0].imageryProvider.options.url).toBe('https://example.test/thorium_grs.tif?colormap=viridis')
-    expect(result.current.getLayerStyle('thorium_grs')).toEqual({ type: 'viridis', colors: [], min: 2, max: 40 })
+    await open(result, LP)
+    expect(result.current.getLayerStyle(LP)?.colormap).toBe('gray')
+    expect(result.current.getLayerOpacity(LP)).toBe(1)
   })
 
-  it('sends no colormap for gray, the default rendering', async () => {
+  it('removes the maps of a compound', () => {
     const result = setup()
-    await addToMap(result, 'thorium_grs', 'thorium_grs.tif', { colormap: 'gray' })
-    expect(fakeImageryLayers.order[0].imageryProvider.options.url).toBe('https://example.test/thorium_grs.tif')
-    expect(result.current.getLayerStyle('thorium_grs')?.type).toBe('gray')
-  })
-})
-
-describe('getMapDisplay', () => {
-  const layer = 'thorium_grs'
-
-  it('is undefined off the map', async () => {
-    const result = setup()
-    expect(result.current.getMapDisplay(layer)).toBeUndefined()
-    await addToMap(result, layer, 'thorium_grs.tif')
-    act(() => result.current.removeLayer(layer))
-    expect(result.current.getMapDisplay(layer)).toBeUndefined()
-  })
-
-  it('reads gray at the file range for a layer without a style', async () => {
-    const result = setup()
-    await addToMap(result, layer, 'thorium_grs.tif')
-    expect(result.current.getMapDisplay(layer)).toEqual({ colormap: 'gray', rescale: [2, 40], filter: null })
-  })
-
-  it.each([
-    [false, false, { colormap: 'magma', rescale: [5, 15], filter: null }],
-    [true, false, { colormap: 'magma', rescale: [2, 40], filter: null }],
-    [false, true, { colormap: 'magma', rescale: [5, 15], filter: [5, 15] }],
-    [true, true, { colormap: 'magma', rescale: [2, 40], filter: [5, 15] }],
-  ])('follows lock %s and filter %s', async (locked, filtered, expected) => {
-    const result = setup()
-    await addToMap(result, layer, 'thorium_grs.tif')
-    await act(() => result.current.updateStyle(layer, { type: 'magma', colors: [], min: 5, max: 15 }))
     act(() => {
-      result.current.updateLayerGradientLock(layer, locked)
-      result.current.updateLayerRangeFilter(layer, filtered)
+      result.current.addLayer(LP)
+      result.current.addLayer('feo')
+      result.current.removeLayer('feo')
     })
-    expect(result.current.getMapDisplay(layer)).toEqual(expected)
+    expect(result.current.selectedLayers).toEqual(MAPS)
   })
 
-  it('applies a filter set before any style only once a style exists', async () => {
+  it('stops the loads of the entry', async () => {
     const result = setup()
-    await addToMap(result, layer, 'thorium_grs.tif')
-    act(() => result.current.updateLayerRangeFilter(layer, true))
-    expect(result.current.getMapDisplay(layer)?.filter).toBeNull()
-    await act(() => result.current.updateRampValues(layer, 5, 15))
-    expect(result.current.getMapDisplay(layer)?.filter).toEqual([5, 15])
-  })
-
-  it('uses the default range for a style without one', async () => {
-    const result = setup()
-    await addToMap(result, layer, 'thorium_grs.tif')
-    await act(() => result.current.updateStyle(layer, { type: 'magma', colors: [] }))
-    expect(result.current.getMapDisplay(layer)?.rescale).toEqual([0, 100])
-  })
-
-  it('follows a variant swap', async () => {
-    const result = setup()
-    await addToMap(result, 'feo', 'feo_2.tif')
-    await act(async () => {
-      const swap = result.current.swapLayerVariant('feo', 1)
-      await waitFor(() => expect(deferredByFilename.has('feo_5.tif')).toBe(true))
-      deferredByFilename.get('feo_5.tif')!.resolve([0, 0, 1, 1])
-      await swap
+    act(() => {
+      result.current.addLayer(LP)
+      result.current.removeLayer(LP)
     })
-    expect(result.current.getMapDisplay('feo')?.rescale).toEqual([3, 50])
+    await finishLoads()
+    expect(imageryLayers.order).toEqual([])
   })
 })
 
-describe('layerStyleVersion and isInspectorLayer', () => {
-  const layer = 'thorium_grs'
+describe('visibility', () => {
+  it('follows the ticks made while a map loads', async () => {
+    const result = setup()
+    act(() => {
+      result.current.addLayer(LP)
+      result.current.setLayerTicked(LP, false)
+      result.current.setLayerTicked(KAGUYA, true)
+    })
+    await finishLoads()
+    expect(imageryOf(LP).show).toBe(false)
+    expect(imageryOf(KAGUYA).show).toBe(true)
+  })
 
+  it('hides an entry and keeps its ticks', async () => {
+    const result = setup()
+    await open(result, LP)
+    act(() => result.current.toggleEntryVisibility(THORIUM))
+    expect(drawn(result)).toEqual([])
+    expect([...result.current.tickedLayers]).toEqual([LP])
+    expect(imageryOf(LP).show).toBe(false)
+    act(() => result.current.toggleEntryVisibility(THORIUM))
+    expect(imageryOf(LP).show).toBe(true)
+  })
+
+  it('shows the given entries alone', () => {
+    const result = setup()
+    act(() => {
+      result.current.addLayer(LP)
+      result.current.addLayer('feo_lp_grs')
+      result.current.setVisibleEntries(new Set(['compound:feo']))
+    })
+    expect(drawn(result)).toEqual(['feo_lp_grs'])
+  })
+
+  it('toggles a layer, and draws one whose entry is hidden', () => {
+    const result = setup()
+    act(() => result.current.addLayer(LP))
+    act(() => result.current.toggleLayerVisibility(LP))
+    expect(drawn(result)).toEqual([])
+    act(() => result.current.toggleLayerVisibility(LP))
+    expect(drawn(result)).toEqual([LP])
+    act(() => result.current.toggleEntryVisibility(THORIUM))
+    act(() => result.current.toggleLayerVisibility(LP))
+    expect(drawn(result)).toEqual([LP])
+  })
+
+  it('leaves one map ticked', () => {
+    const result = setup()
+    act(() => {
+      result.current.addLayer(LP)
+      result.current.tickOnlyLayer(KAGUYA)
+    })
+    expect(drawn(result)).toEqual([KAGUYA])
+  })
+})
+
+describe('reorderLayers', () => {
+  it('moves the maps on the globe', async () => {
+    const result = setup()
+    await open(result, LP)
+    const [, ...above] = imageryLayers.order
+    act(() => result.current.reorderLayers([LP]))
+    expect(result.current.selectedLayers[0]).toBe(LP)
+    expect(imageryLayers.order.slice(0, -1)).toEqual(above)
+    expect(imageryLayers.order.at(-1)).toBe(imageryOf(LP))
+  })
+})
+
+describe('colors', () => {
+  it('apply to every map of the entry, from the first change', async () => {
+    const result = setup()
+    await open(result, LP)
+    act(() => {
+      result.current.updateLayerRangeFilter(LP, true)
+      result.current.updateLayerGradientLock(LP, true)
+      result.current.updateRampValues(LP, 3, 4)
+    })
+    const expected = { colormap: 'gray', rescale: [1, 12], filter: [3, 4] }
+    expect(result.current.getMapDisplay(LP)).toEqual(expected)
+    expect(result.current.getMapDisplay(KAGUYA)).toEqual(expected)
+    expect(result.current.getLayerStyle(KAGUYA)).toEqual({ colormap: 'gray', min: 3, max: 4, filter: true, locked: true })
+  })
+
+  it('are not read for a layer that is still loading', async () => {
+    const result = setup()
+    act(() => result.current.addLayer(LP))
+    expect(result.current.getMapDisplay(LP)).toBeUndefined()
+    await finishLoads()
+    expect(result.current.getMapDisplay(LP)).toEqual({ colormap: 'gray', rescale: [1, 12], filter: null })
+  })
+
+  it('follow statistics that load after the map', async () => {
+    const result = setup()
+    const loaded = stats.values
+    stats.values = new Map()
+    await open(result, LP)
+    expect(result.current.getMapDisplay(LP)?.rescale).toEqual([0, 100])
+    const before = result.current
+    stats.values = loaded
+    act(() => stats.listeners.forEach(listener => listener()))
+    expect(imageryOf(LP).imageryProvider.url).toContain('"rescale":[1,12]')
+    expect(result.current).not.toBe(before)
+  })
+})
+
+describe('updateLayerOpacity', () => {
+  it('belongs to one map', async () => {
+    const result = setup()
+    await open(result, LP)
+    act(() => result.current.updateLayerOpacity(LP, 0.5))
+    expect(imageryOf(LP).alpha).toBe(0.5)
+    expect(imageryOf(KAGUYA).alpha).toBe(1)
+    expect(result.current.getLayerOpacity(LP)).toBe(0.5)
+  })
+
+  it('renders the readers of the opacity, and not those of the context', async () => {
+    const { result, unmount } = renderHook(() => ({ context: useLayerContext(), opacity: useLayerOpacity(LP) }), { wrapper })
+    act(() => result.current.context.addLayer(LP))
+    await finishLoads()
+    const { context } = result.current
+    act(() => context.updateLayerOpacity(LP, 0.5))
+    expect(result.current.opacity).toBe(0.5)
+    expect(result.current.context).toBe(context)
+    act(() => context.removeLayer(LP))
+    expect(result.current.opacity).toBe(1)
+    unmount()
+  })
+})
+
+describe('swapLayerVariant', () => {
+  const swapTo5d = (result: Context) => act(() => { void result.current.swapLayerVariant(LP, LP_5D) })
+
+  it('keeps the place, opacity and visibility, and the shared range follows the new file', async () => {
+    const result = setup()
+    await open(result, LP)
+    act(() => {
+      result.current.updateLayerOpacity(LP, 0.5)
+      result.current.setLayerTicked(LP, false)
+    })
+    swapTo5d(result)
+    expect([...result.current.swappingLayers]).toEqual([LP])
+    await finishLoads()
+    expect(result.current.swappingLayers.size).toBe(0)
+    expect(result.current.activeVariants.get(LP)).toBe(LP_5D)
+    expect(imageryLayers.order[0]).toBe(imageryOfFile(LP_5D_FILE))
+    expect(imageryLayers.order[0]).toMatchObject({ alpha: 0.5, show: false })
+    expect(result.current.getMapDisplay(KAGUYA)?.rescale).toEqual([0.2, 30])
+    expect(imageryOf(KAGUYA).imageryProvider.url).toContain('"rescale":[0.2,30]')
+  })
+
+  it('keeps a range set by the user', async () => {
+    const result = setup()
+    await open(result, LP)
+    act(() => result.current.updateRampValues(LP, 3, 4))
+    swapTo5d(result)
+    await finishLoads()
+    expect(result.current.getMapDisplay(LP)?.rescale).toEqual([3, 4])
+  })
+
+  it('keeps the variant shown when the new one fails', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const result = setup()
+    await open(result, LP)
+    swapTo5d(result)
+    act(() => requests.get(LP_5D_FILE)!.reject(new Error('404')))
+    await flushPromises()
+    expect(result.current.swappingLayers.size).toBe(0)
+    expect(result.current.activeVariants.size).toBe(0)
+    expect(imageryOf(LP)).toBeDefined()
+  })
+
+  it('is dropped when the entry is removed, even if it is added again', async () => {
+    const result = setup()
+    await open(result, LP)
+    swapTo5d(result)
+    act(() => result.current.removeLayer(LP))
+    expect(result.current.swappingLayers.size).toBe(0)
+    act(() => result.current.addLayer(LP))
+    await finishLoads()
+    expect(result.current.activeVariants.size).toBe(0)
+    expect(imageryOfFile(LP_5D_FILE)).toBeUndefined()
+    expect(imageryOf(LP)).toBeDefined()
+  })
+
+  it('does nothing for an unknown layer or variant, a layer that is not loaded, or one already changing', async () => {
+    const result = setup()
+    await act(() => result.current.swapLayerVariant('basalt', 0))
+    await act(() => result.current.swapLayerVariant(LP, 99))
+    await act(() => result.current.swapLayerVariant(LP, LP_5D))
+    expect(requests.size).toBe(0)
+    await open(result, LP)
+    swapTo5d(result)
+    const first = requests.get(LP_5D_FILE)
+    swapTo5d(result)
+    expect(requests.get(LP_5D_FILE)).toBe(first)
+  })
+})
+
+describe('isInspectorLayer', () => {
   async function inspectorLayer() {
     const result = setup()
-    await addToMap(result, layer, 'thorium_grs.tif', { colormap: 'gray', fromInspector: true })
-    expect(result.current.isInspectorLayer(layer)).toBe(true)
+    await open(result, LP, undefined, { colormap: 'viridis', fromInspector: true })
+    expect(result.current.isInspectorLayer(LP)).toBe(true)
+    expect(result.current.getLayerStyle(LP)?.colormap).toBe('viridis')
     return result
   }
 
-  it('is off for a layer from the menus', async () => {
+  it('is off for an entry from the menus, even after the Inspector shows one of its maps', async () => {
     const result = setup()
-    await addToMap(result, layer, 'thorium_grs.tif')
-    expect(result.current.isInspectorLayer(layer)).toBe(false)
+    await open(result, LP)
+    act(() => result.current.addLayer(KAGUYA, undefined, { fromInspector: true }))
+    expect(result.current.isInspectorLayer(KAGUYA)).toBe(false)
   })
 
-  it.each([
-    ['style', (r: any) => r.updateStyle(layer, { type: 'magma', colors: [], min: 1, max: 2 })],
-    ['range', (r: any) => r.updateRampValues(layer, 1, 2)],
-    ['lock', (r: any) => r.updateLayerGradientLock(layer, true)],
-    ['filter', (r: any) => r.updateLayerRangeFilter(layer, true)],
-    ['opacity', (r: any) => r.updateLayerOpacity(layer, 0.5)],
-  ])('a %s change clears it and raises the version', async (_name, change) => {
+  it.each<[string, (context: Context['current']) => unknown]>([
+    ['color', context => context.updateColormap(LP, 'magma')],
+    ['range', context => context.updateRampValues(LP, 1, 2)],
+    ['lock', context => context.updateLayerGradientLock(LP, true)],
+    ['filter', context => context.updateLayerRangeFilter(LP, true)],
+    ['opacity', context => context.updateLayerOpacity(LP, 0.5)],
+    ['tick', context => context.setLayerTicked(KAGUYA, true)],
+    ['variant', context => { void context.swapLayerVariant(LP, LP_5D) }],
+  ])('a %s change clears it', async (_name, change) => {
     const result = await inspectorLayer()
-    const version = result.current.layerStyleVersion
-    await act(async () => { await change(result.current) })
-    expect(result.current.isInspectorLayer(layer)).toBe(false)
-    expect(result.current.layerStyleVersion).toBeGreaterThan(version)
+    const before = result.current
+    act(() => { change(result.current) })
+    await finishLoads()
+    expect(result.current.isInspectorLayer(LP)).toBe(false)
+    expect(result.current).not.toBe(before)
   })
 
-  it('a variant change clears it and raises the version', async () => {
-    const result = setup()
-    await addToMap(result, 'feo', 'feo_2.tif', { fromInspector: true })
-    const version = result.current.layerStyleVersion
-    await act(async () => {
-      const swap = result.current.swapLayerVariant('feo', 1)
-      await waitFor(() => expect(deferredByFilename.has('feo_5.tif')).toBe(true))
-      deferredByFilename.get('feo_5.tif')!.resolve([0, 0, 1, 1])
-      await swap
-    })
-    expect(result.current.isInspectorLayer('feo')).toBe(false)
-    expect(result.current.layerStyleVersion).toBeGreaterThan(version)
-  })
-
-  it('removing the layer clears it', async () => {
+  it('stays when the entry is hidden, and goes with the entry', async () => {
     const result = await inspectorLayer()
-    act(() => result.current.removeLayer(layer))
-    expect(result.current.isInspectorLayer(layer)).toBe(false)
-  })
-
-  it('an opacity change on a layer not flagged raises nothing, as a slider drag sends one per step', async () => {
-    const result = setup()
-    await addToMap(result, layer, 'thorium_grs.tif')
-    const version = result.current.layerStyleVersion
-    act(() => result.current.updateLayerOpacity(layer, 0.5))
-    expect(result.current.layerStyleVersion).toBe(version)
+    act(() => result.current.toggleEntryVisibility(THORIUM))
+    expect(result.current.isInspectorLayer(LP)).toBe(true)
+    act(() => result.current.removeLayer(LP))
+    expect(result.current.isInspectorLayer(LP)).toBe(false)
   })
 })
 
-describe('addLayer insertion order', () => {
-  it('inserts into imageryLayers in call order, not fetchLayerBounds resolution order', async () => {
-    fakeImageryLayers.order = []
-    deferredByFilename.clear()
-
-    const { result } = renderHook(() => useLayerContext(), { wrapper })
-
-    act(() => {
-      result.current.addLayer('thorium_grs')
-      result.current.addLayer('thorium_count_rate_wilson')
-      result.current.addLayer('thorium_kaguya_grs')
-    })
-
-    await waitFor(() => {
-      expect(deferredByFilename.size).toBe(3)
-    })
-
-    // Resolve out of call order: the count-rate layer (called second) finishes last.
-    act(() => {
-      deferredByFilename.get('thorium_grs.tif')!.resolve([0, 0, 1, 1])
-    })
-    act(() => {
-      deferredByFilename.get('thorium_kaguya.tif')!.resolve([0, 0, 1, 1])
-    })
-    act(() => {
-      deferredByFilename.get('thorium_count_rate.tif')!.resolve([0, 0, 1, 1])
-    })
-
-    await waitFor(() => {
-      expect(fakeImageryLayers.order).toHaveLength(3)
-    })
-
-    const insertedUrls = fakeImageryLayers.order.map(
-      (layer: any) => layer.imageryProvider.options.url
-    )
-
-    expect(insertedUrls).toEqual([
-      'https://example.test/thorium_grs.tif',
-      'https://example.test/thorium_count_rate.tif',
-      'https://example.test/thorium_kaguya.tif',
-    ])
+describe('useLayerContext', () => {
+  it('needs the provider', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    expect(() => renderHook(() => useLayerContext())).toThrow('useLayerContext must be used within a LayerProvider')
   })
 })
