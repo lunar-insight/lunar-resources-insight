@@ -119,6 +119,7 @@ export default defineConfig(({ mode }) => ({
         'src/components/inspector/ShowOnMap/**': { 100: true },
         'src/components/inspector/MiniViewer/**': { 100: true },
         'src/components/inspector/InspectorWindow/**': { 100: true },
+        'src/utils/layerEntries.ts': { 100: true },
       },
     },
     // The Inspector window tests take about 2 s alone and over 5 s (the default)

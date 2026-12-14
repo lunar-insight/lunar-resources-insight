@@ -129,6 +129,10 @@ export const layersConfig: LayersConfig = {
       element: "thorium",
       units: "count_rate",
       displayName: "Thorium Count Rate · Wilson 2018",
+      datasetLabel: "LP GRS (Wilson 2018)",
+      datasetShort: "Wilson",
+      mapLabel: "Count rate (Wilson 2018)",
+      decimals: 0,
       stac: "lunar_prospector/wilson2018/thorium_grs/thorium_grs_wilson.json"
     },
     thorium_kaguya_grs: {
@@ -241,6 +245,7 @@ export const layersConfig: LayersConfig = {
       displayName: "Silicon Abundance · Chandrayaan-2 CLASS",
       datasetLabel: "Chandrayaan-2 CLASS",
       datasetShort: "CLASS",
+      region: "Along its tracks",
       decimals: 1,
       stac: "chandrayaan2/class/l2_map/silicon/silicon_ch2_class.json"
     },
@@ -384,6 +389,7 @@ export const layersConfig: LayersConfig = {
       displayName: "Magnesium Abundance · Chandrayaan-2 CLASS",
       datasetLabel: "Chandrayaan-2 CLASS",
       datasetShort: "CLASS",
+      region: "Along its tracks",
       decimals: 1,
       stac: "chandrayaan2/class/l2_map/magnesium/magnesium_ch2_class.json"
     },
@@ -408,6 +414,7 @@ export const layersConfig: LayersConfig = {
       displayName: "Iron Abundance · Chandrayaan-2 CLASS",
       datasetLabel: "Chandrayaan-2 CLASS",
       datasetShort: "CLASS",
+      region: "Along its tracks",
       decimals: 1,
       stac: "chandrayaan2/class/l2_map/iron/iron_ch2_class.json"
     },
@@ -444,6 +451,7 @@ export const layersConfig: LayersConfig = {
       displayName: "Aluminium Abundance · Chandrayaan-2 CLASS",
       datasetLabel: "Chandrayaan-2 CLASS",
       datasetShort: "CLASS",
+      region: "Along its tracks",
       decimals: 1,
       stac: "chandrayaan2/class/l2_map/aluminum/aluminum_ch2_class.json"
     },
@@ -456,6 +464,7 @@ export const layersConfig: LayersConfig = {
       displayName: "Sodium Abundance · Chandrayaan-2 CLASS",
       datasetLabel: "Chandrayaan-2 CLASS",
       datasetShort: "CLASS",
+      region: "Along its tracks",
       decimals: 2,
       stac: "chandrayaan2/class/l2_map/sodium/sodium_ch2_class.json"
     },
@@ -514,6 +523,8 @@ export const layersConfig: LayersConfig = {
       displayName: "FeO Abundance · Kaguya Multiband Imager, 65°N-65°S (Shi 2026)",
       datasetLabel: "Kaguya Multiband Imager (Shi 2026)",
       datasetShort: "Kaguya MI",
+      mapLabel: "Kaguya MI (Shi 2026)",
+      region: "65°N-65°S",
       decimals: 1,
       stac: "kaguya/mi/oxide_map/feo/feo_kaguya_mi_shi2026.json"
     },
@@ -555,6 +566,8 @@ export const layersConfig: LayersConfig = {
       displayName: "TiO₂ Abundance · Kaguya Multiband Imager, 65°N-65°S (Shi 2026)",
       datasetLabel: "Kaguya Multiband Imager (Shi 2026)",
       datasetShort: "Kaguya MI",
+      mapLabel: "Kaguya MI (Shi 2026)",
+      region: "65°N-65°S",
       decimals: 1,
       stac: "kaguya/mi/oxide_map/tio2/tio2_kaguya_mi_shi2026.json"
     },
@@ -596,6 +609,8 @@ export const layersConfig: LayersConfig = {
       displayName: "Al₂O₃ Abundance · Kaguya Multiband Imager, 65°N-65°S (Shi 2026)",
       datasetLabel: "Kaguya Multiband Imager (Shi 2026)",
       datasetShort: "Kaguya MI",
+      mapLabel: "Kaguya MI (Shi 2026)",
+      region: "65°N-65°S",
       decimals: 1,
       stac: "kaguya/mi/oxide_map/al2o3/al2o3_kaguya_mi_shi2026.json"
     },
@@ -637,6 +652,8 @@ export const layersConfig: LayersConfig = {
       displayName: "SiO₂ Abundance · Kaguya Multiband Imager, 65°N-65°S (Shi 2026)",
       datasetLabel: "Kaguya Multiband Imager (Shi 2026)",
       datasetShort: "Kaguya MI",
+      mapLabel: "Kaguya MI (Shi 2026)",
+      region: "65°N-65°S",
       decimals: 1,
       stac: "kaguya/mi/oxide_map/sio2/sio2_kaguya_mi_shi2026.json"
     },
@@ -678,6 +695,8 @@ export const layersConfig: LayersConfig = {
       displayName: "MgO Abundance · Kaguya Multiband Imager, 65°N-65°S (Shi 2026)",
       datasetLabel: "Kaguya Multiband Imager (Shi 2026)",
       datasetShort: "Kaguya MI",
+      mapLabel: "Kaguya MI (Shi 2026)",
+      region: "65°N-65°S",
       decimals: 1,
       stac: "kaguya/mi/oxide_map/mgo/mgo_kaguya_mi_shi2026.json"
     },
@@ -710,18 +729,6 @@ export const layersConfig: LayersConfig = {
         }
       ]
     },
-    cao_kaguya_mi_shi2026: {
-      filename: "compounds/cao/cao_kaguya_mi_shi2026_COG.tif",
-      layerType: "raster",
-      category: "compound",
-      compound: "cao",
-      units: "wt%",
-      displayName: "CaO Abundance · Kaguya Multiband Imager, 65°N-65°S (Shi 2026)",
-      datasetLabel: "Kaguya Multiband Imager (Shi 2026)",
-      datasetShort: "Kaguya MI",
-      decimals: 1,
-      stac: "kaguya/mi/oxide_map/cao/cao_kaguya_mi_shi2026.json"
-    },
     cao_kaguya_grs: {
       filename: "compounds/cao/calcium_nmap_COG.tif",
       layerType: "raster",
@@ -733,6 +740,20 @@ export const layersConfig: LayersConfig = {
       datasetShort: "Kaguya",
       decimals: 1,
       stac: "kaguya/grs/nuclide_map/calcium/calcium_nmap.json"
+    },
+    cao_kaguya_mi_shi2026: {
+      filename: "compounds/cao/cao_kaguya_mi_shi2026_COG.tif",
+      layerType: "raster",
+      category: "compound",
+      compound: "cao",
+      units: "wt%",
+      displayName: "CaO Abundance · Kaguya Multiband Imager, 65°N-65°S (Shi 2026)",
+      datasetLabel: "Kaguya Multiband Imager (Shi 2026)",
+      datasetShort: "Kaguya MI",
+      mapLabel: "Kaguya MI (Shi 2026)",
+      region: "65°N-65°S",
+      decimals: 1,
+      stac: "kaguya/mi/oxide_map/cao/cao_kaguya_mi_shi2026.json"
     },
     /*
       -------
@@ -748,6 +769,9 @@ export const layersConfig: LayersConfig = {
       displayName: "Plagioclase Abundance · Kaguya Multiband Imager, 50°N-50°S (Lemelin 2016)",
       datasetLabel: "Kaguya Multiband Imager (Lemelin 2016)",
       datasetShort: "Kaguya MI",
+      mapLabel: "Kaguya MI (Lemelin 2016)",
+      region: "50°N-50°S",
+      tickedAtOpening: true,
       decimals: 0,
       stac: "kaguya/mi/mineral_map/plagioclase/plagioclase_kaguya_mi_lemelin2016.json"
     },
@@ -760,6 +784,9 @@ export const layersConfig: LayersConfig = {
       displayName: "Plagioclase Abundance · Kaguya Spectral Profiler, North Pole (Lemelin 2022)",
       datasetLabel: "Kaguya Spectral Profiler, poles (Lemelin 2022)",
       datasetShort: "Kaguya SP",
+      mapLabel: "Kaguya SP (Lemelin 2022)",
+      region: "North Pole",
+      tickedAtOpening: true,
       decimals: 0,
       inspectorPair: "plagioclase_kaguya_sp_lemelin2022",
       stac: "kaguya/sp/polar_mineral_map/plagioclase/plagioclase_kaguya_sp_lemelin2022_north_pole.json"
@@ -773,6 +800,9 @@ export const layersConfig: LayersConfig = {
       displayName: "Plagioclase Abundance · Kaguya Spectral Profiler, South Pole (Lemelin 2022)",
       datasetLabel: "Kaguya Spectral Profiler, poles (Lemelin 2022)",
       datasetShort: "Kaguya SP",
+      mapLabel: "Kaguya SP (Lemelin 2022)",
+      region: "South Pole",
+      tickedAtOpening: true,
       decimals: 0,
       inspectorPair: "plagioclase_kaguya_sp_lemelin2022",
       stac: "kaguya/sp/polar_mineral_map/plagioclase/plagioclase_kaguya_sp_lemelin2022_south_pole.json"
@@ -786,6 +816,9 @@ export const layersConfig: LayersConfig = {
       displayName: "Clinopyroxene Abundance · Kaguya Multiband Imager, 50°N-50°S (Lemelin 2016)",
       datasetLabel: "Kaguya Multiband Imager (Lemelin 2016)",
       datasetShort: "Kaguya MI",
+      mapLabel: "Kaguya MI (Lemelin 2016)",
+      region: "50°N-50°S",
+      tickedAtOpening: true,
       decimals: 0,
       stac: "kaguya/mi/mineral_map/clinopyroxene/clinopyroxene_kaguya_mi_lemelin2016.json"
     },
@@ -798,6 +831,9 @@ export const layersConfig: LayersConfig = {
       displayName: "Clinopyroxene Abundance · Kaguya Spectral Profiler, North Pole (Lemelin 2022)",
       datasetLabel: "Kaguya Spectral Profiler, poles (Lemelin 2022)",
       datasetShort: "Kaguya SP",
+      mapLabel: "Kaguya SP (Lemelin 2022)",
+      region: "North Pole",
+      tickedAtOpening: true,
       decimals: 0,
       inspectorPair: "clinopyroxene_kaguya_sp_lemelin2022",
       stac: "kaguya/sp/polar_mineral_map/clinopyroxene/clinopyroxene_kaguya_sp_lemelin2022_north_pole.json"
@@ -811,6 +847,9 @@ export const layersConfig: LayersConfig = {
       displayName: "Clinopyroxene Abundance · Kaguya Spectral Profiler, South Pole (Lemelin 2022)",
       datasetLabel: "Kaguya Spectral Profiler, poles (Lemelin 2022)",
       datasetShort: "Kaguya SP",
+      mapLabel: "Kaguya SP (Lemelin 2022)",
+      region: "South Pole",
+      tickedAtOpening: true,
       decimals: 0,
       inspectorPair: "clinopyroxene_kaguya_sp_lemelin2022",
       stac: "kaguya/sp/polar_mineral_map/clinopyroxene/clinopyroxene_kaguya_sp_lemelin2022_south_pole.json"
@@ -824,6 +863,9 @@ export const layersConfig: LayersConfig = {
       displayName: "Orthopyroxene Abundance · Kaguya Multiband Imager, 50°N-50°S (Lemelin 2016)",
       datasetLabel: "Kaguya Multiband Imager (Lemelin 2016)",
       datasetShort: "Kaguya MI",
+      mapLabel: "Kaguya MI (Lemelin 2016)",
+      region: "50°N-50°S",
+      tickedAtOpening: true,
       decimals: 0,
       stac: "kaguya/mi/mineral_map/orthopyroxene/orthopyroxene_kaguya_mi_lemelin2016.json"
     },
@@ -836,6 +878,9 @@ export const layersConfig: LayersConfig = {
       displayName: "Orthopyroxene Abundance · Kaguya Spectral Profiler, North Pole (Lemelin 2022)",
       datasetLabel: "Kaguya Spectral Profiler, poles (Lemelin 2022)",
       datasetShort: "Kaguya SP",
+      mapLabel: "Kaguya SP (Lemelin 2022)",
+      region: "North Pole",
+      tickedAtOpening: true,
       decimals: 0,
       inspectorPair: "orthopyroxene_kaguya_sp_lemelin2022",
       stac: "kaguya/sp/polar_mineral_map/orthopyroxene/orthopyroxene_kaguya_sp_lemelin2022_north_pole.json"
@@ -849,6 +894,9 @@ export const layersConfig: LayersConfig = {
       displayName: "Orthopyroxene Abundance · Kaguya Spectral Profiler, South Pole (Lemelin 2022)",
       datasetLabel: "Kaguya Spectral Profiler, poles (Lemelin 2022)",
       datasetShort: "Kaguya SP",
+      mapLabel: "Kaguya SP (Lemelin 2022)",
+      region: "South Pole",
+      tickedAtOpening: true,
       decimals: 0,
       inspectorPair: "orthopyroxene_kaguya_sp_lemelin2022",
       stac: "kaguya/sp/polar_mineral_map/orthopyroxene/orthopyroxene_kaguya_sp_lemelin2022_south_pole.json"
@@ -862,6 +910,9 @@ export const layersConfig: LayersConfig = {
       displayName: "Olivine Abundance · Kaguya Multiband Imager, 50°N-50°S (Lemelin 2016)",
       datasetLabel: "Kaguya Multiband Imager (Lemelin 2016)",
       datasetShort: "Kaguya MI",
+      mapLabel: "Kaguya MI (Lemelin 2016)",
+      region: "50°N-50°S",
+      tickedAtOpening: true,
       decimals: 0,
       stac: "kaguya/mi/mineral_map/olivine/olivine_kaguya_mi_lemelin2016.json"
     },
@@ -874,6 +925,9 @@ export const layersConfig: LayersConfig = {
       displayName: "Olivine Abundance · Kaguya Spectral Profiler, North Pole (Lemelin 2022)",
       datasetLabel: "Kaguya Spectral Profiler, poles (Lemelin 2022)",
       datasetShort: "Kaguya SP",
+      mapLabel: "Kaguya SP (Lemelin 2022)",
+      region: "North Pole",
+      tickedAtOpening: true,
       decimals: 0,
       inspectorPair: "olivine_kaguya_sp_lemelin2022",
       stac: "kaguya/sp/polar_mineral_map/olivine/olivine_kaguya_sp_lemelin2022_north_pole.json"
@@ -887,6 +941,9 @@ export const layersConfig: LayersConfig = {
       displayName: "Olivine Abundance · Kaguya Spectral Profiler, South Pole (Lemelin 2022)",
       datasetLabel: "Kaguya Spectral Profiler, poles (Lemelin 2022)",
       datasetShort: "Kaguya SP",
+      mapLabel: "Kaguya SP (Lemelin 2022)",
+      region: "South Pole",
+      tickedAtOpening: true,
       decimals: 0,
       inspectorPair: "olivine_kaguya_sp_lemelin2022",
       stac: "kaguya/sp/polar_mineral_map/olivine/olivine_kaguya_sp_lemelin2022_south_pole.json"
