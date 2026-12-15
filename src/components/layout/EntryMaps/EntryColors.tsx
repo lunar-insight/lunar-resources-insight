@@ -1,11 +1,11 @@
-import React, { useState, useSyncExternalStore } from 'react';
+import React, { useRef, useState, useSyncExternalStore } from 'react';
 import { Button, ToggleButton, ToggleButtonGroup } from 'react-aria-components';
 import { layerStatsService } from 'services/LayerStatsService';
 import { useLayerContext } from 'utils/context/LayerContext';
 import { entryName } from 'utils/layerEntries';
 import { unitKey } from 'utils/layerState';
 import LayerGradientSelect from 'components/ui/LayerGradientSelect/LayerGradientSelect';
-import { LayerRangeSlider } from '../Slider/LayerRangeSlider/LayerRangeSlider';
+import { LayerRangeSlider, type LayerRangeSliderHandle } from '../Slider/LayerRangeSlider/LayerRangeSlider';
 import { RangeFilterCheckbox } from '../Checkbox/RangeFilterCheckbox/RangeFilterCheckbox';
 import { GradientLockCheckbox } from '../Checkbox/GradientLockCheckbox/GradientLockCheckbox';
 import styles from './EntryMaps.module.scss';
@@ -25,6 +25,7 @@ interface EntryColorsProps {
 export const EntryColors: React.FC<EntryColorsProps> = ({ entryId, maps }) => {
   const { tickedLayers, getLayerStyle, getTickedRange, updateRampValues, resetRampValues } = useLayerContext();
   const [chosenUnit, setChosenUnit] = useState<string>();
+  const sliderRef = useRef<LayerRangeSliderHandle>(null);
 
   // One map stands for each unit.
   const units = new Map<string, string>();
@@ -37,6 +38,15 @@ export const EntryColors: React.FC<EntryColorsProps> = ({ entryId, maps }) => {
   useSyncExternalStore(subscribeToStats, () => String(getTickedRange(layer)));
   const fit = getTickedRange(layer);
   const asleep = !topTicked;
+  // A move of the slider still waiting would replace the exact range sent here.
+  const fitRange = () => {
+    sliderRef.current!.discard();
+    updateRampValues(layer, ...fit!);
+  };
+  const fullRange = () => {
+    sliderRef.current!.discard();
+    resetRampValues(layer);
+  };
 
   return (
     <div className={styles.colors}>
@@ -60,13 +70,13 @@ export const EntryColors: React.FC<EntryColorsProps> = ({ entryId, maps }) => {
       <div className={`${styles.colorControls} ${asleep ? styles.asleep : ''}`} inert={asleep}>
         <LayerGradientSelect layerId={layer} />
         <div className={styles.range}>
-          <LayerRangeSlider key={layer} layerId={layer} />
+          <LayerRangeSlider key={layer} ref={sliderRef} layerId={layer} />
           <div className={styles.rangeButtons}>
-            <Button className={styles.mini} isDisabled={!fit} onPress={() => updateRampValues(layer, ...fit!)}>
+            <Button className={styles.mini} isDisabled={!fit} onPress={fitRange}>
               Fit to visible maps
             </Button>
             {getLayerStyle(layer)?.rangeSet && (
-              <Button className={styles.mini} onPress={() => resetRampValues(layer)}>Full range</Button>
+              <Button className={styles.mini} onPress={fullRange}>Full range</Button>
             )}
           </div>
           <RangeFilterCheckbox layerId={layer} />

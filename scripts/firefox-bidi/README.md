@@ -58,7 +58,7 @@ times out.
 | `click` | A mouse click at a place: `[x, y]`, in pixels from the top left of the page, or a CSS selector, which stands for the center of the first element it matches. It works on canvases such as the Cesium globe, which ignore `element.click()`. |
 | `rightClick` | The same with the right button, which opens the globe menu. |
 | `move` | Moves the mouse to a place without a click, in a straight line over an optional third value in milliseconds: `[x, y, 500]`. The step waits for the move to end. |
-| `drag` | Presses the left button at one place and releases it at another: `[from, to]`, such as `["[role=slider]", [300, 200]]`. It works on sliders and the globe. Headless Firefox cannot run a native drag, so a draggable row does not move. |
+| `drag` | Presses the left button at one place and releases it at another: `[from, to]`, such as `["[role=slider]", [300, 200]]`. It works on sliders and the globe. On a draggable element the native drag starts and fires `dragover` along the way, but Firefox's WebDriver ends it on release without a `drop`, so a draggable row does not move. |
 | `keys` | Keys pressed one after another, such as `["Tab", "Shift+Tab", "ArrowDown", "Enter", "a"]`. They go to the element with the focus. |
 | `js` | JavaScript run in the page. The script waits for a returned promise and prints the result. |
 | `wait` | Milliseconds to wait after the step's click and JavaScript, 700 by default. |

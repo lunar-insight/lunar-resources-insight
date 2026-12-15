@@ -10,7 +10,7 @@ vi.mock('services/LayerStatsService', () => ({
 
 import {
   EMPTY_LAYER_STATE, addEntry, changeStyle, clearRange, isDrawn, layerStyle, listedEntries, loadedSharedRange, mapDisplay,
-  orderLayers, removeEntry, setOpacity, setRange, sharedRange, showEntries, tickLayer, tickOnlyLayer, tickedRange,
+  moveMap, orderLayers, orderMaps, removeEntry, setOpacity, setRange, sharedRange, showEntries, tickLayer, tickOnlyLayer, tickedRange,
   type LayerState,
 } from './layerState'
 
@@ -150,6 +150,42 @@ describe('orderLayers', () => {
 
   it('keeps a layer left out, and ignores one that is not in the list', () => {
     expect(orderLayers(thorium(), ['iron_lp_grs', PRETTYMAN]).layers).toEqual([PRETTYMAN, KAGUYA, COUNT_RATE, LP])
+  })
+})
+
+describe('orderMaps', () => {
+  it('orders the maps of an entry in their places', () => {
+    const state = orderMaps(thoriumAndIron(), [LP, KAGUYA, PRETTYMAN, COUNT_RATE])
+    expect(state.layers).toEqual([...IRON_MAPS, LP, KAGUYA, PRETTYMAN, COUNT_RATE])
+    expect(listedEntries(state)).toEqual([IRON, THORIUM])
+  })
+
+  it.each([
+    ['the same order', MAPS],
+    ['maps left out', [LP, KAGUYA]],
+    ['a map given twice', [LP, LP, KAGUYA, PRETTYMAN]],
+    ['maps of two entries', [LP, KAGUYA, PRETTYMAN, 'iron_lp_grs']],
+    ['no map', []],
+  ])('changes nothing for %s', (_name, maps) => {
+    const state = thoriumAndIron()
+    expect(orderMaps(state, maps)).toBe(state)
+  })
+})
+
+describe('moveMap', () => {
+  it('moves a map one place up or down inside its entry', () => {
+    const state = thoriumAndIron()
+    expect(moveMap(state, PRETTYMAN, -1).layers).toEqual([...IRON_MAPS, KAGUYA, PRETTYMAN, COUNT_RATE, LP])
+    expect(moveMap(state, PRETTYMAN, 1).layers).toEqual([...IRON_MAPS, KAGUYA, COUNT_RATE, LP, PRETTYMAN])
+  })
+
+  it.each([
+    ['the top map up', KAGUYA, -1],
+    ['the last map down', LP, 1],
+    ['a map not in the list', 'iron_lp_grs', 1],
+  ] as const)('changes nothing for %s', (_name, layerId, step) => {
+    const state = thorium()
+    expect(moveMap(state, layerId, step)).toBe(state)
   })
 })
 

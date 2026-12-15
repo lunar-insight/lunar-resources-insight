@@ -1,4 +1,5 @@
-import { render, screen } from '@testing-library/react'
+import { act, render, screen } from '@testing-library/react'
+import { Button, GridListItem } from 'react-aria-components'
 import userEvent from '@testing-library/user-event'
 import { GridListLayer, GridListLayerItem, handleNestedKeys } from './GridListLayerComponent'
 
@@ -7,6 +8,7 @@ const context = vi.hoisted(() => ({
   visibleEntries: new Set<string>(),
   toggleEntryVisibility: vi.fn(),
   setLayerTicked: vi.fn(),
+  moveMap: vi.fn(),
 }))
 
 vi.mock('utils/context/LayerContext', () => ({
@@ -18,6 +20,7 @@ beforeEach(() => {
   context.visibleEntries = new Set()
   context.toggleEntryVisibility.mockReset()
   context.setLayerTicked.mockReset()
+  context.moveMap.mockReset()
 })
 
 type Item = { id: string }
@@ -205,21 +208,22 @@ describe('handleNestedKeys', () => {
       <div>
         <div data-map="a" tabindex="-1"><input type="range"><button>a</button></div>
         <span></span>
-        <div data-map="b" tabindex="-1"><button>b</button></div>
+        <div data-map="b" tabindex="-1"><button data-map-handle>handle of b</button><button>b</button></div>
       </div>
       <button id="outside"></button>`
     return {
       a: document.querySelector<HTMLElement>('[data-map="a"]')!,
       b: document.querySelector<HTMLElement>('[data-map="b"]')!,
       slider: document.querySelector<HTMLElement>('input')!,
-      buttonOfB: document.querySelector<HTMLElement>('[data-map="b"] button')!,
+      handleOfB: document.querySelector<HTMLElement>('[data-map-handle]')!,
+      buttonOfB: document.querySelector<HTMLElement>('[data-map="b"] button:not([data-map-handle])')!,
       outside: document.getElementById('outside')!,
     }
   }
 
   const press = (key: string, target: HTMLElement) => {
     const event = { key, target, stopPropagation: vi.fn(), preventDefault: vi.fn() }
-    handleNestedKeys(event as unknown as React.KeyboardEvent)
+    handleNestedKeys(event as unknown as React.KeyboardEvent, context.moveMap)
     return event
   }
 
@@ -238,6 +242,37 @@ describe('handleNestedKeys', () => {
     expect(event.preventDefault).toHaveBeenCalled()
     press('ArrowDown', a)
     expect(document.activeElement).toBe(b)
+  })
+
+  it('moves the map on Up and Down on its handle, and keeps the focus on the handle', () => {
+    const frames: FrameRequestCallback[] = []
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation(callback => frames.push(callback))
+    const { a, handleOfB } = lines()
+    a.focus()
+    const event = press('ArrowUp', handleOfB)
+    expect(context.moveMap).toHaveBeenCalledWith('b', -1)
+    expect(event.stopPropagation).toHaveBeenCalled()
+    expect(event.preventDefault).toHaveBeenCalled()
+    frames.forEach(frame => frame(0))
+    expect(document.activeElement).toBe(handleOfB)
+    press('ArrowDown', handleOfB)
+    expect(context.moveMap).toHaveBeenLastCalledWith('b', 1)
+    vi.restoreAllMocks()
+  })
+
+  it('is read by the list before its rows', async () => {
+    render(
+      <GridListLayer<Item> items={[{ id: 'row' }]} aria-label="Layer Selection">
+        {item => (
+          <GridListItem id={item.id} textValue="Row">
+            <div data-map="m"><Button slot="drag" aria-label="Move" data-map-handle>Move</Button></div>
+          </GridListItem>
+        )}
+      </GridListLayer>
+    )
+    act(() => screen.getByRole('button', { name: 'Move' }).focus())
+    await userEvent.keyboard('{ArrowDown}')
+    expect(context.moveMap).toHaveBeenCalledWith('m', 1)
   })
 
   it('stays on the last map', () => {

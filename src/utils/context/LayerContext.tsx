@@ -47,6 +47,10 @@ interface LayerContextType {
   removeLayer: (layer: string) => void;
   /** Sets the order of the list. The maps of an entry stay together. */
   reorderLayers: (layers: string[]) => void;
+  /** Puts the maps of one entry in this order. */
+  orderMaps: (maps: readonly string[]) => void;
+  /** Moves a map one place up (-1) or down (1) among the maps of its entry. */
+  moveMap: (layer: string, step: -1 | 1) => void;
 
   /** Ticking a map makes its entry visible. */
   setLayerTicked: (layer: string, ticked: boolean) => void;
@@ -195,6 +199,21 @@ export const LayerProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     globeRef.current?.reorder();
   }, [change]);
 
+  /** A new order of the maps of an entry. */
+  const reorderMaps = useCallback((layer: string, next: LayerState) => {
+    if (next === stateRef.current) return;
+    adjust(layer, next);
+    globeRef.current?.reorder();
+  }, [adjust]);
+
+  const orderMaps = useCallback((maps: readonly string[]) => {
+    reorderMaps(maps[0], layerState.orderMaps(stateRef.current, maps));
+  }, [reorderMaps]);
+
+  const moveMap = useCallback((layer: string, step: -1 | 1) => {
+    reorderMaps(layer, layerState.moveMap(stateRef.current, layer, step));
+  }, [reorderMaps]);
+
 
   const setLayerTicked = useCallback((layer: string, ticked: boolean) => {
     adjust(layer, layerState.tickLayer(stateRef.current, layer, ticked));
@@ -287,6 +306,8 @@ export const LayerProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     addLayer,
     removeLayer,
     reorderLayers,
+    orderMaps,
+    moveMap,
     setLayerTicked,
     tickOnlyLayer,
     toggleLayerVisibility,
@@ -315,6 +336,8 @@ export const LayerProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     addLayer,
     removeLayer,
     reorderLayers,
+    orderMaps,
+    moveMap,
     setLayerTicked,
     tickOnlyLayer,
     toggleLayerVisibility,

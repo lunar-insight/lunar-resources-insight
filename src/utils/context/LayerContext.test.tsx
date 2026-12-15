@@ -270,6 +270,38 @@ describe('reorderLayers', () => {
   })
 })
 
+describe('order of the maps of an entry', () => {
+  it("moves a map on the globe, and the entry is no longer the Inspector's", async () => {
+    const result = setup()
+    await open(result, LP, undefined, { fromInspector: true })
+    act(() => result.current.moveMap(LP, -1))
+    expect(result.current.selectedLayers).toEqual([KAGUYA, 'thorium_count_rate_wilson', LP, 'thorium_lp_grs_prettyman2006'])
+    expect(imageryLayers.order.indexOf(imageryOf(LP)!)).toBe(1)
+    expect(result.current.isInspectorLayer(LP)).toBe(false)
+  })
+
+  it('puts the maps in the order given', async () => {
+    const result = setup()
+    await open(result, LP)
+    act(() => result.current.orderMaps([...MAPS].reverse()))
+    expect(result.current.selectedLayers).toEqual([...MAPS].reverse())
+    expect(imageryLayers.order[0]).toBe(imageryOf(KAGUYA))
+    expect(imageryLayers.order.at(-1)).toBe(imageryOf(LP))
+  })
+
+  it('leaves the globe alone when the order does not change', async () => {
+    const result = setup()
+    await open(result, LP)
+    const remove = vi.spyOn(imageryLayers, 'remove')
+    act(() => {
+      result.current.moveMap(KAGUYA, -1)
+      result.current.orderMaps(MAPS)
+    })
+    expect(result.current.selectedLayers).toEqual(MAPS)
+    expect(remove).not.toHaveBeenCalled()
+  })
+})
+
 describe('colors', () => {
   it('apply to every map of the entry, from the first change', async () => {
     const result = setup()

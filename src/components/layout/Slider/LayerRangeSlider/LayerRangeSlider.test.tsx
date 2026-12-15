@@ -22,7 +22,8 @@ vi.mock('services/LayerStatsService', () => ({
   },
 }))
 
-import { LayerRangeSlider } from './LayerRangeSlider'
+import { createRef } from 'react'
+import { LayerRangeSlider, type LayerRangeSliderHandle } from './LayerRangeSlider'
 
 const KAGUYA = 'thorium_kaguya_grs'
 const IRON = 'iron_lp_grs'
@@ -108,6 +109,17 @@ describe('LayerRangeSlider', () => {
     expect(context.updateRampValues).toHaveBeenCalledWith(KAGUYA, 2, 7)
     act(() => { vi.advanceTimersByTime(300) })
     expect(context.updateRampValues).toHaveBeenCalledOnce()
+  })
+
+  it('drops a waiting change on demand, and shows the state', () => {
+    const ref = createRef<LayerRangeSliderHandle>()
+    const { unmount } = render(<LayerRangeSlider ref={ref} layerId={KAGUYA} />)
+    move(thumbs()[1], 7)
+    act(() => ref.current!.discard())
+    expect(thumbs()[1]).toHaveValue('8')
+    act(() => { vi.advanceTimersByTime(300) })
+    unmount()
+    expect(context.updateRampValues).not.toHaveBeenCalled()
   })
 
   it('widens the track to a range set outside the shared range', () => {

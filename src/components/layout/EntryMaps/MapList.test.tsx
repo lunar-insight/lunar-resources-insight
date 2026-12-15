@@ -1,6 +1,8 @@
 import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { stacOf } from 'utils/mapLines'
+import { mapsOfEntry } from 'utils/layerEntries'
+import type { DroppableCollectionReorderEvent } from 'react-aria-components'
 
 const context = vi.hoisted(() => ({
   tickedLayers: new Set<string>(),
@@ -11,7 +13,9 @@ const context = vi.hoisted(() => ({
   filter: false,
   setLayerTicked: vi.fn(),
   tickOnlyLayer: vi.fn(),
+  orderMaps: vi.fn(),
 }))
+const dnd = vi.hoisted(() => ({ options: undefined as any }))
 const stats = vi.hoisted(() => ({ valid: new Map<string, number>(), listeners: new Set<() => void>() }))
 const records = vi.hoisted(() => new Map<string, unknown>())
 
@@ -35,6 +39,16 @@ vi.mock('services/LayerStatsService', () => ({
     },
   },
 }))
+vi.mock('react-aria-components', async importOriginal => {
+  const original = await importOriginal<typeof import('react-aria-components')>()
+  return {
+    ...original,
+    useDragAndDrop: (options: any) => {
+      dnd.options = options
+      return original.useDragAndDrop(options)
+    },
+  }
+})
 vi.mock('hooks/useStacItems', () => ({ useStacItems: () => records }))
 vi.mock('./MapOpacityButton', () => ({
   MapOpacityButton: ({ name, isOpen, onOpenChange }: { name: string; isOpen: boolean; onOpenChange: (open: boolean) => void }) => (
@@ -45,7 +59,7 @@ vi.mock('./MapInfoButton', () => ({
   MapInfoButton: ({ name, stacPath }: { name: string; stacPath?: string }) => <button aria-label={`About ${name}`} data-stac={stacPath} />,
 }))
 
-import { MapList } from './MapList'
+import { MapList, droppedOrder } from './MapList'
 
 const KAGUYA = 'thorium_kaguya_grs'
 const COUNT_RATE = 'thorium_count_rate_wilson'
@@ -68,6 +82,7 @@ beforeEach(() => {
   context.filter = false
   context.setLayerTicked.mockReset()
   context.tickOnlyLayer.mockReset()
+  context.orderMaps.mockReset()
   stats.valid = new Map(MAPS.map(id => [id, 100]))
   records.clear()
   MAPS.forEach(id => records.set(stacOf(id)!, { bbox: MOON, properties: { mission: 'Mission', 'lri:resolution_km': 150 } }))
@@ -152,6 +167,44 @@ describe('MapList', () => {
     render(<MapList entryId="basalt" maps={['basalt']} />)
     expect(screen.getByRole('grid', { name: 'Maps of basalt' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'About basalt' })).not.toHaveAttribute('data-stac')
+  })
+
+  describe('order', () => {
+    const drop = (keys: string[], key: string, dropPosition: 'before' | 'after') =>
+      ({ type: 'drop', keys: new Set(keys), target: { type: 'item', key, dropPosition } }) as unknown as DroppableCollectionReorderEvent
+
+    it('moves a map with its handle', () => {
+      renderList()
+      const handle = within(line('LP GRS')).getByRole('button', { name: 'Move LP GRS. Use the up and down arrow keys.' })
+      expect(handle).toHaveAttribute('data-map-handle')
+      expect(dnd.options.getItems(new Set([LP]))).toEqual([{ 'text/plain': 'LP GRS' }])
+      dnd.options.onReorder(drop([LP], KAGUYA, 'before'))
+      expect(context.orderMaps).toHaveBeenCalledWith([LP, KAGUYA, COUNT_RATE, PRETTYMAN])
+    })
+
+    it('offers to reset an order that was changed', async () => {
+      const { rerender } = renderList()
+      expect(screen.queryByRole('button', { name: 'Reset order' })).not.toBeInTheDocument()
+      rerender(<MapList entryId="chemical:thorium" maps={[LP, KAGUYA, COUNT_RATE, PRETTYMAN]} />)
+      await userEvent.click(screen.getByRole('button', { name: 'Reset order' }))
+      expect(context.orderMaps).toHaveBeenCalledWith(MAPS)
+    })
+
+    it('is fixed for a mineral', () => {
+      const maps = mapsOfEntry('mineral:olivine')
+      render(<MapList entryId="mineral:olivine" maps={maps} />)
+      expect(screen.getAllByRole('row')).toHaveLength(maps.length)
+      expect(screen.queryByRole('button', { name: /^Move/ })).not.toBeInTheDocument()
+    })
+
+    it.each([
+      ['before a map', [PRETTYMAN], KAGUYA, 'before', [PRETTYMAN, KAGUYA, COUNT_RATE, LP]],
+      ['after a map', [KAGUYA], PRETTYMAN, 'after', [COUNT_RATE, PRETTYMAN, KAGUYA, LP]],
+      ['after the last map', [KAGUYA], LP, 'after', [COUNT_RATE, PRETTYMAN, LP, KAGUYA]],
+      ['on itself', [KAGUYA], KAGUYA, 'after', MAPS],
+    ] as const)('puts a map dropped %s in its place', (_name, keys, key, position, expected) => {
+      expect(droppedOrder(MAPS, drop([...keys], key, position))).toEqual(expected)
+    })
   })
 
   describe('panel of a map', () => {

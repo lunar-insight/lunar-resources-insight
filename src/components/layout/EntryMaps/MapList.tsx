@@ -1,9 +1,10 @@
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { Button, GridList, GridListItem } from 'react-aria-components';
+import { Button, GridList, GridListItem, useDragAndDrop } from 'react-aria-components';
+import type { DroppableCollectionReorderEvent } from 'react-aria-components';
 import type { StacItem } from 'services/StacService';
 import { layerStatsService } from 'services/LayerStatsService';
 import { useLayerContext } from 'utils/context/LayerContext';
-import { entryName, mapName } from 'utils/layerEntries';
+import { entryName, mapName, mapsOfEntry } from 'utils/layerEntries';
 import { hiddenUnder, mapDetails, stacOf } from 'utils/mapLines';
 import { useStacItems } from 'hooks/useStacItems';
 import { Checkbox } from '../Checkbox/Checkbox/Checkbox';
@@ -23,10 +24,12 @@ interface MapLineProps {
   hiddenBy?: string;
   isPanelOpen: boolean;
   onPanelChange: (isOpen: boolean) => void;
+  /** The line has a handle to move it. */
+  movable: boolean;
 }
 
 /** A map of an entry. Its height does not change when it is ticked, unticked or faded. */
-function MapLine({ layerId, ticked, item, stacPath, hiddenBy, isPanelOpen, onPanelChange }: MapLineProps) {
+function MapLine({ layerId, ticked, item, stacPath, hiddenBy, isPanelOpen, onPanelChange, movable }: MapLineProps) {
   const { setLayerTicked, tickOnlyLayer } = useLayerContext();
   const lineRef = useRef<HTMLDivElement>(null);
   const name = mapName(layerId);
@@ -42,6 +45,11 @@ function MapLine({ layerId, ticked, item, stacPath, hiddenBy, isPanelOpen, onPan
       data-map={layerId}
       data-ticked={ticked || undefined}
     >
+      {movable && (
+        <Button slot="drag" className={styles.handle} aria-label={`Move ${name}. Use the up and down arrow keys.`} data-map-handle>
+          <span className="material-symbols-outlined">reorder</span>
+        </Button>
+      )}
       <Checkbox aria-label={`Show ${name}`} isSelected={ticked} onChange={on => setLayerTicked(layerId, on)} />
       <div className={styles.text}>
         <span className={styles.name}>
@@ -78,9 +86,32 @@ interface MapListProps {
   maps: readonly string[];
 }
 
-/** Every map of an entry, ticked or not, the top one first. */
+/** Order of the maps after a drop: the moved ones go before or after the target. */
+export function droppedOrder(maps: readonly string[], e: DroppableCollectionReorderEvent): string[] {
+  const moved = maps.filter(id => e.keys.has(id));
+  const rest = maps.filter(id => !e.keys.has(id));
+  const target = rest.indexOf(String(e.target.key));
+  if (target < 0) return [...maps];
+  const at = target + (e.target.dropPosition === 'after' ? 1 : 0);
+  return [...rest.slice(0, at), ...moved, ...rest.slice(at)];
+}
+
+/**
+ * Every map of an entry, ticked or not, the top one first. A map is moved with
+ * its handle, inside the list only. Each map of a mineral covers its own region,
+ * so their order is fixed.
+ */
 export const MapList: React.FC<MapListProps> = ({ entryId, maps }) => {
-  const { tickedLayers, visibleLayers, activeVariants, getLayerStyle, subscribeToOpacity, getLayerOpacity } = useLayerContext();
+  const {
+    tickedLayers, visibleLayers, activeVariants, getLayerStyle, subscribeToOpacity, getLayerOpacity, orderMaps,
+  } = useLayerContext();
+  const movable = !entryId.startsWith('mineral:');
+  const defaultOrder = mapsOfEntry(entryId);
+  const orderChanged = maps.some((id, index) => id !== defaultOrder[index]);
+  const { dragAndDropHooks } = useDragAndDrop({
+    getItems: keys => [...keys].map(key => ({ 'text/plain': mapName(String(key)) })),
+    onReorder: e => orderMaps(droppedOrder(maps, e)),
+  });
   const [panelOf, setPanelOf] = useState<string | null>(null);
   const paths = maps.map(id => stacOf(id, activeVariants.get(id)));
   const items = useStacItems(paths.filter((path): path is string => !!path));
@@ -106,8 +137,17 @@ export const MapList: React.FC<MapListProps> = ({ entryId, maps }) => {
 
   return (
     <div className={styles.maps} data-map-list>
-      <div className={styles.mapsHead}>Maps, top one first</div>
-      <GridList aria-label={`Maps of ${entryName(entryId)}`} className={styles.mapList}>
+      <div className={styles.mapsHead}>
+        <span>Maps, top one first</span>
+        {orderChanged && (
+          <Button className={styles.mini} onPress={() => orderMaps(defaultOrder)}>Reset order</Button>
+        )}
+      </div>
+      <GridList
+        aria-label={`Maps of ${entryName(entryId)}`}
+        className={styles.mapList}
+        dragAndDropHooks={movable ? dragAndDropHooks : undefined}
+      >
         {maps.map((id, index) => (
           <MapLine
             key={id}
@@ -118,6 +158,7 @@ export const MapList: React.FC<MapListProps> = ({ entryId, maps }) => {
             hiddenBy={hidden.get(id)}
             isPanelOpen={openPanel === id}
             onPanelChange={isOpen => setPanelOf(isOpen ? id : null)}
+            movable={movable}
           />
         ))}
       </GridList>

@@ -22,6 +22,14 @@ $rule: rgba(151, 165, 171, 0.16);
   padding-left: 0.35rem;
   font-size: 0.74rem;
   color: var(--text-secondary);
+
+  span {
+    flex: 1;
+  }
+
+  .mini {
+    margin-right: 6px;
+  }
 }
 
 .mapList {
@@ -47,6 +55,29 @@ $rule: rgba(151, 165, 171, 0.16);
 
   &[data-focus-visible] {
     box-shadow: inset 0 0 0 2px var(--focus-ring);
+  }
+}
+
+.handle {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  width: 0.85rem;
+  margin-right: -0.1rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-secondary);
+  cursor: grab;
+  outline: none;
+
+  :global(.material-symbols-outlined) {
+    font-size: 0.75rem;
+  }
+
+  &[data-focus-visible] {
+    border-radius: 2px;
+    box-shadow: 0 0 0 2px var(--focus-ring);
   }
 }
 

@@ -42,10 +42,10 @@ interface GridListLayerItemProps<T> extends Omit<GridListItemProps, 'children'> 
 
 /**
  * Keys inside the rows, read before the rows: a row takes the arrow keys before
- * anything inside it. A slider keeps its arrow keys, and Up and Down on a map of
- * an entry go to the map above or below.
+ * anything inside it. A slider keeps its arrow keys. Up and Down on the handle of
+ * a map move the map; elsewhere on a map they go to the map above or below.
  */
-export function handleNestedKeys(e: React.KeyboardEvent) {
+export function handleNestedKeys(e: React.KeyboardEvent, moveMap: (layer: string, step: -1 | 1) => void) {
   const target = e.target as HTMLElement;
   if (!e.key.startsWith('Arrow')) return;
   // The browser changes the value of the slider.
@@ -53,11 +53,17 @@ export function handleNestedKeys(e: React.KeyboardEvent) {
     e.stopPropagation();
     return;
   }
-  const step = ({ ArrowUp: -1, ArrowDown: 1 } as Record<string, number>)[e.key];
+  const step = ({ ArrowUp: -1, ArrowDown: 1 } as Record<string, -1 | 1>)[e.key];
   const line = target.closest<HTMLElement>('[data-map]');
   if (!step || !line) return;
   e.stopPropagation();
   e.preventDefault();
+  if (target.hasAttribute('data-map-handle')) {
+    moveMap(line.dataset.map!, step);
+    // The line has moved, which takes the focus away from its handle.
+    requestAnimationFrame(() => target.focus());
+    return;
+  }
   const lines = [...line.parentElement!.children].filter(child => child.hasAttribute('data-map'));
   (lines[lines.indexOf(line) + step] as HTMLElement | undefined)?.focus();
 }
@@ -69,6 +75,7 @@ export function GridListLayer<T extends { id: string | number }>({
   centerText,
   ...props
 }: GridListLayerProps<T>) {
+  const { moveMap } = useLayerContext();
 
   const dragAndDropHooks = useDragAndDrop({
 
@@ -134,7 +141,7 @@ export function GridListLayer<T extends { id: string | number }>({
   });
 
   return (
-    <div className={styles.gridListLayerComponent} onKeyDownCapture={handleNestedKeys}>
+    <div className={styles.gridListLayerComponent} onKeyDownCapture={e => handleNestedKeys(e, moveMap)}>
 
       <GridList
         {...props}

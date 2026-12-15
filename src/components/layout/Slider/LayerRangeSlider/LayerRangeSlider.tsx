@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import React, { useCallback, useEffect, useImperativeHandle, useRef, useState, useSyncExternalStore } from 'react';
 import { useLayerContext } from 'utils/context/LayerContext';
 import { loadedSharedRange } from 'utils/layerState';
 import { layerStatsService } from 'services/LayerStatsService';
@@ -9,15 +9,21 @@ const SEND_DELAY_MS = 300;
 
 const subscribeToStats = (listener: () => void) => layerStatsService.subscribe(listener);
 
+export interface LayerRangeSliderHandle {
+  /** Drops a change still waiting, so that it does not replace a range set elsewhere. */
+  discard: () => void;
+}
+
 interface LayerRangeSliderProps {
   layerId: string;
+  ref?: React.Ref<LayerRangeSliderHandle>;
 }
 
 /**
  * Color range of a layer's entry, for the unit of the layer. The track spans the
  * shared range. The values follow the pointer, and are sent once it rests.
  */
-export const LayerRangeSlider: React.FC<LayerRangeSliderProps> = ({ layerId }) => {
+export const LayerRangeSlider: React.FC<LayerRangeSliderProps> = ({ layerId, ref }) => {
   const { getLayerStyle, updateRampValues } = useLayerContext();
   // The statistics arrive apart from the layer state.
   useSyncExternalStore(subscribeToStats, () => String(loadedSharedRange(layerId)));
@@ -34,6 +40,14 @@ export const LayerRangeSlider: React.FC<LayerRangeSliderProps> = ({ layerId }) =
 
   // A change still waiting is sent when the slider goes away.
   useEffect(() => send, [send]);
+
+  useImperativeHandle(ref, () => ({
+    discard: () => {
+      clearTimeout(timerRef.current);
+      pendingRef.current = null;
+      setMoving(null);
+    },
+  }), []);
 
   const handleChange = (values: number[]) => {
     pendingRef.current = [values[0], values[1]];

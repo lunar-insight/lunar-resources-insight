@@ -140,6 +140,29 @@ export function orderLayers(state: LayerState, layerIds: readonly string[]): Lay
   return { ...state, layers: entries.flatMap(entryId => wanted.filter(id => entryOfLayer(id) === entryId)) };
 }
 
+/**
+ * Puts the given maps of one entry in this order, in the places they hold. Maps
+ * of several entries, or maps that are not all listed, change nothing.
+ */
+export function orderMaps(state: LayerState, maps: readonly string[]): LayerState {
+  const entryId = entryOfLayer(maps[0] ?? '');
+  const listed = mapsInList(state, entryId);
+  if (maps.length !== listed.length || !listed.every(id => maps.includes(id))) return state;
+  if (maps.every((id, index) => id === listed[index])) return state;
+  let next = 0;
+  return { ...state, layers: state.layers.map(id => (entryOfLayer(id) === entryId ? maps[next++] : id)) };
+}
+
+/** Moves a map one place up (-1) or down (1) among the maps of its entry. */
+export function moveMap(state: LayerState, layerId: string, step: -1 | 1): LayerState {
+  const maps = mapsInList(state, entryOfLayer(layerId));
+  const from = maps.indexOf(layerId);
+  const to = from + step;
+  if (from < 0 || to < 0 || to >= maps.length) return state;
+  [maps[from], maps[to]] = [maps[to], maps[from]];
+  return orderMaps(state, maps);
+}
+
 export function setOpacity(state: LayerState, layerId: string, opacity: number): LayerState {
   if (!state.layers.includes(layerId)) return state;
   return { ...state, opacities: new Map(state.opacities).set(layerId, opacity) };

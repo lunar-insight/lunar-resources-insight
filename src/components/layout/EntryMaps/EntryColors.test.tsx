@@ -8,6 +8,7 @@ const context = vi.hoisted(() => ({
   updateRampValues: vi.fn(),
   resetRampValues: vi.fn(),
 }))
+const discard = vi.hoisted(() => vi.fn())
 const statsListeners = vi.hoisted(() => new Set<() => void>())
 
 vi.mock('utils/context/LayerContext', () => ({
@@ -28,9 +29,15 @@ vi.mock('services/LayerStatsService', () => ({
 vi.mock('components/ui/LayerGradientSelect/LayerGradientSelect', () => ({
   default: ({ layerId }: { layerId: string }) => <div data-testid="ramp">{layerId}</div>,
 }))
-vi.mock('../Slider/LayerRangeSlider/LayerRangeSlider', () => ({
-  LayerRangeSlider: ({ layerId }: { layerId: string }) => <div data-testid="range">{layerId}</div>,
-}))
+vi.mock('../Slider/LayerRangeSlider/LayerRangeSlider', async () => {
+  const { useImperativeHandle } = await import('react')
+  return {
+    LayerRangeSlider: ({ layerId, ref }: { layerId: string; ref: React.Ref<{ discard: () => void }> }) => {
+      useImperativeHandle(ref, () => ({ discard }))
+      return <div data-testid="range">{layerId}</div>
+    },
+  }
+})
 vi.mock('../Checkbox/RangeFilterCheckbox/RangeFilterCheckbox', () => ({
   RangeFilterCheckbox: ({ layerId }: { layerId: string }) => <div data-testid="filter">{layerId}</div>,
 }))
@@ -57,6 +64,7 @@ beforeEach(() => {
   context.tickedRange = [2, 11]
   context.updateRampValues.mockReset()
   context.resetRampValues.mockReset()
+  discard.mockReset()
 })
 
 describe('EntryColors', () => {
@@ -97,6 +105,7 @@ describe('EntryColors', () => {
     renderColors()
     await userEvent.click(screen.getByRole('button', { name: 'Fit to visible maps' }))
     expect(context.updateRampValues).toHaveBeenCalledWith(KAGUYA, 2, 11)
+    expect(discard).toHaveBeenCalledBefore(context.updateRampValues)
   })
 
   it('cannot fit while no ticked map of the unit has statistics, and follows them', () => {
@@ -118,6 +127,7 @@ describe('EntryColors', () => {
     rerender(<EntryColors entryId="chemical:thorium" maps={MAPS} />)
     await userEvent.click(screen.getByRole('button', { name: 'Full range' }))
     expect(context.resetRampValues).toHaveBeenCalledWith(KAGUYA)
+    expect(discard).toHaveBeenCalledBefore(context.resetRampValues)
   })
 
   it('is dimmed and not usable while no map is ticked', () => {
