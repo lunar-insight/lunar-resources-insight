@@ -67,4 +67,14 @@ describe('Compound selection', () => {
     expect(layerContext.addEntry).not.toHaveBeenCalled()
     expect(layerContext.removeEntry).not.toHaveBeenCalled()
   })
+
+  it('keeps the layers on Escape and lets the key reach the modal', async () => {
+    layerContext.selectedEntries = ['compound:feo']
+    const onKeyDown = vi.fn()
+    render(<div onKeyDown={onKeyDown}><CompoundComponent /></div>)
+    feo().focus()
+    await userEvent.keyboard('{Escape}')
+    expect(layerContext.removeEntry).not.toHaveBeenCalled()
+    expect(onKeyDown).toHaveBeenCalledWith(expect.objectContaining({ key: 'Escape' }))
+  })
 })

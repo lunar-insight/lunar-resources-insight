@@ -159,6 +159,28 @@ describe('MineralsSection selection', () => {
     await userEvent.keyboard('{Control>}a{/Control}')
     expect(layerContext.addLayer).not.toHaveBeenCalled()
   })
+
+  it.each([
+    ['Silicate Minerals', 'Plagioclase'],
+    ['Oxide Minerals', 'Ilmenite'],
+    ['Moon-Discovered Minerals', 'Armalcolite'],
+  ])('keeps the minerals on Escape in the %s and closes the modal', async (list, name) => {
+    layerContext.selectedEntries = [PLAGIOCLASE]
+    await open()
+    option(list, name).focus()
+    await userEvent.keyboard('{Escape}')
+    expect(layerContext.removeEntry).not.toHaveBeenCalled()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('keeps the rocks on Escape and closes the modal', async () => {
+    layerContext.selectedLayers = ['basalt']
+    await open()
+    basalt().focus()
+    await userEvent.keyboard('{Escape}')
+    expect(layerContext.removeLayer).not.toHaveBeenCalled()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
 })
 
 describe('MineralsSection highlights and modal', () => {

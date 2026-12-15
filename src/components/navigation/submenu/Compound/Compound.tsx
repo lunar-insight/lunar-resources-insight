@@ -111,6 +111,8 @@ const CompoundComponent: React.FC<CompoundProps> = () => {
           className={styles.compoundGrid}
           layout="grid"
           selectionMode="multiple"
+          // Escape closes the menu and keeps the selection, which is the list of layers.
+          escapeKeyBehavior="none"
           selectedKeys={selectedCompounds}
           onSelectionChange={handleCompoundSelection}
           disabledKeys={DISABLED_COMPOUND_KEYS}

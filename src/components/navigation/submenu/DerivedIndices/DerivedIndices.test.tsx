@@ -73,6 +73,16 @@ describe('DerivedIndices selection', () => {
     expect(layerContext.removeLayer).not.toHaveBeenCalled()
   })
 
+  it('keeps the layers on Escape and lets the key reach the modal', async () => {
+    layerContext.selectedLayers = ['mg_number']
+    const onKeyDown = vi.fn()
+    render(<div onKeyDown={onKeyDown}><DerivedIndices /></div>)
+    mgNumber().focus()
+    await userEvent.keyboard('{Escape}')
+    expect(layerContext.removeLayer).not.toHaveBeenCalled()
+    expect(onKeyDown).toHaveBeenCalledWith(expect.objectContaining({ key: 'Escape' }))
+  })
+
   it('marks an input compound as loaded when one of its layers is on the map', () => {
     layerContext.selectedLayers = [getLayersByCompound('feo')[0]]
     render(<DerivedIndices />)
