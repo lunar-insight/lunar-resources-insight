@@ -123,6 +123,9 @@ export default defineConfig(({ mode }) => ({
         'src/utils/layerState.ts': { 100: true },
         'src/utils/context/LayerContext.tsx': { 100: true },
         'src/services/GlobeLayers.ts': { 100: true },
+        'src/components/layout/Slider/**': { 100: true },
+        'src/components/layout/Checkbox/RangeFilterCheckbox/**': { 100: true },
+        'src/components/layout/Checkbox/GradientLockCheckbox/**': { 100: true },
       },
     },
     // The Inspector window tests take about 2 s alone and over 5 s (the default)

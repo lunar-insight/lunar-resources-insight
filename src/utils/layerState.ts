@@ -167,12 +167,17 @@ export function setRange(state: LayerState, layerId: string, range: [number, num
  * ticked or not, read from the file each map shows.
  */
 export function sharedRange(layerId: string): [number, number] {
+  return loadedSharedRange(layerId) ?? DEFAULT_RANGE;
+}
+
+/** `sharedRange`, or undefined while no map of that unit has its statistics. */
+export function loadedSharedRange(layerId: string): [number, number] | undefined {
   const unit = unitKey(layerId);
   const stats = mapsOfEntry(entryOfLayer(layerId))
     .filter(id => unitKey(id) === unit)
     .map(id => layerStatsService.getLayerStats(id))
     .filter(({ loaded }) => loaded);
-  if (stats.length === 0) return DEFAULT_RANGE;
+  if (stats.length === 0) return undefined;
   return [Math.min(...stats.map(({ min }) => min)), Math.max(...stats.map(({ max }) => max))];
 }
 

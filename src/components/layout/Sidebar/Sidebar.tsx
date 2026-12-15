@@ -1,13 +1,12 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { useSidebarContext } from 'utils/context/SidebarContext';
 import { useLayerContext } from 'utils/context/LayerContext';
 import { layersConfig } from 'geoConfigExporter';
 import { GridListLayer, GridListLayerItem } from '../GridListLayerComponent/GridListLayerComponent';
-import { layerStatsService } from 'services/LayerStatsService';
 import { stacService, getStacRole, LayerRole } from 'services/StacService';
 import LayerGradientSelect from 'components/ui/LayerGradientSelect/LayerGradientSelect';
-import { ColorRampSlider } from '../Slider/ColorRampSlider/ColorRampSlider';
-import OpacitySlider from '../Slider/OpacitySlider/OpacitySlider';
+import { LayerRangeSlider } from '../Slider/LayerRangeSlider/LayerRangeSlider';
+import { LayerOpacitySlider } from '../Slider/LayerOpacitySlider/LayerOpacitySlider';
 import { RangeFilterCheckbox } from '../Checkbox/RangeFilterCheckbox/RangeFilterCheckbox';
 import { GradientLockCheckbox } from '../Checkbox/GradientLockCheckbox/GradientLockCheckbox';
 import { Button, TooltipTrigger } from 'react-aria-components';
@@ -31,8 +30,6 @@ export const Sidebar: React.FC<SidebarProps> = ({ width = 400 }) => {
     dynamicLayerMetadata,
     removeLayer,
     reorderLayers,
-    updateRampValues,
-    updateLayerOpacity,
     setVisibleEntries,
   } = useLayerContext();
 
@@ -41,8 +38,6 @@ export const Sidebar: React.FC<SidebarProps> = ({ width = 400 }) => {
     visibleEntries,
     setVisibleEntries,
   );
-
-  const debounceTimeoutRef = useRef<NodeJS.Timeout | null>(null);
 
   const [layerRoles, setLayerRoles] = useState<Map<string, LayerRole | undefined>>(new Map());
 
@@ -105,29 +100,6 @@ export const Sidebar: React.FC<SidebarProps> = ({ width = 400 }) => {
   const handleReorder = (newItems: typeof layerItems) => {
     const newLayerIds = newItems.map(item => item.id);
     reorderLayers(newLayerIds);
-  };
-
-  const debouncedUpdateRampValues = useCallback((layerId: string, values: number[]) => {
-    if (debounceTimeoutRef.current) {
-      clearTimeout(debounceTimeoutRef.current);
-    }
-
-    debounceTimeoutRef.current = setTimeout(() => {
-      if (values.length === 2) {
-        updateRampValues(layerId, values[0], values[1]);
-      }
-      debounceTimeoutRef.current = null;
-    }, 300);
-  }, [updateRampValues]);
-  
-
-  const handleRampValueChange = (layerId: string, values: number[]) => {
-    debouncedUpdateRampValues(layerId, values);
-  };
-
-  const handleOpacityChange = (layerId: string, value: number) => {
-    const opacityValue = value / 100;
-    updateLayerOpacity(layerId, opacityValue);
   };
 
   const handleRemoveAll = useCallback(() => {
@@ -194,21 +166,6 @@ export const Sidebar: React.FC<SidebarProps> = ({ width = 400 }) => {
         >
           {(item) => {
             const layerId = item.id;
-            const stats = layerStatsService.getLayerStats(layerId);
-
-            let sliderMinValue, sliderMaxValue, sliderStep;
-
-            if (stats.loaded) {
-              const range = stats.max - stats.min;
-              sliderMinValue = stats.min;
-              sliderMaxValue = stats.max;
-              sliderStep = Math.max(range / 1000, 0.001); // Minimum of 0.001
-            } else {
-              // Default value if stats are not loaded
-              sliderMinValue = 0;
-              sliderMaxValue = 100;
-              sliderStep = 0.001;
-            }
 
             return (
               <GridListLayerItem
@@ -241,33 +198,12 @@ export const Sidebar: React.FC<SidebarProps> = ({ width = 400 }) => {
                     })()}
 
                     <div className={styles.rampContainer}>
-                      {stats.loaded ? (
-                        <ColorRampSlider
-                          label="Color Ramp Values"
-                          defaultValue={[stats.min, stats.max]}
-                          minValue={sliderMinValue}
-                          maxValue={sliderMaxValue}
-                          absoluteMin={stats.min}
-                          absoluteMax={stats.max}
-                          step={sliderStep}
-                          thumbLabels={['Min', 'Max']}
-                          onChange={(values) => handleRampValueChange(layerId, values as number[])}
-                        />
-                      ) : (
-                        <div>Layer statistics not loaded, remove and re-add the element map...</div>
-                      )}
+                      <LayerRangeSlider layerId={layerId} />
                       <RangeFilterCheckbox layerId={layerId} />
                       <GradientLockCheckbox layerId={layerId} />
                     </div>
 
-                    <OpacitySlider
-                      label="Layer Opacity"
-                      defaultValue={100}
-                      minValue={0}
-                      maxValue={100}
-                      step={1}
-                      onChange={(value) => handleOpacityChange(layerId, value as number)}
-                    />
+                    <LayerOpacitySlider layerId={layerId} />
                   </div>
                 }  
               >

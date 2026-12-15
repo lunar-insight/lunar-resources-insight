@@ -9,8 +9,9 @@ vi.mock('services/LayerStatsService', () => ({
 }))
 
 import {
-  EMPTY_LAYER_STATE, addEntry, changeStyle, isDrawn, layerStyle, listedEntries, mapDisplay, orderLayers,
-  removeEntry, setOpacity, setRange, sharedRange, showEntries, tickLayer, tickOnlyLayer, type LayerState,
+  EMPTY_LAYER_STATE, addEntry, changeStyle, isDrawn, layerStyle, listedEntries, loadedSharedRange, mapDisplay,
+  orderLayers, removeEntry, setOpacity, setRange, sharedRange, showEntries, tickLayer, tickOnlyLayer,
+  type LayerState,
 } from './layerState'
 
 const THORIUM = 'chemical:thorium'
@@ -181,6 +182,12 @@ describe('colors of an entry', () => {
     stats.clear()
     expect(sharedRange(LP)).toEqual([0, 100])
     expect(sharedRange('basalt')).toEqual([0, 100])
+  })
+
+  it('have no loaded shared range while no map of the unit has statistics', () => {
+    expect(loadedSharedRange(LP)).toEqual([0.5, 12])
+    stats.delete(COUNT_RATE)
+    expect(loadedSharedRange(COUNT_RATE)).toBeUndefined()
   })
 
   it('keep a set range when the files change, and follow them otherwise', () => {
