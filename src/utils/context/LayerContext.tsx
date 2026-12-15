@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { layersConfig, getLayersByCompound } from 'geoConfigExporter';
+import { layersConfig } from 'geoConfigExporter';
 import { GlobeLayers } from 'services/GlobeLayers';
 import { layerStatsService } from 'services/LayerStatsService';
 import { pointValueService } from 'services/PointValueService';
@@ -41,9 +41,10 @@ interface LayerContextType {
 
   /** Adds an entry with the maps it opens on. */
   addEntry: (entryId: string) => void;
-  /** Ticks a layer, or the layers of a compound. An entry not in the list is added with these alone ticked. */
+  /** Ticks a layer. An entry not in the list is added with this map alone ticked. */
   addLayer: (layer: string, metadata?: DynamicLayerMetadata, options?: AddLayerOptions) => void;
-  /** Removes the whole entry of a layer or compound. */
+  removeEntry: (entryId: string) => void;
+  /** Removes the whole entry of a layer. */
   removeLayer: (layer: string) => void;
   /** Sets the order of the list. The maps of an entry stay together. */
   reorderLayers: (layers: string[]) => void;
@@ -88,13 +89,6 @@ interface LayerContextType {
 }
 
 const LayerContext = createContext<LayerContextType | undefined>(undefined);
-
-/** Layers of an id, which is a layer, a compound, or a resource without a layer. */
-function layersOf(id: string): string[] {
-  if (layersConfig.layers[id]) return [id];
-  const layers = getLayersByCompound(id);
-  return layers.length > 0 ? layers : [id];
-}
 
 function without<V>(map: Map<string, V>, keys: string[]): Map<string, V> {
   return new Map([...map].filter(([key]) => !keys.includes(key)));
@@ -162,37 +156,37 @@ export const LayerProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     loadEntry(entryId);
   }, [change, loadEntry]);
 
-  const addLayer = useCallback((id: string, metadata?: DynamicLayerMetadata, options?: AddLayerOptions) => {
-    layersOf(id).forEach(layer => {
-      const entryId = entryOfLayer(layer);
-      if (metadata) setDynamicLayerMetadata(prev => new Map(prev).set(layer, metadata));
+  const addLayer = useCallback((layer: string, metadata?: DynamicLayerMetadata, options?: AddLayerOptions) => {
+    const entryId = entryOfLayer(layer);
+    if (metadata) setDynamicLayerMetadata(prev => new Map(prev).set(layer, metadata));
 
-      if (stateRef.current.styles.has(entryId)) {
-        adjust(layer, layerState.tickLayer(stateRef.current, layer, true));
-      } else {
-        if (options?.fromInspector) inspectorEntriesRef.current.add(entryId);
-        change(layerState.addEntry(stateRef.current, entryId, [layer], options?.colormap));
-      }
-      loadEntry(entryId);
-    });
+    if (stateRef.current.styles.has(entryId)) {
+      adjust(layer, layerState.tickLayer(stateRef.current, layer, true));
+    } else {
+      if (options?.fromInspector) inspectorEntriesRef.current.add(entryId);
+      change(layerState.addEntry(stateRef.current, entryId, [layer], options?.colormap));
+    }
+    loadEntry(entryId);
   }, [adjust, change, loadEntry]);
 
-  const removeLayer = useCallback((id: string) => {
-    new Set(layersOf(id).map(layer => entryOfLayer(layer))).forEach(entryId => {
-      const layers = stateRef.current.layers.filter(layer => entryOfLayer(layer) === entryId);
-      layers.forEach(layer => {
-        globeRef.current?.remove(layer);
-        layerStatsService.clearActiveFile(layer);
-        pointValueService.clearActiveFilename(layer);
-        swappingRef.current.delete(layer);
-      });
-      inspectorEntriesRef.current.delete(entryId);
-      setDynamicLayerMetadata(prev => without(prev, layers));
-      setActiveVariants(prev => without(prev, layers));
-      setSwappingLayers(new Set(swappingRef.current));
-      change(layerState.removeEntry(stateRef.current, entryId));
+  const removeEntry = useCallback((entryId: string) => {
+    const layers = stateRef.current.layers.filter(layer => entryOfLayer(layer) === entryId);
+    layers.forEach(layer => {
+      globeRef.current?.remove(layer);
+      layerStatsService.clearActiveFile(layer);
+      pointValueService.clearActiveFilename(layer);
+      swappingRef.current.delete(layer);
     });
+    inspectorEntriesRef.current.delete(entryId);
+    setDynamicLayerMetadata(prev => without(prev, layers));
+    setActiveVariants(prev => without(prev, layers));
+    setSwappingLayers(new Set(swappingRef.current));
+    change(layerState.removeEntry(stateRef.current, entryId));
   }, [change]);
+
+  const removeLayer = useCallback((layer: string) => {
+    removeEntry(entryOfLayer(layer));
+  }, [removeEntry]);
 
   const reorderLayers = useCallback((layers: string[]) => {
     change(layerState.orderLayers(stateRef.current, layers));
@@ -304,6 +298,7 @@ export const LayerProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     dynamicLayerMetadata,
     addEntry,
     addLayer,
+    removeEntry,
     removeLayer,
     reorderLayers,
     orderMaps,
@@ -334,6 +329,7 @@ export const LayerProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     dynamicLayerMetadata,
     addEntry,
     addLayer,
+    removeEntry,
     removeLayer,
     reorderLayers,
     orderMaps,

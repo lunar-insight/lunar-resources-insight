@@ -1,6 +1,7 @@
 import React, { useMemo, useCallback } from "react";
 import { ListBox, ListBoxItem, Text, Selection, Key } from 'react-aria-components';
 import { useLayerContext } from 'utils/context/LayerContext';
+import { entryOfLayer } from 'utils/layerEntries';
 import { getLayersByCompound } from 'geoConfigExporter';
 import { DataSourceBadge } from 'components/ui/DataSourceBadge/DataSourceBadge';
 import { DataSourceLegend } from 'components/ui/DataSourceLegend/DataSourceLegend';
@@ -23,8 +24,13 @@ const DISABLED_COMPOUND_KEYS = new Set(
 
 const MAPPED_COMPOUNDS = COMPOUNDS.filter(c => !DISABLED_COMPOUND_KEYS.has(c.id));
 
+// Entry of a compound in Layer Management, such as "compound:feo"
+const ENTRY_OF_COMPOUND = new Map(
+  MAPPED_COMPOUNDS.map(c => [c.id, entryOfLayer(getLayersByCompound(COMPOUND_LAYER_MAP[c.id].id)[0])])
+);
+
 const CompoundComponent: React.FC<CompoundProps> = () => {
-  const { selectedLayers, addLayer, removeLayer } = useLayerContext();
+  const { selectedEntries, addEntry, removeEntry } = useLayerContext();
 
   // Group compounds by category
   const iceCompounds = useMemo(
@@ -42,23 +48,21 @@ const CompoundComponent: React.FC<CompoundProps> = () => {
 
   // Derive selected state from context so it persists across modal open/close
   const selectedCompounds = useMemo(() => new Set<Key>(
-    MAPPED_COMPOUNDS
-      .filter(c => getLayersByCompound(COMPOUND_LAYER_MAP[c.id].id).some(id => selectedLayers.includes(id)))
-      .map(c => c.id)
-  ), [selectedLayers]);
+    MAPPED_COMPOUNDS.filter(c => selectedEntries.includes(ENTRY_OF_COMPOUND.get(c.id))).map(c => c.id)
+  ), [selectedEntries]);
 
   // Select all gives 'all' for one list of several, which names no entries, so it changes nothing
   const handleCompoundSelection = useCallback((keys: Selection) => {
     if (keys === 'all') return;
     MAPPED_COMPOUNDS.forEach(({ id }) => {
-      const layerInfo = COMPOUND_LAYER_MAP[id];
+      const entryId = ENTRY_OF_COMPOUND.get(id);
       if (keys.has(id) && !selectedCompounds.has(id)) {
-        addLayer(layerInfo.id, { displayName: layerInfo.displayName, category: 'compound' });
+        addEntry(entryId);
       } else if (!keys.has(id) && selectedCompounds.has(id)) {
-        removeLayer(layerInfo.id);
+        removeEntry(entryId);
       }
     });
-  }, [selectedCompounds, addLayer, removeLayer]);
+  }, [selectedCompounds, addEntry, removeEntry]);
 
   // Compound item renderer
   const renderCompoundItem = useCallback((compound: Compound) => {

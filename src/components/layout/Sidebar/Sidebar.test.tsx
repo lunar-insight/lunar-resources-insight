@@ -7,7 +7,7 @@ const context = vi.hoisted(() => ({
   tickedLayers: new Set<string>(),
   visibleEntries: new Set<string>(),
   dynamicLayerMetadata: new Map<string, { displayName: string; category: string; element?: string }>(),
-  removeLayer: vi.fn(),
+  removeEntry: vi.fn(),
   reorderLayers: vi.fn(),
   setVisibleEntries: vi.fn(),
 }))
@@ -86,7 +86,7 @@ beforeEach(() => {
   list([], [])
   context.visibleEntries = new Set()
   context.dynamicLayerMetadata = new Map()
-  context.removeLayer.mockReset()
+  context.removeEntry.mockReset()
   context.reorderLayers.mockReset()
   context.setVisibleEntries.mockReset()
   stac.pending.clear()
@@ -174,14 +174,14 @@ describe('Sidebar', () => {
     expect(context.reorderLayers).toHaveBeenCalledWith([HYDROGEN, ...THORIUM_MAPS])
   })
 
-  it('removes an entry by its row, and every layer with Remove all', async () => {
-    list([['chemical:thorium', THORIUM_MAPS]], [])
+  it('removes an entry by its row, and every entry with Remove all', async () => {
+    list([['chemical:thorium', THORIUM_MAPS], ['chemical:hydrogen', [HYDROGEN]]], [])
     render(<Sidebar />)
-    await userEvent.click(screen.getByRole('button', { name: 'Remove' }))
-    expect(context.removeLayer).toHaveBeenCalledWith('thorium_kaguya_grs')
-    context.removeLayer.mockReset()
+    await userEvent.click(screen.getAllByRole('button', { name: 'Remove' })[0])
+    expect(context.removeEntry).toHaveBeenCalledExactlyOnceWith('chemical:thorium')
+    context.removeEntry.mockReset()
     await userEvent.click(screen.getByRole('button', { name: 'Remove all layers' }))
-    expect(context.removeLayer.mock.calls.map(([id]) => id)).toEqual(THORIUM_MAPS)
+    expect(context.removeEntry.mock.calls.map(([id]) => id)).toEqual(['chemical:thorium', 'chemical:hydrogen'])
   })
 
   it('shows and hides every entry', async () => {

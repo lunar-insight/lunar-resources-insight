@@ -48,7 +48,6 @@ const THORIUM = 'chemical:thorium'
 const KAGUYA = 'thorium_kaguya_grs'
 const LP = 'thorium_grs'
 const MAPS = [KAGUYA, 'thorium_count_rate_wilson', 'thorium_lp_grs_prettyman2006', LP]
-const FEO_MAPS = ['feo_kaguya_mi_shi2026', 'feo_lp_grs_prettyman2006', 'feo_lp_grs']
 const LP_5D = layersConfig.layers[LP].variants!.findIndex(({ label }) => label === '5°')
 const LP_5D_FILE = layersConfig.layers[LP].variants![LP_5D].filename
 
@@ -127,13 +126,6 @@ describe('addLayer', () => {
     expect(imageryLayers.order).toHaveLength(4)
   })
 
-  it('ticks every map of a compound', () => {
-    const result = setup()
-    act(() => result.current.addLayer('feo', { displayName: 'FeO', category: 'compound' }))
-    expect(result.current.selectedLayers).toEqual(FEO_MAPS)
-    expect(drawn(result)).toEqual(FEO_MAPS)
-  })
-
   it('lists a resource without a layer once, with its name', () => {
     const result = setup()
     const basalt = { displayName: 'Basalt', category: 'rock' }
@@ -181,12 +173,13 @@ describe('removeLayer', () => {
     expect(result.current.getLayerOpacity(LP)).toBe(1)
   })
 
-  it('removes the maps of a compound', () => {
+  it('removes an entry by its id, and nothing for an entry not in the list', () => {
     const result = setup()
     act(() => {
       result.current.addLayer(LP)
-      result.current.addLayer('feo')
-      result.current.removeLayer('feo')
+      result.current.addEntry('compound:feo')
+      result.current.removeEntry('compound:feo')
+      result.current.removeEntry('compound:feo')
     })
     expect(result.current.selectedLayers).toEqual(MAPS)
   })

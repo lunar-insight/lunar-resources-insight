@@ -31,7 +31,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ width = 400 }) => {
     tickedLayers,
     visibleEntries,
     dynamicLayerMetadata,
-    removeLayer,
+    removeEntry,
     reorderLayers,
     setVisibleEntries,
   } = useLayerContext();
@@ -109,8 +109,8 @@ export const Sidebar: React.FC<SidebarProps> = ({ width = 400 }) => {
   };
 
   const handleRemoveAll = useCallback(() => {
-    selectedLayers.forEach(layerId => removeLayer(layerId));
-  }, [selectedLayers, removeLayer]);
+    selectedEntries.forEach(entryId => removeEntry(entryId));
+  }, [selectedEntries, removeEntry]);
 
   return (
     <div
@@ -177,7 +177,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ width = 400 }) => {
               <GridListLayerItem
                 key={item.id}
                 textValue={item.displayName}
-                onRemove={() => removeLayer(layerId)}
+                onRemove={() => removeEntry(item.id)}
                 layerId={layerId}
                 entryId={item.maps.length > 1 ? item.id : undefined}
                 category={item.category}

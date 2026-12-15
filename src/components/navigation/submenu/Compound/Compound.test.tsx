@@ -1,20 +1,15 @@
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { getLayersByCompound } from 'geoConfigExporter'
 import CompoundComponent from './Compound'
-import { COMPOUND_LAYER_MAP } from './data'
 
 const layerContext = vi.hoisted(() => ({
-  selectedLayers: [] as string[],
-  addLayer: vi.fn(),
-  removeLayer: vi.fn(),
+  selectedEntries: [] as string[],
+  addEntry: vi.fn(),
+  removeEntry: vi.fn(),
 }))
 
 vi.mock('utils/context/LayerContext', () => ({ useLayerContext: () => layerContext }))
-
-const feoLayers = getLayersByCompound('feo')
-const feoInfo = COMPOUND_LAYER_MAP['FeO']
 
 const option = (list: string, name: string) => {
   const found = within(screen.getByRole('listbox', { name: list }))
@@ -27,56 +22,49 @@ const feo = () => option('Lunar Soil Oxides', 'FeO')
 const carbonDioxide = () => option('Gases and Volatiles', 'CO₂')
 
 beforeEach(() => {
-  layerContext.selectedLayers = []
+  layerContext.selectedEntries = []
   vi.clearAllMocks()
 })
 
 describe('Compound selection', () => {
-  it('reads several layers for a compound', () => {
-    expect(feoLayers.length).toBeGreaterThan(1)
-  })
-
-  it('selects nothing without layers', () => {
+  it('selects nothing without entries', () => {
     render(<CompoundComponent />)
     expect(feo()).toHaveAttribute('aria-selected', 'false')
   })
 
-  it('selects a compound when one of its layers is on the map', () => {
-    layerContext.selectedLayers = [feoLayers[1]]
+  it('selects a compound in Layer Management', () => {
+    layerContext.selectedEntries = ['compound:feo']
     render(<CompoundComponent />)
     expect(feo()).toHaveAttribute('aria-selected', 'true')
   })
 
-  it('adds a compound on press, with its name and category', async () => {
+  it('adds the entry of a compound on press', async () => {
     render(<CompoundComponent />)
     await userEvent.click(feo())
-    expect(layerContext.addLayer).toHaveBeenCalledExactlyOnceWith(feoInfo.id, {
-      displayName: feoInfo.displayName,
-      category: 'compound',
-    })
+    expect(layerContext.addEntry).toHaveBeenCalledExactlyOnceWith('compound:feo')
   })
 
   it('removes a compound on press', async () => {
-    layerContext.selectedLayers = [feoLayers[0]]
+    layerContext.selectedEntries = ['compound:feo']
     render(<CompoundComponent />)
     await userEvent.click(feo())
-    expect(layerContext.removeLayer).toHaveBeenCalledExactlyOnceWith(feoInfo.id)
-    expect(layerContext.addLayer).not.toHaveBeenCalled()
+    expect(layerContext.removeEntry).toHaveBeenCalledExactlyOnceWith('compound:feo')
+    expect(layerContext.addEntry).not.toHaveBeenCalled()
   })
 
   it('does nothing on a compound without a map layer', async () => {
     render(<CompoundComponent />)
     expect(carbonDioxide()).toHaveAttribute('aria-disabled', 'true')
     await userEvent.click(carbonDioxide())
-    expect(layerContext.addLayer).not.toHaveBeenCalled()
+    expect(layerContext.addEntry).not.toHaveBeenCalled()
   })
 
   it('leaves the layers alone on select all', async () => {
-    layerContext.selectedLayers = [feoLayers[0]]
+    layerContext.selectedEntries = ['compound:feo']
     render(<CompoundComponent />)
     feo().focus()
     await userEvent.keyboard('{Control>}a{/Control}')
-    expect(layerContext.addLayer).not.toHaveBeenCalled()
-    expect(layerContext.removeLayer).not.toHaveBeenCalled()
+    expect(layerContext.addEntry).not.toHaveBeenCalled()
+    expect(layerContext.removeEntry).not.toHaveBeenCalled()
   })
 })
