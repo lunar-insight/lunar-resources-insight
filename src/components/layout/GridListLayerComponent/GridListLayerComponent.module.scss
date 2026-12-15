@@ -1,5 +1,6 @@
 $scroll-bar-handler-width: 1.75rem;
 $heading-item-min-height: 3rem;
+$row-padding-right: 0.7rem;
 
 .gridListLayerComponent {
   width: auto;
@@ -55,7 +56,6 @@ $heading-item-min-height: 3rem;
   grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
   flex-grow: 1;
-  padding-right: 0.7rem;
   position: relative;
   overflow: hidden; // For keeping shadow inside
 
@@ -167,6 +167,8 @@ $heading-item-min-height: 3rem;
   height: auto;
   flex: 1;
   min-height: $heading-item-min-height;
+  // On the header only: an open panel reaches the right edge of the row.
+  padding-right: $row-padding-right;
   position: relative;
 
   :global(.react-aria-Heading) {
@@ -197,7 +199,8 @@ $heading-item-min-height: 3rem;
   justify-content: center;
   flex-grow: 1;
   flex-shrink: 1;
-  min-width: 8rem;
+  // The title gives way first, so the remove button stays clear of the scrollbar.
+  min-width: 0;
   padding-left: 0.25rem;
   overflow: hidden;
 }
@@ -311,7 +314,16 @@ $heading-item-min-height: 3rem;
 .gridListItemAccordionContentWrapperMain {
   padding-top: 0.75rem;
   padding-bottom: 0.75rem;
-  padding-right: 1.5rem;
+  // The content ends in line with the remove button of the header.
+  padding-right: $row-padding-right;
   height: auto;
   width: auto;
+
+  // The sliders span the panel; elsewhere they keep their own width.
+  :global(.color-ramp-slider-wrapper),
+  :global(.react-aria-Slider),
+  :global(.react-aria-Slider[data-orientation=horizontal]) {
+    max-width: none;
+    width: 100%;
+  }
 }
