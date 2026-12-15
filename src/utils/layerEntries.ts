@@ -1,6 +1,7 @@
 import type { LayerConfig, LayersConfig } from 'types/layers';
 import { layersConfig } from '../layersConfig';
 import { displayUnit } from 'services/inspector/inspectorLayers';
+import { COMPOUNDS, COMPOUND_LAYER_MAP } from 'components/navigation/submenu/Compound/data';
 
 /*
  * An entry is one element, compound or mineral, and its maps are the layers
@@ -36,10 +37,25 @@ export function mapsTickedAtOpening(entryId: string, config: LayersConfig = laye
   return marked.length > 0 ? marked : maps.slice(-1);
 }
 
+/** Name of an entry in its row, such as "Thorium" or "Iron(II) oxide". */
+export function entryName(entryId: string, config: LayersConfig = layersConfig): string {
+  const layer = config.layers[mapsOfEntry(entryId, config).at(-1) ?? entryId];
+  if (!layer) return entryId;
+  const compound = COMPOUNDS.find(({ id }) => COMPOUND_LAYER_MAP[id]?.id === layer.compound);
+  if (compound) return compound.name;
+  return (layer.displayName ?? entryId).split(' · ')[0].replace(/ Abundance$/, '');
+}
+
+/** Label of a map, without its region. */
+export function mapLabelOf(layerId: string, config: LayersConfig = layersConfig): string {
+  const layer = config.layers[layerId];
+  return layer?.mapLabel ?? layer?.datasetLabel ?? layer?.displayName ?? layerId;
+}
+
 /** Name of a map in the list of its entry. Both polar maps of a mineral share a label, so minerals add the region. */
 export function mapName(layerId: string, config: LayersConfig = layersConfig): string {
   const layer = config.layers[layerId];
-  const label = layer?.mapLabel ?? layer?.datasetLabel ?? layer?.displayName ?? layerId;
+  const label = mapLabelOf(layerId, config);
   return layer?.category === 'mineral' && layer.region ? `${label}, ${layer.region}` : label;
 }
 

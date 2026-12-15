@@ -12,6 +12,12 @@ $heading-item-min-height: 3rem;
   overflow-x: hidden;
 }
 
+// An open list of maps refuses the drop of an entry and hides it from this list, so
+// it lets the pointer through while an entry is dragged.
+.gridListLayerComponent > :global(.react-aria-GridList):has(> [data-dragging]) :global([data-map-list]) {
+  pointer-events: none;
+}
+
 .disclosureWrapper {
   display: flex;
   flex-grow: 1;

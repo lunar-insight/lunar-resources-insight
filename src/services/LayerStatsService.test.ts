@@ -144,6 +144,13 @@ describe('LayerStatsService', () => {
     expect(service.getLayerStats('thorium').max).toBe(20)
   })
 
+  it('keeps the share of pixels holding a value', async () => {
+    fetchCogStatistics.mockResolvedValue(band({ valid_percent: 24.5 }))
+    await service.ensureFileStats('fe.tif')
+
+    expect(service.getFileStats('fe.tif').validPercent).toBe(24.5)
+  })
+
   it('needs no request when switching back to a variant already read', async () => {
     fetchCogStatistics.mockResolvedValue(band())
     await service.initialize()

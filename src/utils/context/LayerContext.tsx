@@ -62,6 +62,10 @@ interface LayerContextType {
   /** The colors below belong to the layer's entry. The range is the one of the layer's unit. */
   updateColormap: (layer: string, colormap: string) => void;
   updateRampValues: (layer: string, min: number, max: number) => void;
+  /** The range of the layer's unit follows the shared range again. */
+  resetRampValues: (layer: string) => void;
+  /** Range of the ticked maps of the entry with the layer's unit, undefined while none has statistics. */
+  getTickedRange: (layer: string) => [number, number] | undefined;
   updateLayerRangeFilter: (layer: string, enabled: boolean) => void;
   updateLayerGradientLock: (layer: string, locked: boolean) => void;
   getLayerStyle: (layer: string) => LayerStyle | undefined;
@@ -223,6 +227,10 @@ export const LayerProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     adjust(layer, layerState.setRange(stateRef.current, layer, [min, max]));
   }, [adjust]);
 
+  const resetRampValues = useCallback((layer: string) => {
+    adjust(layer, layerState.clearRange(stateRef.current, layer));
+  }, [adjust]);
+
   const updateLayerRangeFilter = useCallback((layer: string, filter: boolean) => {
     adjust(layer, layerState.changeStyle(stateRef.current, layer, { filter }));
   }, [adjust]);
@@ -286,6 +294,8 @@ export const LayerProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setVisibleEntries,
     updateColormap,
     updateRampValues,
+    resetRampValues,
+    getTickedRange: layer => layerState.tickedRange(stateRef.current, layer),
     updateLayerRangeFilter,
     updateLayerGradientLock,
     getLayerStyle: layer => layerState.layerStyle(stateRef.current, layer),
@@ -312,6 +322,7 @@ export const LayerProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setVisibleEntries,
     updateColormap,
     updateRampValues,
+    resetRampValues,
     updateLayerRangeFilter,
     updateLayerGradientLock,
     updateLayerOpacity,

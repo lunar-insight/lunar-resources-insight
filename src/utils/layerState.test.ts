@@ -9,8 +9,8 @@ vi.mock('services/LayerStatsService', () => ({
 }))
 
 import {
-  EMPTY_LAYER_STATE, addEntry, changeStyle, isDrawn, layerStyle, listedEntries, loadedSharedRange, mapDisplay,
-  orderLayers, removeEntry, setOpacity, setRange, sharedRange, showEntries, tickLayer, tickOnlyLayer,
+  EMPTY_LAYER_STATE, addEntry, changeStyle, clearRange, isDrawn, layerStyle, listedEntries, loadedSharedRange, mapDisplay,
+  orderLayers, removeEntry, setOpacity, setRange, sharedRange, showEntries, tickLayer, tickOnlyLayer, tickedRange,
   type LayerState,
 } from './layerState'
 
@@ -72,7 +72,7 @@ describe('removeEntry', () => {
     state = addEntry(state, THORIUM, [LP])
     expect(drawn(state)).toEqual([LP, 'iron_lp_grs'])
     expect(state.opacities.has(LP)).toBe(false)
-    expect(layerStyle(state, LP)).toEqual({ colormap: 'gray', min: 0.5, max: 12, filter: false, locked: false })
+    expect(layerStyle(state, LP)).toEqual({ colormap: 'gray', min: 0.5, max: 12, rangeSet: false, filter: false, locked: false })
   })
 
   it('keeps the other entries', () => {
@@ -198,9 +198,42 @@ describe('colors of an entry', () => {
     expect(layerStyle(state, COUNT_RATE)).toMatchObject({ min: 200, max: 600 })
   })
 
+  it('tell whether the range of a unit was set', () => {
+    const state = setRange(thorium(), LP, [3, 4])
+    expect(layerStyle(thorium(), LP)?.rangeSet).toBe(false)
+    expect(layerStyle(state, KAGUYA)?.rangeSet).toBe(true)
+    expect(layerStyle(state, COUNT_RATE)?.rangeSet).toBe(false)
+  })
+
+  it('go back to the shared range of one unit', () => {
+    const state = clearRange(setRange(setRange(thorium(), LP, [3, 4]), COUNT_RATE, [350, 400]), KAGUYA)
+    expect(layerStyle(state, LP)).toMatchObject({ min: 0.5, max: 12, rangeSet: false })
+    expect(layerStyle(state, COUNT_RATE)).toMatchObject({ min: 350, max: 400, rangeSet: true })
+  })
+
   it('change nothing for a layer not in the list', () => {
     expect(changeStyle(EMPTY_LAYER_STATE, LP, { locked: true })).toBe(EMPTY_LAYER_STATE)
     expect(setRange(EMPTY_LAYER_STATE, LP, [1, 2])).toBe(EMPTY_LAYER_STATE)
+    expect(clearRange(EMPTY_LAYER_STATE, LP)).toBe(EMPTY_LAYER_STATE)
+  })
+
+  it('change nothing when the range of the unit is not set', () => {
+    const state = thorium()
+    expect(clearRange(state, LP)).toBe(state)
+  })
+})
+
+describe('tickedRange', () => {
+  it('spans the ticked maps with the unit of the layer', () => {
+    const state = tickLayer(tickLayer(thorium(), PRETTYMAN, true), COUNT_RATE, true)
+    expect(tickedRange(state, KAGUYA)).toEqual([0.5, 11])
+    expect(tickedRange(state, COUNT_RATE)).toEqual([300, 500])
+  })
+
+  it('is undefined while no ticked map of the unit has statistics', () => {
+    expect(tickedRange(thorium(), COUNT_RATE)).toBeUndefined()
+    stats.delete(LP)
+    expect(tickedRange(thorium(), LP)).toBeUndefined()
   })
 })
 

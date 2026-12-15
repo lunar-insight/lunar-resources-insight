@@ -1,7 +1,7 @@
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useLayerContext } from 'utils/context/LayerContext'
-import { VariantSelector } from './VariantSelector'
+import { VariantButtons, VariantSelector } from './VariantSelector'
 
 vi.mock('geoConfigExporter', () => ({
   layersConfig: {
@@ -233,5 +233,13 @@ describe('cleanup on unmount', () => {
 
     expect(abort).toHaveBeenCalled()
     abort.mockRestore()
+  })
+})
+
+describe('VariantButtons', () => {
+  it('shows no button for a layer without versions', () => {
+    vi.mocked(useLayerContext).mockReturnValue(makeContext())
+    render(<VariantButtons layerId="no-variants" />)
+    expect(screen.getByRole('group', { name: 'Resolution' })).toBeEmptyDOMElement()
   })
 })

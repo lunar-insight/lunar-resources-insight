@@ -38,4 +38,9 @@ describe('LayerOpacitySlider', () => {
     fireEvent.change(slider(), { target: { value: '25' } })
     expect(context.updateLayerOpacity).toHaveBeenCalledWith('iron_lp_grs', 0.25)
   })
+
+  it('takes another label', () => {
+    render(<LayerOpacitySlider layerId="iron_lp_grs" label="Opacity" />)
+    expect(screen.getByRole('slider', { name: 'Opacity' })).toBeInTheDocument()
+  })
 })

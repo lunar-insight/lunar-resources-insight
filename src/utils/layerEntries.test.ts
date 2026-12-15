@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import type { LayersConfig } from 'types/layers'
 import { layersConfig } from '../layersConfig'
-import { entryOfLayer, mapName, mapsOfEntry, mapsTickedAtOpening, mapUnit } from './layerEntries'
+import { entryName, entryOfLayer, mapLabelOf, mapName, mapsOfEntry, mapsTickedAtOpening, mapUnit } from './layerEntries'
 
 const entriesWithSeveralMaps = [...new Set(Object.keys(layersConfig.layers).map(id => entryOfLayer(id)))]
   .filter(entryId => mapsOfEntry(entryId).length > 1)
@@ -68,6 +68,28 @@ describe('mapsTickedAtOpening', () => {
     const ticked = mapsTickedAtOpening(entryId)
     expect(ticked).toHaveLength(1)
     expect(layersConfig.layers[ticked[0]].region).toBeUndefined()
+  })
+})
+
+describe('entryName', () => {
+  it('names an element, a mineral and a compound', () => {
+    expect(entryName('chemical:thorium')).toBe('Thorium')
+    expect(entryName('chemical:aluminum')).toBe('Aluminium')
+    expect(entryName('mineral:olivine')).toBe('Olivine')
+    expect(entryName('compound:feo')).toBe('Iron(II) oxide')
+  })
+
+  it('falls back to the display name, then to the id', () => {
+    expect(entryName('lroc_wac_basemap')).toBe('LRO LROC WAC Global Mosaic (100m, June 2013)')
+    const config: LayersConfig = { layers: { m: { filename: '', category: 'compound', compound: 'unknown' } } }
+    expect(entryName('m', config)).toBe('m')
+    expect(entryName('basalt')).toBe('basalt')
+  })
+})
+
+describe('mapLabelOf', () => {
+  it('leaves out the region of a mineral', () => {
+    expect(mapLabelOf('olivine_kaguya_sp_lemelin2022_north_pole')).toBe('Kaguya SP (Lemelin 2022)')
   })
 })
 

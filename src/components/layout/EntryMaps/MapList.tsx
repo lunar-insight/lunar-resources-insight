@@ -1,0 +1,126 @@
+import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { Button, GridList, GridListItem } from 'react-aria-components';
+import type { StacItem } from 'services/StacService';
+import { layerStatsService } from 'services/LayerStatsService';
+import { useLayerContext } from 'utils/context/LayerContext';
+import { entryName, mapName } from 'utils/layerEntries';
+import { hiddenUnder, mapDetails, stacOf } from 'utils/mapLines';
+import { useStacItems } from 'hooks/useStacItems';
+import { Checkbox } from '../Checkbox/Checkbox/Checkbox';
+import { ROLE_ICON } from '../GridListLayerComponent/GridListLayerComponent';
+import { MapOpacityButton } from './MapOpacityButton';
+import { MapInfoButton } from './MapInfoButton';
+import styles from './EntryMaps.module.scss';
+
+const subscribeToStats = (listener: () => void) => layerStatsService.subscribe(listener);
+
+interface MapLineProps {
+  layerId: string;
+  ticked: boolean;
+  item: StacItem | null | undefined;
+  stacPath?: string;
+  /** The map this one is hidden under. */
+  hiddenBy?: string;
+  isPanelOpen: boolean;
+  onPanelChange: (isOpen: boolean) => void;
+}
+
+/** A map of an entry. Its height does not change when it is ticked, unticked or faded. */
+function MapLine({ layerId, ticked, item, stacPath, hiddenBy, isPanelOpen, onPanelChange }: MapLineProps) {
+  const { setLayerTicked, tickOnlyLayer } = useLayerContext();
+  const lineRef = useRef<HTMLDivElement>(null);
+  const name = mapName(layerId);
+  const details = mapDetails(layerId, item);
+  const role = item?.properties['lri:role'];
+
+  return (
+    <GridListItem
+      id={layerId}
+      ref={lineRef}
+      textValue={name}
+      className={styles.line}
+      data-map={layerId}
+      data-ticked={ticked || undefined}
+    >
+      <Checkbox aria-label={`Show ${name}`} isSelected={ticked} onChange={on => setLayerTicked(layerId, on)} />
+      <div className={styles.text}>
+        <span className={styles.name}>
+          <span className={styles.nameText}>{name}</span>
+          {hiddenBy && <em className={styles.hiddenTag} title={`Hidden under ${mapName(hiddenBy)}`}>Hidden</em>}
+        </span>
+        <span className={styles.second}>
+          <span className={styles.details} title={details || undefined}>
+            {role && (
+              <span
+                className={`material-symbols-outlined ${styles.role}`}
+                style={{ '--role-color': ROLE_ICON[role].color } as React.CSSProperties}
+                title={ROLE_ICON[role].tooltip}
+              >
+                {ROLE_ICON[role].icon}
+              </span>
+            )}
+            {details}
+          </span>
+          {ticked && (
+            <MapOpacityButton layerId={layerId} name={name} lineRef={lineRef} isOpen={isPanelOpen} onOpenChange={onPanelChange} />
+          )}
+        </span>
+      </div>
+      <Button className={styles.only} aria-label={`Show only ${name}`} onPress={() => tickOnlyLayer(layerId)}>Only</Button>
+      <MapInfoButton layerId={layerId} name={name} item={item} stacPath={stacPath} />
+    </GridListItem>
+  );
+}
+
+interface MapListProps {
+  entryId: string;
+  /** The maps of the entry, the top one first. */
+  maps: readonly string[];
+}
+
+/** Every map of an entry, ticked or not, the top one first. */
+export const MapList: React.FC<MapListProps> = ({ entryId, maps }) => {
+  const { tickedLayers, visibleLayers, activeVariants, getLayerStyle, subscribeToOpacity, getLayerOpacity } = useLayerContext();
+  const [panelOf, setPanelOf] = useState<string | null>(null);
+  const paths = maps.map(id => stacOf(id, activeVariants.get(id)));
+  const items = useStacItems(paths.filter((path): path is string => !!path));
+  // "Hidden" changes when a map reaches or leaves full opacity, and when statistics load.
+  const opaque = useSyncExternalStore(subscribeToOpacity, () => maps.map(id => (getLayerOpacity(id) >= 1 ? '1' : '0')).join(''));
+  useSyncExternalStore(subscribeToStats, () => maps.map(id => layerStatsService.getLayerStats(id).validPercent).join());
+
+  const hidden = hiddenUnder(maps, id => {
+    const index = maps.indexOf(id);
+    return {
+      drawn: visibleLayers.has(id),
+      opaque: opaque[index] === '1',
+      validPercent: layerStatsService.getLayerStats(id).validPercent,
+      bbox: items.get(paths[index] ?? '')?.bbox as number[] | undefined,
+    };
+  }, !!getLayerStyle(maps[0])?.filter);
+
+  // The panel of a map closes when the map is unticked.
+  const openPanel = panelOf && tickedLayers.has(panelOf) ? panelOf : null;
+  useEffect(() => {
+    if (panelOf !== openPanel) setPanelOf(null);
+  }, [panelOf, openPanel]);
+
+  return (
+    <div className={styles.maps} data-map-list>
+      <div className={styles.mapsHead}>Maps, top one first</div>
+      <GridList aria-label={`Maps of ${entryName(entryId)}`} className={styles.mapList}>
+        {maps.map((id, index) => (
+          <MapLine
+            key={id}
+            layerId={id}
+            ticked={tickedLayers.has(id)}
+            item={items.get(paths[index] ?? '')}
+            stacPath={paths[index]}
+            hiddenBy={hidden.get(id)}
+            isPanelOpen={openPanel === id}
+            onPanelChange={isOpen => setPanelOf(isOpen ? id : null)}
+          />
+        ))}
+      </GridList>
+    </div>
+  );
+};

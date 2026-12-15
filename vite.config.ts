@@ -126,6 +126,10 @@ export default defineConfig(({ mode }) => ({
         'src/components/layout/Slider/**': { 100: true },
         'src/components/layout/Checkbox/RangeFilterCheckbox/**': { 100: true },
         'src/components/layout/Checkbox/GradientLockCheckbox/**': { 100: true },
+        'src/components/layout/EntryMaps/**': { 100: true },
+        'src/components/layout/Sidebar/Sidebar.tsx': { 100: true },
+        'src/utils/mapLines.ts': { 100: true },
+        'src/hooks/useStacItems.ts': { 100: true },
       },
     },
     // The Inspector window tests take about 2 s alone and over 5 s (the default)

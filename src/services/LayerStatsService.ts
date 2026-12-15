@@ -12,6 +12,8 @@ export interface LayerStats {
   percentile_85?: number;
   percentile_95?: number;
   percentile_98?: number;
+  /** Share of the file's pixels that hold a value, from 0 to 100. */
+  validPercent?: number;
   loaded: boolean;
 }
 
@@ -146,6 +148,7 @@ export class LayerStatsService {
           percentile_85: b1Stats.percentile_85,
           percentile_95: b1Stats.percentile_95,
           percentile_98: b1Stats.percentile_98,
+          validPercent: b1Stats.valid_percent,
           loaded: true
         };
       } catch (error) {

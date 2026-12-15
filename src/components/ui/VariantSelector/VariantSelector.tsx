@@ -18,12 +18,34 @@ function formatResolution(info: VariantStacInfo): string {
   return [deg, km].filter(Boolean).join(' · ') || '—';
 }
 
-export const VariantSelector: React.FC<{ layerId: string }> = ({ layerId }) => {
+/** One button per version of a layer. The pressed one is shown on the map. */
+export const VariantButtons: React.FC<{ layerId: string }> = ({ layerId }) => {
   const { activeVariants, swappingLayers, swapLayerVariant } = useLayerContext();
-  const variants = layersConfig.layers[layerId]?.variants;
+  const variants = layersConfig.layers[layerId]?.variants ?? [];
   const activeIndex = activeVariants.get(layerId) ?? 0;
-  const active = variants?.[activeIndex];
-  const isSwapping = swappingLayers.has(layerId);
+
+  return (
+    <div className={styles.pillGroup} role="group" aria-label="Resolution">
+      {variants.map((v, i) => (
+        <ToggleButton
+          key={v.label}
+          className={({ isSelected }) => `${styles.pill}${isSelected ? ` ${styles.active}` : ''}`}
+          isSelected={i === activeIndex}
+          isDisabled={swappingLayers.has(layerId)}
+          onChange={() => { if (i !== activeIndex) swapLayerVariant(layerId, i); }}
+          aria-label={v.label}
+        >
+          {v.label}
+        </ToggleButton>
+      ))}
+    </div>
+  );
+};
+
+export const VariantSelector: React.FC<{ layerId: string }> = ({ layerId }) => {
+  const { activeVariants } = useLayerContext();
+  const variants = layersConfig.layers[layerId]?.variants;
+  const active = variants?.[activeVariants.get(layerId) ?? 0];
   const [stacInfo, setStacInfo] = useState<VariantStacInfo | null>(null);
 
   useEffect(() => {
@@ -49,20 +71,7 @@ export const VariantSelector: React.FC<{ layerId: string }> = ({ layerId }) => {
 
   return (
     <div>
-      <div className={styles.pillGroup}>
-        {variants.map((v, i) => (
-          <ToggleButton
-            key={v.label}
-            className={({ isSelected }) => `${styles.pill}${isSelected ? ` ${styles.active}` : ''}`}
-            isSelected={i === activeIndex}
-            isDisabled={isSwapping}
-            onChange={() => { if (i !== activeIndex) swapLayerVariant(layerId, i); }}
-            aria-label={v.label}
-          >
-            {v.label}
-          </ToggleButton>
-        ))}
-      </div>
+      <VariantButtons layerId={layerId} />
 
       <div className={styles.infoRow}>
         <div className={styles.infoItem}>

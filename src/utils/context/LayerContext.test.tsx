@@ -282,7 +282,16 @@ describe('colors', () => {
     const expected = { colormap: 'gray', rescale: [1, 12], filter: [3, 4] }
     expect(result.current.getMapDisplay(LP)).toEqual(expected)
     expect(result.current.getMapDisplay(KAGUYA)).toEqual(expected)
-    expect(result.current.getLayerStyle(KAGUYA)).toEqual({ colormap: 'gray', min: 3, max: 4, filter: true, locked: true })
+    expect(result.current.getLayerStyle(KAGUYA)).toEqual({ colormap: 'gray', min: 3, max: 4, rangeSet: true, filter: true, locked: true })
+  })
+
+  it('go back to the shared range, and give the range of the ticked maps', async () => {
+    const result = setup()
+    await open(result, LP)
+    expect(result.current.getTickedRange(KAGUYA)).toEqual([2, 11])
+    act(() => result.current.updateRampValues(LP, 3, 4))
+    act(() => result.current.resetRampValues(KAGUYA))
+    expect(result.current.getLayerStyle(LP)).toMatchObject({ min: 1, max: 12, rangeSet: false })
   })
 
   it('are not read for a layer that is still loading', async () => {
@@ -419,6 +428,7 @@ describe('isInspectorLayer', () => {
   it.each<[string, (context: Context['current']) => unknown]>([
     ['color', context => context.updateColormap(LP, 'magma')],
     ['range', context => context.updateRampValues(LP, 1, 2)],
+    ['full range', context => { context.updateRampValues(LP, 1, 2); context.resetRampValues(LP) }],
     ['lock', context => context.updateLayerGradientLock(LP, true)],
     ['filter', context => context.updateLayerRangeFilter(LP, true)],
     ['opacity', context => context.updateLayerOpacity(LP, 0.5)],

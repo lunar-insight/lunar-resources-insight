@@ -1,0 +1,184 @@
+import { act, render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { stacOf } from 'utils/mapLines'
+
+const context = vi.hoisted(() => ({
+  tickedLayers: new Set<string>(),
+  visibleLayers: new Set<string>(),
+  activeVariants: new Map<string, number>(),
+  opacities: new Map<string, number>(),
+  opacityListeners: new Set<() => void>(),
+  filter: false,
+  setLayerTicked: vi.fn(),
+  tickOnlyLayer: vi.fn(),
+}))
+const stats = vi.hoisted(() => ({ valid: new Map<string, number>(), listeners: new Set<() => void>() }))
+const records = vi.hoisted(() => new Map<string, unknown>())
+
+vi.mock('utils/context/LayerContext', () => ({
+  useLayerContext: () => ({
+    ...context,
+    getLayerStyle: () => ({ filter: context.filter }),
+    getLayerOpacity: (id: string) => context.opacities.get(id) ?? 1,
+    subscribeToOpacity: (listener: () => void) => {
+      context.opacityListeners.add(listener)
+      return () => context.opacityListeners.delete(listener)
+    },
+  }),
+}))
+vi.mock('services/LayerStatsService', () => ({
+  layerStatsService: {
+    getLayerStats: (id: string) => ({ validPercent: stats.valid.get(id) }),
+    subscribe: (listener: () => void) => {
+      stats.listeners.add(listener)
+      return () => stats.listeners.delete(listener)
+    },
+  },
+}))
+vi.mock('hooks/useStacItems', () => ({ useStacItems: () => records }))
+vi.mock('./MapOpacityButton', () => ({
+  MapOpacityButton: ({ name, isOpen, onOpenChange }: { name: string; isOpen: boolean; onOpenChange: (open: boolean) => void }) => (
+    <button aria-label={`Opacity of ${name}`} aria-expanded={isOpen} onClick={() => onOpenChange(!isOpen)} />
+  ),
+}))
+vi.mock('./MapInfoButton', () => ({
+  MapInfoButton: ({ name, stacPath }: { name: string; stacPath?: string }) => <button aria-label={`About ${name}`} data-stac={stacPath} />,
+}))
+
+import { MapList } from './MapList'
+
+const KAGUYA = 'thorium_kaguya_grs'
+const COUNT_RATE = 'thorium_count_rate_wilson'
+const PRETTYMAN = 'thorium_lp_grs_prettyman2006'
+const LP = 'thorium_grs'
+const MAPS = [KAGUYA, COUNT_RATE, PRETTYMAN, LP]
+const MOON = [-180, -90, 180, 90]
+
+const renderList = (maps = MAPS) => render(<MapList entryId="chemical:thorium" maps={maps} />)
+const line = (name: string) => screen.getByRole('row', { name })
+const drawn = (...ids: string[]) => {
+  ids.forEach(id => { context.tickedLayers.add(id); context.visibleLayers.add(id) })
+}
+
+beforeEach(() => {
+  context.tickedLayers = new Set()
+  context.visibleLayers = new Set()
+  context.activeVariants = new Map()
+  context.opacities.clear()
+  context.filter = false
+  context.setLayerTicked.mockReset()
+  context.tickOnlyLayer.mockReset()
+  stats.valid = new Map(MAPS.map(id => [id, 100]))
+  records.clear()
+  MAPS.forEach(id => records.set(stacOf(id)!, { bbox: MOON, properties: { mission: 'Mission', 'lri:resolution_km': 150 } }))
+  records.set(stacOf(KAGUYA)!, { bbox: MOON, properties: { mission: 'Kaguya (SELENE)', 'lri:resolution_km': 130, 'lri:role': 'Measured' } })
+})
+
+describe('MapList', () => {
+  it('lists every map of the entry, the top one first, with its details', () => {
+    renderList()
+    expect(screen.getByText('Maps, top one first')).toBeInTheDocument()
+    const list = screen.getByRole('grid', { name: 'Maps of Thorium' })
+    expect(within(list).getAllByRole('row').map(row => row.getAttribute('data-map'))).toEqual(MAPS)
+    expect(within(line('Kaguya GRS')).getByText('130 km · Kaguya (SELENE)')).toHaveAttribute('title', '130 km · Kaguya (SELENE)')
+    expect(within(line('Kaguya GRS')).getByTitle('Measured (direct instrument reading)')).toHaveTextContent('straighten')
+    expect(within(line('LP GRS')).queryByTitle(/Measured/)).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'About LP GRS' })).toHaveAttribute('data-stac', stacOf(LP))
+  })
+
+  it('follows the version a map shows', () => {
+    context.activeVariants = new Map([[LP, 3]])
+    renderList()
+    expect(screen.getByRole('button', { name: 'About LP GRS' })).toHaveAttribute('data-stac', stacOf(LP, 3))
+  })
+
+  it('gives the % button to the ticked maps alone', () => {
+    drawn(LP)
+    renderList()
+    expect(within(line('LP GRS')).getByRole('checkbox', { name: 'Show LP GRS' })).toBeChecked()
+    expect(within(line('Kaguya GRS')).getByRole('checkbox', { name: 'Show Kaguya GRS' })).not.toBeChecked()
+    expect(line('LP GRS')).toHaveAttribute('data-ticked', 'true')
+    expect(screen.getAllByRole('button', { name: /^Opacity of/ })).toHaveLength(1)
+  })
+
+  it('ticks, unticks, and shows one map alone', async () => {
+    drawn(LP)
+    renderList()
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Show Kaguya GRS' }))
+    expect(context.setLayerTicked).toHaveBeenLastCalledWith(KAGUYA, true)
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Show LP GRS' }))
+    expect(context.setLayerTicked).toHaveBeenLastCalledWith(LP, false)
+    await userEvent.click(screen.getByRole('button', { name: 'Show only Count rate (Wilson 2018)' }))
+    expect(context.tickOnlyLayer).toHaveBeenCalledWith(COUNT_RATE)
+  })
+
+  it('marks a drawn map hidden under an opaque map with data everywhere', () => {
+    drawn(KAGUYA, LP)
+    renderList()
+    expect(within(line('LP GRS')).getByText('Hidden')).toHaveAttribute('title', 'Hidden under Kaguya GRS')
+    expect(within(line('Kaguya GRS')).queryByText('Hidden')).not.toBeInTheDocument()
+  })
+
+  it('marks nothing under a range filter', () => {
+    drawn(KAGUYA, LP)
+    context.filter = true
+    renderList()
+    expect(screen.queryByText('Hidden')).not.toBeInTheDocument()
+  })
+
+  it('follows the opacity of the top map', () => {
+    drawn(KAGUYA, LP)
+    renderList()
+    act(() => {
+      context.opacities.set(KAGUYA, 0.5)
+      context.opacityListeners.forEach(listener => listener())
+    })
+    expect(screen.queryByText('Hidden')).not.toBeInTheDocument()
+  })
+
+  it('follows the statistics of the top map', () => {
+    drawn(KAGUYA, LP)
+    stats.valid.delete(KAGUYA)
+    renderList()
+    expect(screen.queryByText('Hidden')).not.toBeInTheDocument()
+    act(() => {
+      stats.valid.set(KAGUYA, 100)
+      stats.listeners.forEach(listener => listener())
+    })
+    expect(screen.getByText('Hidden')).toBeInTheDocument()
+  })
+
+  it('lists a map without a record', () => {
+    render(<MapList entryId="basalt" maps={['basalt']} />)
+    expect(screen.getByRole('grid', { name: 'Maps of basalt' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'About basalt' })).not.toHaveAttribute('data-stac')
+  })
+
+  describe('panel of a map', () => {
+    it('opens one at a time, and closes', async () => {
+      drawn(KAGUYA, LP)
+      renderList()
+      const kaguya = screen.getByRole('button', { name: 'Opacity of Kaguya GRS' })
+      const lp = screen.getByRole('button', { name: 'Opacity of LP GRS' })
+      await userEvent.click(kaguya)
+      expect(kaguya).toHaveAttribute('aria-expanded', 'true')
+      await userEvent.click(lp)
+      expect(kaguya).toHaveAttribute('aria-expanded', 'false')
+      expect(lp).toHaveAttribute('aria-expanded', 'true')
+      await userEvent.click(lp)
+      expect(lp).toHaveAttribute('aria-expanded', 'false')
+    })
+
+    it('closes when its map is unticked, and stays closed when it is ticked again', async () => {
+      drawn(LP)
+      const { rerender } = renderList()
+      await userEvent.click(screen.getByRole('button', { name: 'Opacity of LP GRS' }))
+      context.tickedLayers = new Set()
+      rerender(<MapList entryId="chemical:thorium" maps={MAPS} />)
+      expect(screen.queryByRole('button', { name: 'Opacity of LP GRS' })).not.toBeInTheDocument()
+      context.tickedLayers = new Set([LP])
+      rerender(<MapList entryId="chemical:thorium" maps={MAPS} />)
+      expect(screen.getByRole('button', { name: 'Opacity of LP GRS' })).toHaveAttribute('aria-expanded', 'false')
+    })
+  })
+})

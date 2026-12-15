@@ -15,6 +15,8 @@ import CloseButton from '../Button/CloseButton/CloseButton';
 import { VariantSelector } from 'components/ui/VariantSelector/VariantSelector';
 import { useLayerBulkVisibility } from './useLayerBulkVisibility';
 import { DERIVED_INDEX_BY_LAYER_ID } from 'components/navigation/submenu/DerivedIndices/data';
+import { EntryMaps } from '../EntryMaps/EntryMaps';
+import { entryName, entryOfLayer, mapLabelOf } from 'utils/layerEntries';
 import styles from './Sidebar.module.scss';
 
 interface SidebarProps {
@@ -26,6 +28,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ width = 400 }) => {
   const {
     selectedLayers,
     selectedEntries,
+    tickedLayers,
     visibleEntries,
     dynamicLayerMetadata,
     removeLayer,
@@ -69,37 +72,40 @@ export const Sidebar: React.FC<SidebarProps> = ({ width = 400 }) => {
     };
   }, [selectedLayers]);
 
-  // Layer ID to items
-  const layerItems = selectedLayers.map((layerId, index) => {
+  // One row per entry. An entry with one map shows that map.
+  const entryItems = selectedEntries.map((entryId, index) => {
+    const maps = selectedLayers.filter(layerId => entryOfLayer(layerId) === entryId);
+    const layerId = maps[0];
     const config = layersConfig.layers[layerId];
     const dynamicMeta = dynamicLayerMetadata.get(layerId);
+    const category = config?.category || dynamicMeta?.category;
 
-    // Detect category change
-    const prevLayerId = index > 0 ? selectedLayers[index - 1] : null;
-    let isFirstOfNewCategory = false;
+    const prevLayerId = index > 0 ? selectedLayers.find(id => entryOfLayer(id) === selectedEntries[index - 1]) : undefined;
+    const prevCategory = prevLayerId && (layersConfig.layers[prevLayerId]?.category || dynamicLayerMetadata.get(prevLayerId)?.category);
+    const isFirstOfNewCategory = !!prevLayerId && prevCategory !== category;
 
-    if (prevLayerId) {
-      const prevConfig = layersConfig.layers[prevLayerId];
-      const prevDynamicMeta = dynamicLayerMetadata.get(prevLayerId);
-      const prevCategory = prevConfig?.category || prevDynamicMeta?.category;
-      const currentCategory = config?.category || dynamicMeta?.category;
-      isFirstOfNewCategory = prevCategory !== currentCategory;
+    let displayName = config?.displayName || dynamicMeta?.displayName || layerId;
+    if (maps.length > 1) {
+      const ticked = maps.filter(id => tickedLayers.has(id));
+      const labels = [...new Set(ticked.map(id => mapLabelOf(id)))].join(', ');
+      displayName = `${entryName(entryId)} · ${ticked.length} of ${maps.length} maps${labels ? ` · ${labels}` : ''}`;
     }
 
     return {
-      id: layerId,
-      displayName: config?.displayName || dynamicMeta?.displayName || layerId,
-      category: config?.category || dynamicMeta?.category,
+      id: entryId,
+      layerId,
+      maps,
+      displayName,
+      category,
       element: config?.element || dynamicMeta?.element,
       compound: config?.compound,
-      role: layerRoles.get(layerId),
+      role: maps.length > 1 ? undefined : layerRoles.get(layerId),
       isFirstOfNewCategory
     };
   });
 
-  const handleReorder = (newItems: typeof layerItems) => {
-    const newLayerIds = newItems.map(item => item.id);
-    reorderLayers(newLayerIds);
+  const handleReorder = (newItems: typeof entryItems) => {
+    reorderLayers(newItems.flatMap(item => item.maps));
   };
 
   const handleRemoveAll = useCallback(() => {
@@ -152,7 +158,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ width = 400 }) => {
 
       <div className={styles.content}>
         <GridListLayer
-          items={layerItems}
+          items={entryItems}
           aria-label='Layer Selection'
           selectionMode="none"
           onReorder={handleReorder}
@@ -165,7 +171,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ width = 400 }) => {
           }
         >
           {(item) => {
-            const layerId = item.id;
+            const { layerId } = item;
 
             return (
               <GridListLayerItem
@@ -173,12 +179,15 @@ export const Sidebar: React.FC<SidebarProps> = ({ width = 400 }) => {
                 textValue={item.displayName}
                 onRemove={() => removeLayer(layerId)}
                 layerId={layerId}
+                entryId={item.maps.length > 1 ? item.id : undefined}
                 category={item.category}
                 element={item.element}
                 compound={item.compound}
                 role={item.role}
                 isFirstOfNewCategory={item.isFirstOfNewCategory}
-                accordionContent={
+                accordionContent={item.maps.length > 1 ? (
+                  <EntryMaps entryId={item.id} maps={item.maps} />
+                ) : (
                   <div className={styles.accordionContent}>
                     <VariantSelector layerId={layerId} />
                     <LayerGradientSelect layerId={layerId}/>
@@ -205,10 +214,10 @@ export const Sidebar: React.FC<SidebarProps> = ({ width = 400 }) => {
 
                     <LayerOpacitySlider layerId={layerId} />
                   </div>
-                }  
+                )}
               >
                 {item.displayName}
-            </GridListLayerItem>
+              </GridListLayerItem>
             );
           }}
         </GridListLayer>

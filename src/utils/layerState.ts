@@ -42,6 +42,8 @@ export interface LayerStyle {
   colormap: string;
   min: number;
   max: number;
+  /** The range was set by the user, instead of following the shared range. */
+  rangeSet: boolean;
   filter: boolean;
   locked: boolean;
 }
@@ -56,8 +58,8 @@ export const EMPTY_LAYER_STATE: LayerState = {
 
 const DEFAULT_RANGE: [number, number] = [0, 100];
 
-/** Key of a layer's unit in `EntryStyle.ranges`. */
-const unitKey = (layerId: string): string => {
+/** Key of a layer's unit in `EntryStyle.ranges`, such as "ppm". Maps with the same one share a range. */
+export const unitKey = (layerId: string): string => {
   const config = layersConfig.layers[layerId];
   return (config && mapUnit(config)) ?? '';
 };
@@ -162,6 +164,22 @@ export function setRange(state: LayerState, layerId: string, range: [number, num
   return { ...state, styles: new Map(state.styles).set(entryId, { ...style, ranges }) };
 }
 
+/** The range of a layer's unit follows the shared range again. */
+export function clearRange(state: LayerState, layerId: string): LayerState {
+  const entryId = entryOfLayer(layerId);
+  const style = state.styles.get(entryId);
+  const unit = unitKey(layerId);
+  if (!style || !(unit in style.ranges)) return state;
+  const ranges = Object.fromEntries(Object.entries(style.ranges).filter(([key]) => key !== unit));
+  return { ...state, styles: new Map(state.styles).set(entryId, { ...style, ranges }) };
+}
+
+const rangeOf = (layerIds: string[]): [number, number] | undefined => {
+  const stats = layerIds.map(id => layerStatsService.getLayerStats(id)).filter(({ loaded }) => loaded);
+  if (stats.length === 0) return undefined;
+  return [Math.min(...stats.map(({ min }) => min)), Math.max(...stats.map(({ max }) => max))];
+};
+
 /**
  * The lowest and highest value of the entry's maps that have the layer's unit,
  * ticked or not, read from the file each map shows.
@@ -173,20 +191,22 @@ export function sharedRange(layerId: string): [number, number] {
 /** `sharedRange`, or undefined while no map of that unit has its statistics. */
 export function loadedSharedRange(layerId: string): [number, number] | undefined {
   const unit = unitKey(layerId);
-  const stats = mapsOfEntry(entryOfLayer(layerId))
-    .filter(id => unitKey(id) === unit)
-    .map(id => layerStatsService.getLayerStats(id))
-    .filter(({ loaded }) => loaded);
-  if (stats.length === 0) return undefined;
-  return [Math.min(...stats.map(({ min }) => min)), Math.max(...stats.map(({ max }) => max))];
+  return rangeOf(mapsOfEntry(entryOfLayer(layerId)).filter(id => unitKey(id) === unit));
+}
+
+/** Range of the ticked maps of a layer's entry with the layer's unit, or undefined while none has statistics. */
+export function tickedRange(state: LayerState, layerId: string): [number, number] | undefined {
+  const unit = unitKey(layerId);
+  return rangeOf(mapsInList(state, entryOfLayer(layerId)).filter(id => state.ticked.has(id) && unitKey(id) === unit));
 }
 
 /** Undefined for a layer that is not in the list. */
 export function layerStyle(state: LayerState, layerId: string): LayerStyle | undefined {
   const style = state.styles.get(entryOfLayer(layerId));
   if (!style) return undefined;
-  const [min, max] = style.ranges[unitKey(layerId)] ?? sharedRange(layerId);
-  return { colormap: style.colormap, min, max, filter: style.filter, locked: style.locked };
+  const set = style.ranges[unitKey(layerId)];
+  const [min, max] = set ?? sharedRange(layerId);
+  return { colormap: style.colormap, min, max, rangeSet: !!set, filter: style.filter, locked: style.locked };
 }
 
 /** Undefined for a layer that is not in the list. */
