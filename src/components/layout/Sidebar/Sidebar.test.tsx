@@ -63,12 +63,6 @@ vi.mock('../GridListLayerComponent/GridListLayerComponent', () => ({
 vi.mock('../EntryMaps/EntryMaps', () => ({
   EntryMaps: ({ entryId, maps }: { entryId: string; maps: string[] }) => <div>Maps of {entryId}: {maps.join()}</div>,
 }))
-vi.mock('components/ui/VariantSelector/VariantSelector', () => ({ VariantSelector: () => <div>Versions</div> }))
-vi.mock('components/ui/LayerGradientSelect/LayerGradientSelect', () => ({ default: () => <div>Ramp</div> }))
-vi.mock('../Slider/LayerRangeSlider/LayerRangeSlider', () => ({ LayerRangeSlider: () => <div>Range</div> }))
-vi.mock('../Slider/LayerOpacitySlider/LayerOpacitySlider', () => ({ LayerOpacitySlider: () => <div>Opacity</div> }))
-vi.mock('../Checkbox/RangeFilterCheckbox/RangeFilterCheckbox', () => ({ RangeFilterCheckbox: () => <div>Filter</div> }))
-vi.mock('../Checkbox/GradientLockCheckbox/GradientLockCheckbox', () => ({ GradientLockCheckbox: () => <div>Lock</div> }))
 
 import { Sidebar } from './Sidebar'
 
@@ -128,14 +122,13 @@ describe('Sidebar', () => {
     expect(screen.getByText('Olivine · 0 of 2 maps')).toBeInTheDocument()
   })
 
-  it('keeps the row and panel of a single map, with its role', async () => {
+  it('gives a single map the row of its layer, with its role, and the panel of an entry', async () => {
     list([['chemical:hydrogen', [HYDROGEN]]], [HYDROGEN])
     render(<Sidebar />)
     const row = screen.getByTestId(HYDROGEN)
     expect(row).not.toHaveAttribute('data-entry')
     expect(row).toHaveTextContent('Hydrogen Abundance · LP NS (Lawrence 2022)')
-    expect(within(row).getByText('Versions')).toBeInTheDocument()
-    expect(within(row).getByText('Opacity')).toBeInTheDocument()
+    expect(within(row).getByText(`Maps of chemical:hydrogen: ${HYDROGEN}`)).toBeInTheDocument()
 
     await act(async () => stac.pending.get('lunar_prospector/lawrence2022/hydrogen_abundance/hydrogen_abundance_lawrence.json')!({
       properties: { 'lri:role': 'Measured' },
@@ -159,12 +152,6 @@ describe('Sidebar', () => {
     expect(screen.getByTestId('thorium_kaguya_grs')).toHaveAttribute('data-first', 'false')
     expect(screen.getByTestId(HYDROGEN)).toHaveAttribute('data-first', 'false')
     expect(screen.getByTestId('feo_kaguya_mi_shi2026')).toHaveAttribute('data-first', 'true')
-  })
-
-  it('shows the interpretation of a derived index', () => {
-    list([['mg_number', ['mg_number']]], ['mg_number'])
-    render(<Sidebar />)
-    expect(screen.getByText(/─►/)).toBeInTheDocument()
   })
 
   it('moves the maps of an entry together', async () => {

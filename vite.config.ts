@@ -128,6 +128,7 @@ export default defineConfig(({ mode }) => ({
         'src/components/layout/Checkbox/GradientLockCheckbox/**': { 100: true },
         'src/components/layout/EntryMaps/**': { 100: true },
         'src/components/layout/Sidebar/Sidebar.tsx': { 100: true },
+        'src/components/ui/VariantSelector/VariantSelector.tsx': { 100: true },
         'src/components/navigation/submenu/Compound/Compound.tsx': { 100: true },
         'src/components/navigation/MineralsSection/MineralsSection.tsx': { 100: true },
         'src/components/navigation/MineralsSection/MineralGrid.tsx': { 100: true },

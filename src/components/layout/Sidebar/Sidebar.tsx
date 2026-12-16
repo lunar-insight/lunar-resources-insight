@@ -4,17 +4,10 @@ import { useLayerContext } from 'utils/context/LayerContext';
 import { layersConfig } from 'geoConfigExporter';
 import { GridListLayer, GridListLayerItem } from '../GridListLayerComponent/GridListLayerComponent';
 import { stacService, getStacRole, LayerRole } from 'services/StacService';
-import LayerGradientSelect from 'components/ui/LayerGradientSelect/LayerGradientSelect';
-import { LayerRangeSlider } from '../Slider/LayerRangeSlider/LayerRangeSlider';
-import { LayerOpacitySlider } from '../Slider/LayerOpacitySlider/LayerOpacitySlider';
-import { RangeFilterCheckbox } from '../Checkbox/RangeFilterCheckbox/RangeFilterCheckbox';
-import { GradientLockCheckbox } from '../Checkbox/GradientLockCheckbox/GradientLockCheckbox';
 import { Button, TooltipTrigger } from 'react-aria-components';
 import { ButtonTooltip } from 'components/layout/Tooltip/ButtonTooltip';
 import CloseButton from '../Button/CloseButton/CloseButton';
-import { VariantSelector } from 'components/ui/VariantSelector/VariantSelector';
 import { useLayerBulkVisibility } from './useLayerBulkVisibility';
-import { DERIVED_INDEX_BY_LAYER_ID } from 'components/navigation/submenu/DerivedIndices/data';
 import { EntryMaps } from '../EntryMaps/EntryMaps';
 import { entryName, entryOfLayer, mapLabelOf } from 'utils/layerEntries';
 import styles from './Sidebar.module.scss';
@@ -170,56 +163,23 @@ export const Sidebar: React.FC<SidebarProps> = ({ width = 400 }) => {
             </>
           }
         >
-          {(item) => {
-            const { layerId } = item;
-
-            return (
-              <GridListLayerItem
-                key={item.id}
-                textValue={item.displayName}
-                onRemove={() => removeEntry(item.id)}
-                layerId={layerId}
-                entryId={item.maps.length > 1 ? item.id : undefined}
-                category={item.category}
-                element={item.element}
-                compound={item.compound}
-                role={item.role}
-                isFirstOfNewCategory={item.isFirstOfNewCategory}
-                accordionContent={item.maps.length > 1 ? (
-                  <EntryMaps entryId={item.id} maps={item.maps} />
-                ) : (
-                  <div className={styles.accordionContent}>
-                    <VariantSelector layerId={layerId} />
-                    <LayerGradientSelect layerId={layerId}/>
-
-                    {(() => {
-                      const labels = layersConfig.layers[layerId]?.isDerivedIndex
-                        ? DERIVED_INDEX_BY_LAYER_ID[layerId]
-                        : undefined;
-                      if (!labels) return null;
-                      return (
-                        <div className={styles.interpretationBar}>
-                          <span className={styles.interpretationLabel}>{labels.lowLabel}</span>
-                          <span className={styles.interpretationArrow}>{'◄' + '─'.repeat(20) + '►'}</span>
-                          <span className={styles.interpretationLabel}>{labels.highLabel}</span>
-                        </div>
-                      );
-                    })()}
-
-                    <div className={styles.rampContainer}>
-                      <LayerRangeSlider layerId={layerId} />
-                      <RangeFilterCheckbox layerId={layerId} />
-                      <GradientLockCheckbox layerId={layerId} />
-                    </div>
-
-                    <LayerOpacitySlider layerId={layerId} />
-                  </div>
-                )}
-              >
-                {item.displayName}
-              </GridListLayerItem>
-            );
-          }}
+          {(item) => (
+            <GridListLayerItem
+              key={item.id}
+              textValue={item.displayName}
+              onRemove={() => removeEntry(item.id)}
+              layerId={item.layerId}
+              entryId={item.maps.length > 1 ? item.id : undefined}
+              category={item.category}
+              element={item.element}
+              compound={item.compound}
+              role={item.role}
+              isFirstOfNewCategory={item.isFirstOfNewCategory}
+              accordionContent={<EntryMaps entryId={item.id} maps={item.maps} />}
+            >
+              {item.displayName}
+            </GridListLayerItem>
+          )}
         </GridListLayer>
       </div>
     </div>

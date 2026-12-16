@@ -1,7 +1,7 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useLayerContext } from 'utils/context/LayerContext'
-import { VariantButtons, VariantSelector } from './VariantSelector'
+import { VariantButtons } from './VariantSelector'
 
 vi.mock('geoConfigExporter', () => ({
   layersConfig: {
@@ -31,53 +31,21 @@ function makeContext(overrides = {}) {
   } as any
 }
 
-function stubFetch(response: object) {
-  vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
-    json: () => Promise.resolve(response),
-  }))
-}
-
-function stubFetchError(error = new Error('Network error')) {
-  vi.stubGlobal('fetch', vi.fn().mockRejectedValue(error))
-}
-
 beforeEach(() => {
   vi.mocked(useLayerContext).mockReturnValue(makeContext())
-})
-
-afterEach(() => {
-  vi.unstubAllGlobals()
-})
-
-// ─── No variants ─────────────────────────────────────────────────────────────
-
-describe('when layer has no variants', () => {
-  it('renders nothing when variants key is missing', () => {
-    const { container } = render(<VariantSelector layerId="no-variants" />)
-    expect(container).toBeEmptyDOMElement()
-  })
-
-  it('renders nothing when variants array is empty', () => {
-    const { container } = render(<VariantSelector layerId="empty-variants" />)
-    expect(container).toBeEmptyDOMElement()
-  })
 })
 
 // ─── Pill rendering ───────────────────────────────────────────────────────────
 
 describe('pill rendering', () => {
-  beforeEach(() => {
-    stubFetch({ properties: {} })
-  })
-
   it('renders one pill per variant', () => {
-    render(<VariantSelector layerId="thorium" />)
+    render(<VariantButtons layerId="thorium" />)
     expect(screen.getByRole('button', { name: '0.5°' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '2°' })).toBeInTheDocument()
   })
 
   it('selects the first pill by default', () => {
-    render(<VariantSelector layerId="thorium" />)
+    render(<VariantButtons layerId="thorium" />)
     expect(screen.getByRole('button', { name: '0.5°' })).toHaveAttribute('aria-pressed', 'true')
     expect(screen.getByRole('button', { name: '2°' })).toHaveAttribute('aria-pressed', 'false')
   })
@@ -86,7 +54,7 @@ describe('pill rendering', () => {
     vi.mocked(useLayerContext).mockReturnValue(
       makeContext({ activeVariants: new Map([['thorium', 1]]) })
     )
-    render(<VariantSelector layerId="thorium" />)
+    render(<VariantButtons layerId="thorium" />)
     expect(screen.getByRole('button', { name: '0.5°' })).toHaveAttribute('aria-pressed', 'false')
     expect(screen.getByRole('button', { name: '2°' })).toHaveAttribute('aria-pressed', 'true')
   })
@@ -95,21 +63,17 @@ describe('pill rendering', () => {
 // ─── Disabled state ───────────────────────────────────────────────────────────
 
 describe('disabled state during swap', () => {
-  beforeEach(() => {
-    stubFetch({ properties: {} })
-  })
-
   it('disables all pills when swappingLayers contains the layerId', () => {
     vi.mocked(useLayerContext).mockReturnValue(
       makeContext({ swappingLayers: new Set(['thorium']) })
     )
-    render(<VariantSelector layerId="thorium" />)
+    render(<VariantButtons layerId="thorium" />)
     expect(screen.getByRole('button', { name: '0.5°' })).toBeDisabled()
     expect(screen.getByRole('button', { name: '2°' })).toBeDisabled()
   })
 
   it('does not disable pills when swappingLayers is empty', () => {
-    render(<VariantSelector layerId="thorium" />)
+    render(<VariantButtons layerId="thorium" />)
     expect(screen.getByRole('button', { name: '0.5°' })).not.toBeDisabled()
     expect(screen.getByRole('button', { name: '2°' })).not.toBeDisabled()
   })
@@ -118,14 +82,10 @@ describe('disabled state during swap', () => {
 // ─── Pill interaction ─────────────────────────────────────────────────────────
 
 describe('pill interaction', () => {
-  beforeEach(() => {
-    stubFetch({ properties: {} })
-  })
-
   it('calls swapLayerVariant with correct args when a non-active pill is clicked', async () => {
     const swapLayerVariant = vi.fn().mockResolvedValue(undefined)
     vi.mocked(useLayerContext).mockReturnValue(makeContext({ swapLayerVariant }))
-    render(<VariantSelector layerId="thorium" />)
+    render(<VariantButtons layerId="thorium" />)
 
     await userEvent.click(screen.getByRole('button', { name: '2°' }))
 
@@ -136,7 +96,7 @@ describe('pill interaction', () => {
   it('does not call swapLayerVariant when the active pill is clicked', async () => {
     const swapLayerVariant = vi.fn().mockResolvedValue(undefined)
     vi.mocked(useLayerContext).mockReturnValue(makeContext({ swapLayerVariant }))
-    render(<VariantSelector layerId="thorium" />)
+    render(<VariantButtons layerId="thorium" />)
 
     await userEvent.click(screen.getByRole('button', { name: '0.5°' }))
 
@@ -144,102 +104,9 @@ describe('pill interaction', () => {
   })
 })
 
-// ─── STAC metadata display ────────────────────────────────────────────────────
-
-describe('STAC metadata display', () => {
-  it('shows units and resolution when fetch returns all fields', async () => {
-    stubFetch({
-      properties: {
-        units: 'ppm',
-        grid_size_deg: 0.5,
-        grid_size_km: 15,
-      },
-    })
-    render(<VariantSelector layerId="thorium" />)
-
-    await waitFor(() => {
-      expect(screen.getByText('ppm')).toBeInTheDocument()
-      expect(screen.getByText('0.5° · ~15 km/px')).toBeInTheDocument()
-    })
-  })
-
-  it('uses spatial_resolution_km as fallback when grid_size_km is absent', async () => {
-    stubFetch({
-      properties: {
-        units: 'ppm',
-        spatial_resolution_km: 5,
-      },
-    })
-    render(<VariantSelector layerId="thorium" />)
-
-    await waitFor(() => {
-      expect(screen.getByText('~5 km/px')).toBeInTheDocument()
-    })
-  })
-
-  it('shows — for units and resolution when fetch fails', async () => {
-    stubFetchError()
-    render(<VariantSelector layerId="thorium" />)
-
-    await waitFor(() => {
-      const dashes = screen.getAllByText('—')
-      expect(dashes.length).toBeGreaterThanOrEqual(2)
-    })
-  })
-
-  it('renders InfoButton when qualityNoteShort is present', async () => {
-    stubFetch({
-      properties: {
-        'lri:quality_note_short': 'Moderate coverage only',
-      },
-    })
-    render(<VariantSelector layerId="thorium" />)
-
-    await waitFor(() => {
-      expect(screen.getByRole('button', { name: 'Quality note' })).toBeInTheDocument()
-    })
-  })
-
-  it('does not render InfoButton when qualityNoteShort is absent', async () => {
-    stubFetch({ properties: {} })
-    render(<VariantSelector layerId="thorium" />)
-
-    await waitFor(() => {
-      expect(screen.queryByRole('button', { name: 'Quality note' })).not.toBeInTheDocument()
-    })
-  })
-
-  it('renders the STAC link with the correct href', async () => {
-    stubFetch({ properties: {} })
-    render(<VariantSelector layerId="thorium" />)
-
-    const link = screen.getByRole('link', { name: 'View full STAC record' })
-    expect(link).toBeInTheDocument()
-    expect(link).toHaveAttribute('href', '/stac/th_05.json')
-  })
-})
-
-// ─── Cleanup on unmount ───────────────────────────────────────────────────────
-
-describe('cleanup on unmount', () => {
-  it('aborts the in-flight fetch when the component unmounts', () => {
-    const abort = vi.spyOn(AbortController.prototype, 'abort')
-
-    // Fetch that never resolves so the component is still waiting when unmounted
-    vi.stubGlobal('fetch', vi.fn().mockReturnValue(new Promise(() => {})))
-
-    const { unmount } = render(<VariantSelector layerId="thorium" />)
-    unmount()
-
-    expect(abort).toHaveBeenCalled()
-    abort.mockRestore()
-  })
-})
-
-describe('VariantButtons', () => {
-  it('shows no button for a layer without versions', () => {
-    vi.mocked(useLayerContext).mockReturnValue(makeContext())
-    render(<VariantButtons layerId="no-variants" />)
+describe('without versions', () => {
+  it.each(['no-variants', 'empty-variants'])('shows no button for %s', layerId => {
+    render(<VariantButtons layerId={layerId} />)
     expect(screen.getByRole('group', { name: 'Resolution' })).toBeEmptyDOMElement()
   })
 })

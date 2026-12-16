@@ -58,6 +58,11 @@ $rule: rgba(151, 165, 171, 0.16);
   }
 }
 
+// The only map of an entry: no handle or checkbox before its name.
+.single {
+  padding-left: 0.6rem;
+}
+
 .handle {
   display: flex;
   align-items: center;
@@ -315,6 +320,31 @@ $rule: rgba(151, 165, 171, 0.16);
   :global(.material-symbols-outlined) {
     font-size: 0.9rem;
   }
+}
+
+// Meaning of the low and high values of a derived index
+
+.interpretation {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  margin-top: 0.4rem;
+  font-size: 0.7rem;
+  color: var(--text-body);
+  opacity: 0.8;
+}
+
+.interpretationLabel {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.interpretationArrow {
+  flex: 1;
+  overflow: hidden;
+  text-align: center;
+  letter-spacing: -0.05em;
+  white-space: nowrap;
 }
 
 // Colors of the entry

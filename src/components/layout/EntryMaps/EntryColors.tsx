@@ -21,6 +21,7 @@ interface EntryColorsProps {
 /**
  * Colors shared by the maps of an entry, with one range per unit. The unit shown
  * first is the one of the top ticked map. Not usable while no map is ticked.
+ * With one map, its range is the full range, so there is nothing to fit.
  */
 export const EntryColors: React.FC<EntryColorsProps> = ({ entryId, maps }) => {
   const { tickedLayers, getLayerStyle, getTickedRange, updateRampValues, resetRampValues } = useLayerContext();
@@ -72,9 +73,11 @@ export const EntryColors: React.FC<EntryColorsProps> = ({ entryId, maps }) => {
         <div className={styles.range}>
           <LayerRangeSlider key={layer} ref={sliderRef} layerId={layer} />
           <div className={styles.rangeButtons}>
-            <Button className={styles.mini} isDisabled={!fit} onPress={fitRange}>
-              Fit to visible maps
-            </Button>
+            {maps.length > 1 && (
+              <Button className={styles.mini} isDisabled={!fit} onPress={fitRange}>
+                Fit to visible maps
+              </Button>
+            )}
             {getLayerStyle(layer)?.rangeSet && (
               <Button className={styles.mini} onPress={fullRange}>Full range</Button>
             )}

@@ -280,6 +280,7 @@ export const layersConfig: LayersConfig = {
       element: "radon",
       units: "count_rate",
       displayName: "Radon-222 Count Rate · LP APS",
+      mapLabel: "LP APS",
       stac: "lunar_prospector/aps/radon222/radon222.json"
     },
     potassium_lp_grs: {
@@ -354,6 +355,7 @@ export const layersConfig: LayersConfig = {
       element: "polonium",
       units: "count_rate",
       displayName: "Polonium-210 Count Rate · LP APS",
+      mapLabel: "LP APS",
       stac: "lunar_prospector/aps/polonium210/polonium210.json"
     },
     oxygen_lp_grs: {
@@ -960,6 +962,8 @@ export const layersConfig: LayersConfig = {
       displayName: "Mg# Magnesium Number · Kaguya Multiband Imager, 65°N-65°S (Shi 2026)",
       datasetLabel: "Kaguya Multiband Imager (Shi 2026)",
       datasetShort: "Kaguya MI",
+      mapLabel: "Kaguya MI (Shi 2026)",
+      region: "65°N-65°S",
       decimals: 0,
       isDerivedIndex: true,
       units: "Mg# (0 to 100)",

@@ -26,10 +26,12 @@ interface MapLineProps {
   onPanelChange: (isOpen: boolean) => void;
   /** The line has a handle to move it. */
   movable: boolean;
+  /** The only map of its entry: the eye of the row shows and hides it. */
+  single: boolean;
 }
 
 /** A map of an entry. Its height does not change when it is ticked, unticked or faded. */
-function MapLine({ layerId, ticked, item, stacPath, hiddenBy, isPanelOpen, onPanelChange, movable }: MapLineProps) {
+function MapLine({ layerId, ticked, item, stacPath, hiddenBy, isPanelOpen, onPanelChange, movable, single }: MapLineProps) {
   const { setLayerTicked, tickOnlyLayer } = useLayerContext();
   const lineRef = useRef<HTMLDivElement>(null);
   const name = mapName(layerId);
@@ -41,7 +43,7 @@ function MapLine({ layerId, ticked, item, stacPath, hiddenBy, isPanelOpen, onPan
       id={layerId}
       ref={lineRef}
       textValue={name}
-      className={styles.line}
+      className={`${styles.line} ${single ? styles.single : ''}`}
       data-map={layerId}
       data-ticked={ticked || undefined}
     >
@@ -50,7 +52,9 @@ function MapLine({ layerId, ticked, item, stacPath, hiddenBy, isPanelOpen, onPan
           <span className="material-symbols-outlined">reorder</span>
         </Button>
       )}
-      <Checkbox aria-label={`Show ${name}`} isSelected={ticked} onChange={on => setLayerTicked(layerId, on)} />
+      {!single && (
+        <Checkbox aria-label={`Show ${name}`} isSelected={ticked} onChange={on => setLayerTicked(layerId, on)} />
+      )}
       <div className={styles.text}>
         <span className={styles.name}>
           <span className={styles.nameText}>{name}</span>
@@ -74,7 +78,9 @@ function MapLine({ layerId, ticked, item, stacPath, hiddenBy, isPanelOpen, onPan
           )}
         </span>
       </div>
-      <Button className={styles.only} aria-label={`Show only ${name}`} onPress={() => tickOnlyLayer(layerId)}>Only</Button>
+      {!single && (
+        <Button className={styles.only} aria-label={`Show only ${name}`} onPress={() => tickOnlyLayer(layerId)}>Only</Button>
+      )}
       <MapInfoButton layerId={layerId} name={name} item={item} stacPath={stacPath} />
     </GridListItem>
   );
@@ -99,13 +105,15 @@ export function droppedOrder(maps: readonly string[], e: DroppableCollectionReor
 /**
  * Every map of an entry, ticked or not, the top one first. A map is moved with
  * its handle, inside the list only. Each map of a mineral covers its own region,
- * so their order is fixed.
+ * so their order is fixed. The only map of an entry has no header, checkbox,
+ * handle or "Only".
  */
 export const MapList: React.FC<MapListProps> = ({ entryId, maps }) => {
   const {
     tickedLayers, visibleLayers, activeVariants, getLayerStyle, subscribeToOpacity, getLayerOpacity, orderMaps,
   } = useLayerContext();
-  const movable = !entryId.startsWith('mineral:');
+  const single = maps.length === 1;
+  const movable = !single && !entryId.startsWith('mineral:');
   const defaultOrder = mapsOfEntry(entryId);
   const orderChanged = maps.some((id, index) => id !== defaultOrder[index]);
   const { dragAndDropHooks } = useDragAndDrop({
@@ -137,13 +145,17 @@ export const MapList: React.FC<MapListProps> = ({ entryId, maps }) => {
 
   return (
     <div className={styles.maps} data-map-list>
-      <div className={styles.mapsHead}>
-        <span>Maps, top one first</span>
-        {orderChanged && (
-          <Button className={styles.mini} onPress={() => orderMaps(defaultOrder)}>Reset order</Button>
-        )}
-      </div>
+      {!single && (
+        <div className={styles.mapsHead}>
+          <span>Maps, top one first</span>
+          {orderChanged && (
+            <Button className={styles.mini} onPress={() => orderMaps(defaultOrder)}>Reset order</Button>
+          )}
+        </div>
+      )}
+      {/* React Aria cannot add or remove drag and drop on a list already mounted. */}
       <GridList
+        key={String(movable)}
         aria-label={`Maps of ${entryName(entryId)}`}
         className={styles.mapList}
         dragAndDropHooks={movable ? dragAndDropHooks : undefined}
@@ -159,6 +171,7 @@ export const MapList: React.FC<MapListProps> = ({ entryId, maps }) => {
             isPanelOpen={openPanel === id}
             onPanelChange={isOpen => setPanelOf(isOpen ? id : null)}
             movable={movable}
+            single={single}
           />
         ))}
       </GridList>

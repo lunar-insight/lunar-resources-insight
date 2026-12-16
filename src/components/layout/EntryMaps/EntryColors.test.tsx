@@ -130,6 +130,15 @@ describe('EntryColors', () => {
     expect(discard).toHaveBeenCalledBefore(context.resetRampValues)
   })
 
+  it('has nothing to fit with one map, and still goes back to the full range', async () => {
+    context.tickedLayers = new Set(['titanium_lp_grs'])
+    context.rangeSet = true
+    renderColors(['titanium_lp_grs'], 'chemical:titanium')
+    expect(screen.queryByRole('button', { name: 'Fit to visible maps' })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Full range' }))
+    expect(context.resetRampValues).toHaveBeenCalledWith('titanium_lp_grs')
+  })
+
   it('is dimmed and not usable while no map is ticked', () => {
     context.tickedLayers = new Set()
     renderColors()

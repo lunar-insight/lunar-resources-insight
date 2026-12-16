@@ -169,6 +169,44 @@ describe('MapList', () => {
     expect(screen.getByRole('button', { name: 'About basalt' })).not.toHaveAttribute('data-stac')
   })
 
+  describe('entry with one map', () => {
+    const IRON_LP = 'iron_lp_grs'
+    const IRON_CLASS = 'iron_ch2_class'
+    const controls = (row: HTMLElement) => [
+      ...within(row).queryAllByRole('checkbox').map(() => 'checkbox'),
+      ...within(row).queryAllByRole('button').map(button => button.getAttribute('aria-label')),
+    ]
+
+    beforeEach(() => {
+      records.set(stacOf(IRON_LP)!, { bbox: MOON, properties: { mission: 'Lunar Prospector', 'lri:resolution_km': 150 } })
+    })
+
+    it('shows its map as one line, without what needs several maps', () => {
+      drawn(IRON_LP)
+      render(<MapList entryId="chemical:iron" maps={[IRON_LP]} />)
+      expect(screen.queryByText('Maps, top one first')).not.toBeInTheDocument()
+      const row = screen.getByRole('row', { name: 'LP GRS' })
+      expect(row.className).toMatch(/single/)
+      expect(within(row).getByText('150 km · Lunar Prospector')).toBeInTheDocument()
+      expect(controls(row)).toEqual(['Opacity of LP GRS', 'About LP GRS'])
+    })
+
+    it('gains the checkbox, the handle, "Only" and the header with a second map, and nothing else', () => {
+      drawn(IRON_LP)
+      const { rerender } = render(<MapList entryId="chemical:iron" maps={[IRON_LP]} />)
+      const alone = screen.getByRole('row', { name: 'LP GRS' }).textContent
+      rerender(<MapList entryId="chemical:iron" maps={[IRON_CLASS, IRON_LP]} />)
+      const row = screen.getByRole('row', { name: 'LP GRS' })
+      expect(row.className).not.toMatch(/single/)
+      expect(screen.getByText('Maps, top one first')).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Reset order' })).not.toBeInTheDocument()
+      expect(controls(row)).toEqual([
+        'checkbox', 'Move LP GRS. Use the up and down arrow keys.', 'Opacity of LP GRS', 'Show only LP GRS', 'About LP GRS',
+      ])
+      expect(row.textContent).toBe(`reorder${alone}Only`)
+    })
+  })
+
   describe('order', () => {
     const drop = (keys: string[], key: string, dropPosition: 'before' | 'after') =>
       ({ type: 'drop', keys: new Set(keys), target: { type: 'item', key, dropPosition } }) as unknown as DroppableCollectionReorderEvent

@@ -122,17 +122,23 @@ depends on them.
 
 ### Row and list
 
-`Sidebar.tsx` builds one row per entry. The second line of a row with several
-maps reads "2 of 4 maps · Kaguya GRS, LP GRS". An entry with one map keeps a
-plain row and panel.
+`Sidebar.tsx` builds one row per entry, each with the panel `EntryMaps`. The
+second line of a row with several maps reads "2 of 4 maps · Kaguya GRS, LP GRS".
+A row with one map keeps the name of its layer and its role icon.
+
+An entry with one map shows it as a single line, with no checkbox, handle,
+"Only", header or "Fit to visible maps". The eye of the row shows and hides it,
+and ticks it when the Inspector unticked it. A second map in the configuration
+adds these controls and moves nothing else. Every layer that is not an element, compound or mineral
+(derived index, geographical layer, basemap) is an entry of one map.
 
 | Component (`src/components/layout/EntryMaps/`) | Holds |
 |---|---|
-| `EntryMaps` | Panel of an entry with several maps: `MapList`, then `EntryColors`. |
-| `MapList` | Header, "Reset order" while the order differs from `mapsOfEntry`, and an inner `GridList` of lines. A line has `data-map` (layer id) and `data-ticked`. |
+| `EntryMaps` | Panel of an entry: `MapList`, the low and high meaning of a derived index (`DERIVED_INDEX_BY_LAYER_ID`), then `EntryColors`. |
+| `MapList` | Header, "Reset order" while the order differs from `mapsOfEntry`, and an inner `GridList` of lines. A line has `data-map` (layer id) and `data-ticked`. With one map: the line alone. |
 | `MapOpacityButton` | % button of a ticked map. Its popover holds the opacity slider and, for a map with several versions, the version buttons. |
 | `MapInfoButton` | Facts of the STAC record, its quality note and a link to it. |
-| `EntryColors` | Unit buttons when the entry has several units, ramp, range, "Fit to visible maps", "Full range", filter and lock. Inert while no map is ticked. |
+| `EntryColors` | Unit buttons when the entry has several units, ramp, range, "Fit to visible maps" (several maps only), "Full range", filter and lock. Inert while no map is ticked. |
 
 The name of a map is `mapName`: `mapLabel`, `datasetLabel` or `displayName`,
 with the region added for minerals, whose polar maps share a label. The details
