@@ -7,8 +7,9 @@
   width: 1.25rem;
   height: 1.25rem;
   padding: 0;
-  background: rgba(0, 0, 0, 0.3);
-  border: 1px solid var(--control-border);
+  // Frameless while off the map, so a list of lines shows faint icons and no squares.
+  background: transparent;
+  border: 1px solid transparent;
   border-radius: 0.25rem;
   cursor: pointer;
   outline: none;
@@ -16,11 +17,17 @@
   :global(.material-symbols-outlined) {
     font-size: 0.85rem;
     color: var(--text-secondary);
+    opacity: 0.35;
+    transition: opacity 0.15s ease;
   }
 
   &[data-hovered] {
     background: var(--control-bg-hover);
     border-color: var(--border-strong);
+
+    :global(.material-symbols-outlined) {
+      opacity: 1;
+    }
   }
 
   &[data-selected] {
@@ -29,6 +36,7 @@
 
     :global(.material-symbols-outlined) {
       color: #0d1216;
+      opacity: 1;
     }
   }
 
