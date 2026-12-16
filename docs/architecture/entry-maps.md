@@ -129,8 +129,9 @@ A row with one map keeps the name of its layer and its role icon.
 An entry with one map shows it as a single line, with no checkbox, handle,
 "Only", header or "Fit to visible maps". The eye of the row shows and hides it,
 and ticks it when the Inspector unticked it. A second map in the configuration
-adds these controls and moves nothing else. Every layer that is not an element, compound or mineral
-(derived index, geographical layer, basemap) is an entry of one map.
+adds these controls and moves nothing else. A layer that is not an element,
+compound or mineral (derived index, geographical layer) is an entry of one map.
+The basemap is never listed: `CesiumComponent` draws it under every layer.
 
 | Component (`src/components/layout/EntryMaps/`) | Holds |
 |---|---|
