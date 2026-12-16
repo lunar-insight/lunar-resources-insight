@@ -1,6 +1,6 @@
 import { layersConfig } from '../layersConfig';
 import { layerStatsService } from 'services/LayerStatsService';
-import { entryOfLayer, mapsOfEntry, mapUnit } from './layerEntries';
+import { entryOfLayer, hasFixedOrder, mapsOfEntry, mapUnit } from './layerEntries';
 
 /*
  * State of the layers in Layer Management. Each function returns a new state, or
@@ -132,12 +132,15 @@ export function showEntries(state: LayerState, entryIds: Iterable<string>): Laye
 
 /**
  * Orders the list. The maps of an entry stay together, at the place of the first
- * one given. Listed layers left out of `layerIds` go last.
+ * one given, and those of a mineral keep their default order. Listed layers left
+ * out of `layerIds` go last.
  */
 export function orderLayers(state: LayerState, layerIds: readonly string[]): LayerState {
   const wanted = [...new Set([...layerIds.filter(id => state.layers.includes(id)), ...state.layers])];
   const entries = [...new Set(wanted.map(id => entryOfLayer(id)))];
-  return { ...state, layers: entries.flatMap(entryId => wanted.filter(id => entryOfLayer(id) === entryId)) };
+  const mapsOf = (entryId: string) => (hasFixedOrder(entryId) ? mapsOfEntry(entryId) : wanted)
+    .filter(id => wanted.includes(id) && entryOfLayer(id) === entryId);
+  return { ...state, layers: entries.flatMap(mapsOf) };
 }
 
 /**

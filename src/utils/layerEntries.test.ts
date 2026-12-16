@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import type { LayersConfig } from 'types/layers'
 import { layersConfig } from '../layersConfig'
-import { entryName, entryOfLayer, mapLabelOf, mapName, mapsOfEntry, mapsTickedAtOpening, mapUnit } from './layerEntries'
+import { entryName, entryOfLayer, hasFixedOrder, mapLabelOf, mapName, mapsOfEntry, mapsTickedAtOpening, mapUnit } from './layerEntries'
 
 const entriesWithSeveralMaps = [...new Set(Object.keys(layersConfig.layers).map(id => entryOfLayer(id)))]
   .filter(entryId => mapsOfEntry(entryId).length > 1)
@@ -46,6 +46,13 @@ describe('mapsOfEntry', () => {
   it.each(entriesWithSeveralMaps)('%s has its partial maps on top', entryId => {
     const partial = mapsOfEntry(entryId).map(id => !!layersConfig.layers[id].region)
     expect(partial).toEqual([...partial].sort((a, b) => Number(b) - Number(a)))
+  })
+})
+
+describe('hasFixedOrder', () => {
+  it('fixes the order of the maps of a mineral only', () => {
+    expect(hasFixedOrder('mineral:olivine')).toBe(true)
+    expect(hasFixedOrder('chemical:thorium')).toBe(false)
   })
 })
 

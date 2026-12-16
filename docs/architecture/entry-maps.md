@@ -76,7 +76,8 @@ Each returns a new state, or the same object when nothing changes.
 - `tickLayer` ticks or unticks a map. Ticking a map of a hidden entry turns its
   eye on. `tickOnlyLayer` ticks one map and unticks the others of its entry.
 - `showEntries` sets the eyes and keeps every tick. Show All and Hide All use it.
-- `orderLayers` orders the list and keeps the maps of an entry together.
+- `orderLayers` orders the list and keeps the maps of an entry together. The
+  maps of a mineral keep their default order (`hasFixedOrder`).
   `orderMaps` and `moveMap` order the maps of one entry in the places they hold.
 - `setRange` and `clearRange` set or drop the range of one unit. `layerStyle`
   gives the range set for the unit of a map, or the shared range, with
@@ -102,12 +103,15 @@ rate map, otherwise `displayUnit`, which reads `wt% FeO` and `wt%` as one unit.
 `change` also sets the React state.
 
 - An opacity change goes through `apply` alone, so a slider step renders only
-  the readers of `useLayerOpacity`, not every reader of the context.
+  the readers of `useLayerOpacity`, not every reader of the context. The first
+  change of an entry the Inspector added goes through `change`, since it ends
+  the Inspector's hold on the entry.
 - `addEntry(entryId)` opens an entry on `mapsTickedAtOpening` and loads every
   map of the entry on the globe. `addLayer(layer)` ticks one map, and adds its
   entry with that map alone ticked when the entry is not listed.
-- `removeEntry(entryId)` removes the maps from the globe and clears their
-  statistics, point bounds and versions. `removeLayer(layer)` removes the
+- `removeEntry(entryId)` removes the maps from the globe and drops their
+  versions: the file each map shows, for the statistics and the point values,
+  goes back to its default. `removeLayer(layer)` removes the
   layer's entry.
 - `orderMaps` and `moveMap` reorder the globe after the state. A reorder takes
   every listed map off the globe and adds it back, which reloads their tiles.
@@ -156,8 +160,9 @@ nothing is hidden, since the filter makes holes.
 
 ### Order and keyboard
 
-A map moves with its handle, by mouse, touch or keyboard, inside its list only.
-Minerals have no handle: each of their maps covers its own region. The row of an
+A map moves with its handle, by mouse or keyboard, inside its list only. Touch
+is not supported. Minerals have no handle: each of their maps covers its own
+region. The row of an
 entry moves the whole entry. While a row is dragged, the inner lists take no
 pointer events, so a row can be dropped over an open list
 (`GridListLayerComponent.module.scss`).
@@ -170,7 +175,7 @@ outer list, runs first:
 |---|---|
 | Range slider | Change the slider. |
 | Handle of a map | Move the map, then focus the handle again. |
-| Elsewhere on a line | Focus the line above or below. |
+| Elsewhere on a line | Focus the line above or below. Up on the first line focuses the row of the entry, Down on the last the next row. |
 
 ### Menus, Inspector and scanners
 
@@ -178,7 +183,7 @@ outer list, runs first:
   `removeEntry` with `entryOfLayer`. Rocks and derived indices call `addLayer`.
 - The Inspector's "Show on the map" calls `toggleLayerVisibility`, then
   `reorderLayers` with the map first: the map is ticked and goes to the top of
-  its entry, and the entry to the top of the list. An entry it added is removed
+  its entry, except in a mineral, and the entry to the top of the list. An entry it added is removed
   by a second press until the user changes it.
 - The scanner windows read the ticked maps of each entry, whether its eye is on
   or off.

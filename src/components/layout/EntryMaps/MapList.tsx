@@ -4,7 +4,7 @@ import type { DroppableCollectionReorderEvent } from 'react-aria-components';
 import type { StacItem } from 'services/StacService';
 import { layerStatsService } from 'services/LayerStatsService';
 import { useLayerContext } from 'utils/context/LayerContext';
-import { entryName, mapName, mapsOfEntry } from 'utils/layerEntries';
+import { entryName, hasFixedOrder, mapName, mapsOfEntry } from 'utils/layerEntries';
 import { hiddenUnder, mapDetails, stacOf } from 'utils/mapLines';
 import { useStacItems } from 'hooks/useStacItems';
 import { Checkbox } from '../Checkbox/Checkbox/Checkbox';
@@ -104,16 +104,15 @@ export function droppedOrder(maps: readonly string[], e: DroppableCollectionReor
 
 /**
  * Every map of an entry, ticked or not, the top one first. A map is moved with
- * its handle, inside the list only. Each map of a mineral covers its own region,
- * so their order is fixed. The only map of an entry has no header, checkbox,
- * handle or "Only".
+ * its handle, inside the list only, unless its entry has a fixed order. The only
+ * map of an entry has no header, checkbox, handle or "Only".
  */
 export const MapList: React.FC<MapListProps> = ({ entryId, maps }) => {
   const {
     tickedLayers, visibleLayers, activeVariants, getLayerStyle, subscribeToOpacity, getLayerOpacity, orderMaps,
   } = useLayerContext();
   const single = maps.length === 1;
-  const movable = !single && !entryId.startsWith('mineral:');
+  const movable = !single && !hasFixedOrder(entryId);
   const defaultOrder = mapsOfEntry(entryId);
   const orderChanged = maps.some((id, index) => id !== defaultOrder[index]);
   const { dragAndDropHooks } = useDragAndDrop({

@@ -275,11 +275,55 @@ describe('handleNestedKeys', () => {
     expect(context.moveMap).toHaveBeenCalledWith('m', 1)
   })
 
-  it('stays on the last map', () => {
-    const { b } = lines()
+  it('stays on the first or last map of a list outside a row', () => {
+    const { a, b } = lines()
     b.focus()
     press('ArrowDown', b)
     expect(document.activeElement).toBe(b)
+    a.focus()
+    press('ArrowUp', a)
+    expect(document.activeElement).toBe(a)
+  })
+
+  describe('past the first or last map', () => {
+    function rows() {
+      document.body.innerHTML = `
+        <div role="grid">
+          <div role="row" id="first" tabindex="-1">
+            <div role="grid"><div data-map="a" role="row" tabindex="-1"></div></div>
+          </div>
+          <div></div>
+          <div role="row" id="last" tabindex="-1">
+            <div role="grid"><div data-map="b" role="row" tabindex="-1"></div></div>
+          </div>
+        </div>`
+      return {
+        a: document.querySelector<HTMLElement>('[data-map="a"]')!,
+        b: document.querySelector<HTMLElement>('[data-map="b"]')!,
+        first: document.getElementById('first')!,
+        last: document.getElementById('last')!,
+      }
+    }
+
+    it('goes to the row of the entry on Up', () => {
+      const { b, last } = rows()
+      const event = press('ArrowUp', b)
+      expect(document.activeElement).toBe(last)
+      expect(event.preventDefault).toHaveBeenCalled()
+    })
+
+    it('goes to the next row on Down', () => {
+      const { a, last } = rows()
+      press('ArrowDown', a)
+      expect(document.activeElement).toBe(last)
+    })
+
+    it('stays on the last map of the last row', () => {
+      const { b } = rows()
+      b.focus()
+      press('ArrowDown', b)
+      expect(document.activeElement).toBe(b)
+    })
   })
 
   it.each([

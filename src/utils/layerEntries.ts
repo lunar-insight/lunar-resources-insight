@@ -30,6 +30,11 @@ export function mapsOfEntry(entryId: string, config: LayersConfig = layersConfig
     .reverse();
 }
 
+/** Each map of a mineral covers its own region, so the maps of a mineral keep their default order. */
+export function hasFixedOrder(entryId: string): boolean {
+  return entryId.startsWith('mineral:');
+}
+
 /** Maps ticked when an entry opens: the marked ones, or the first of the config. Top one first. */
 export function mapsTickedAtOpening(entryId: string, config: LayersConfig = layersConfig): string[] {
   const maps = mapsOfEntry(entryId, config);

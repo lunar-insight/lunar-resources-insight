@@ -40,10 +40,17 @@ interface GridListLayerItemProps<T> extends Omit<GridListItemProps, 'children'> 
   entryId?: string;
 }
 
+/** The element `step` places from `el` among its siblings that match `selector`. */
+function sibling(el: Element, selector: string, step: -1 | 1): HTMLElement | undefined {
+  const all = [...el.parentElement!.children].filter(child => child.matches(selector));
+  return all[all.indexOf(el) + step] as HTMLElement | undefined;
+}
+
 /**
  * Keys inside the rows, read before the rows: a row takes the arrow keys before
  * anything inside it. A slider keeps its arrow keys. Up and Down on the handle of
- * a map move the map; elsewhere on a map they go to the map above or below.
+ * a map move the map; elsewhere on a map they go to the map above or below. Up on
+ * the first map goes to the row of its entry, Down on the last to the next row.
  */
 export function handleNestedKeys(e: React.KeyboardEvent, moveMap: (layer: string, step: -1 | 1) => void) {
   const target = e.target as HTMLElement;
@@ -64,8 +71,9 @@ export function handleNestedKeys(e: React.KeyboardEvent, moveMap: (layer: string
     requestAnimationFrame(() => target.focus());
     return;
   }
-  const lines = [...line.parentElement!.children].filter(child => child.hasAttribute('data-map'));
-  (lines[lines.indexOf(line) + step] as HTMLElement | undefined)?.focus();
+  const row = line.parentElement!.closest<HTMLElement>('[role="row"]');
+  const pastEdge = row && step === 1 ? sibling(row, '[role="row"]', 1) : row;
+  (sibling(line, '[data-map]', step) ?? pastEdge)?.focus();
 }
 
 export function GridListLayer<T extends { id: string | number }>({

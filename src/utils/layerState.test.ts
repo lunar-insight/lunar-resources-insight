@@ -13,6 +13,7 @@ import {
   moveMap, orderLayers, orderMaps, removeEntry, setOpacity, setRange, sharedRange, showEntries, tickLayer, tickOnlyLayer, tickedRange,
   type LayerState,
 } from './layerState'
+import { mapsOfEntry } from './layerEntries'
 
 const THORIUM = 'chemical:thorium'
 const KAGUYA = 'thorium_kaguya_grs'
@@ -150,6 +151,12 @@ describe('orderLayers', () => {
 
   it('keeps a layer left out, and ignores one that is not in the list', () => {
     expect(orderLayers(thorium(), ['iron_lp_grs', PRETTYMAN]).layers).toEqual([PRETTYMAN, KAGUYA, COUNT_RATE, LP])
+  })
+
+  it('moves a mineral with its maps in their default order', () => {
+    const olivine = mapsOfEntry('mineral:olivine')
+    const state = orderLayers(addEntry(thorium(), 'mineral:olivine', olivine), [olivine[2], ...MAPS])
+    expect(state.layers).toEqual([...olivine, ...MAPS])
   })
 })
 
