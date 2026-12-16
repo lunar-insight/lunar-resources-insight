@@ -1,5 +1,5 @@
 import React, { useRef, useState, useSyncExternalStore } from 'react';
-import { Button, ToggleButton, ToggleButtonGroup } from 'react-aria-components';
+import { Button, ToggleButton, ToggleButtonGroup, TooltipTrigger } from 'react-aria-components';
 import { layerStatsService } from 'services/LayerStatsService';
 import { useLayerContext } from 'utils/context/LayerContext';
 import { entryName } from 'utils/layerEntries';
@@ -8,6 +8,7 @@ import LayerGradientSelect from 'components/ui/LayerGradientSelect/LayerGradient
 import { LayerRangeSlider, type LayerRangeSliderHandle } from '../Slider/LayerRangeSlider/LayerRangeSlider';
 import { RangeFilterCheckbox } from '../Checkbox/RangeFilterCheckbox/RangeFilterCheckbox';
 import { GradientLockCheckbox } from '../Checkbox/GradientLockCheckbox/GradientLockCheckbox';
+import { ButtonTooltip } from '../Tooltip/ButtonTooltip';
 import styles from './EntryMaps.module.scss';
 
 const subscribeToStats = (listener: () => void) => layerStatsService.subscribe(listener);
@@ -41,9 +42,14 @@ export const EntryColors: React.FC<EntryColorsProps> = ({ entryId, maps }) => {
   const asleep = !topTicked;
   // A move of the slider still waiting would replace the exact range sent here.
   const fitRange = () => {
+    if (!fit) return;
     sliderRef.current!.discard();
     updateRampValues(layer, ...fit!);
   };
+  const inUnit = units.size > 1 ? ` in ${unit}` : '';
+  const unavailable = !maps.some(id => tickedLayers.has(id) && unitKey(id) === unit)
+    ? ` No map${inUnit} is ticked.`
+    : ' The statistics of the ticked maps are not loaded yet.';
   const fullRange = () => {
     sliderRef.current!.discard();
     resetRampValues(layer);
@@ -74,9 +80,16 @@ export const EntryColors: React.FC<EntryColorsProps> = ({ entryId, maps }) => {
           <LayerRangeSlider key={layer} ref={sliderRef} layerId={layer} />
           <div className={styles.rangeButtons}>
             {maps.length > 1 && (
-              <Button className={styles.mini} isDisabled={!fit} onPress={fitRange}>
-                Fit to visible maps
-              </Button>
+              // Not disabled while unavailable, so that its tooltip still shows.
+              <TooltipTrigger delay={400}>
+                <Button className={styles.mini} aria-disabled={!fit || undefined} onPress={fitRange}>
+                  Fit to visible maps
+                </Button>
+                <ButtonTooltip placement="top" style={{ maxWidth: '16rem' }}>
+                  Sets the range to the values of the ticked maps{inUnit}, so their colors use the
+                  whole gradient.{!fit && unavailable}
+                </ButtonTooltip>
+              </TooltipTrigger>
             )}
             {getLayerStyle(layer)?.rangeSet && (
               <Button className={styles.mini} onPress={fullRange}>Full range</Button>

@@ -439,7 +439,9 @@ $rule: rgba(151, 165, 171, 0.16);
     background: var(--slate-700);
   }
 
-  &[data-disabled] {
+  &[data-disabled],
+  &[aria-disabled='true'] {
+    background: var(--slate-850);
     opacity: 0.45;
     cursor: not-allowed;
   }

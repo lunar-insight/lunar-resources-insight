@@ -108,16 +108,40 @@ describe('EntryColors', () => {
     expect(discard).toHaveBeenCalledBefore(context.updateRampValues)
   })
 
-  it('cannot fit while no ticked map of the unit has statistics, and follows them', () => {
+  it.each([
+    ['with the unit shown', MAPS, 'chemical:thorium', 'ticked maps in ppm, so'],
+    ['without a unit when the entry has one', IRON_MAPS, 'chemical:iron', 'ticked maps, so'],
+  ])('says what fitting does in its tooltip, %s', async (_name, maps, entryId, text) => {
+    context.tickedLayers = new Set(maps)
+    renderColors(maps, entryId)
+    await userEvent.hover(screen.getByRole('button', { name: 'Fit to visible maps' }))
+    const tooltip = await screen.findByRole('tooltip')
+    expect(tooltip).toHaveTextContent('Sets the range to the values of the')
+    expect(tooltip).toHaveTextContent(text)
+  })
+
+  it('says that no map of the unit is ticked', async () => {
+    context.tickedRange = undefined
+    renderColors()
+    await userEvent.click(unitButton('count rate'))
+    await userEvent.hover(screen.getByRole('button', { name: 'Fit to visible maps' }))
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('No map in count rate is ticked.')
+  })
+
+  it('cannot fit while no ticked map of the unit has statistics, says why, and follows them', async () => {
     context.tickedRange = undefined
     renderColors()
     const fit = screen.getByRole('button', { name: 'Fit to visible maps' })
-    expect(fit).toBeDisabled()
+    expect(fit).toHaveAttribute('aria-disabled', 'true')
+    await userEvent.hover(fit)
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('The statistics of the ticked maps are not loaded yet.')
+    await userEvent.click(fit)
+    expect(context.updateRampValues).not.toHaveBeenCalled()
     act(() => {
       context.tickedRange = [2, 11]
       statsListeners.forEach(listener => listener())
     })
-    expect(fit).toBeEnabled()
+    expect(fit).not.toHaveAttribute('aria-disabled')
   })
 
   it('goes back to the full range once a range is set', async () => {
