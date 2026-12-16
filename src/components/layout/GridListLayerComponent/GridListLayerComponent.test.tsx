@@ -1,4 +1,4 @@
-import { act, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import { Button, GridListItem } from 'react-aria-components'
 import userEvent from '@testing-library/user-event'
 import { GridListLayer, GridListLayerItem, handleNestedKeys } from './GridListLayerComponent'
@@ -161,7 +161,48 @@ describe('panel', () => {
     await userEvent.click(screen.getByRole('button', { name: /Show/ }))
     expect(screen.getByText('Panel content')).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: /Hide/ }))
+    fireEvent.transitionEnd(screen.getByText('Panel content').parentElement!.parentElement!, { propertyName: 'max-height' })
     expect(screen.queryByText('Panel content')).not.toBeInTheDocument()
+  })
+
+  it('keeps its content until the height of the panel has closed', async () => {
+    renderItem({ displayName: 'Iron', accordionContent: <div>Panel content</div> })
+    await userEvent.click(screen.getByRole('button', { name: /Show/ }))
+    const content = screen.getByText('Panel content')
+    const panel = content.parentElement!.parentElement!
+
+    // Opening ends its own transition: the content stays.
+    fireEvent.transitionEnd(panel, { propertyName: 'max-height' })
+    await userEvent.click(screen.getByRole('button', { name: /Hide/ }))
+    expect(content).toBeInTheDocument()
+    // The max-height of the class takes over from the height on screen.
+    expect(panel.style.maxHeight).toBe('')
+    expect(panel.style.transitionProperty).toBe('')
+
+    fireEvent.transitionEnd(content, { propertyName: 'max-height' })
+    fireEvent.transitionEnd(panel, { propertyName: 'opacity' })
+    expect(content).toBeInTheDocument()
+
+    fireEvent.transitionEnd(panel, { propertyName: 'max-height' })
+    expect(content).not.toBeInTheDocument()
+  })
+
+  it('drops its content when the closing transition is cancelled with no height left', async () => {
+    renderItem({ displayName: 'Iron', accordionContent: <div>Panel content</div> })
+    await userEvent.click(screen.getByRole('button', { name: /Show/ }))
+    const content = screen.getByText('Panel content')
+    const panel = content.parentElement!.parentElement!
+    await userEvent.click(screen.getByRole('button', { name: /Hide/ }))
+
+    const height = vi.spyOn(panel, 'offsetHeight', 'get').mockReturnValue(120)
+    fireEvent.transitionCancel(panel, { propertyName: 'max-height' })
+    expect(content).toBeInTheDocument()
+
+    height.mockReturnValue(0)
+    fireEvent.transitionCancel(panel, { propertyName: 'opacity' })
+    expect(content).toBeInTheDocument()
+    fireEvent.transitionCancel(panel, { propertyName: 'max-height' })
+    expect(content).not.toBeInTheDocument()
   })
 })
 

@@ -1,4 +1,4 @@
-import React, { ReactNode } from 'react';
+import React, { ReactNode, useLayoutEffect, useRef, useState } from 'react';
 import {
   GridListItemProps, GridListProps,
   Button, GridList, GridListItem, useDragAndDrop,
@@ -155,6 +155,53 @@ export function GridListLayer<T extends { id: string | number }>({
   );
 }
 
+/** Builds its content only while open, and keeps it until the panel has closed, so the two shrink together. */
+function AccordionPanel({ isExpanded, children }: { isExpanded: boolean; children: ReactNode }) {
+  const [isBuilt, setBuilt] = useState(isExpanded);
+  if (isExpanded && !isBuilt) setBuilt(true);
+
+  // A closing panel shrinks from its height on screen: from the max-height of an open panel,
+  // it would stay still until the max-height passes below that height.
+  const ref = useRef<HTMLDivElement>(null);
+  const wasExpanded = useRef(isExpanded);
+  useLayoutEffect(() => {
+    const panel = ref.current!;
+    if (wasExpanded.current && !isExpanded) {
+      const height = panel.getBoundingClientRect().height;
+      panel.style.transitionProperty = 'opacity';
+      panel.style.maxHeight = `${height}px`;
+      getComputedStyle(panel).maxHeight;
+      panel.style.transitionProperty = '';
+      panel.style.maxHeight = '';
+    }
+    wasExpanded.current = isExpanded;
+  }, [isExpanded]);
+
+  // React gives propertyName to transitionend only: both read it from the native event.
+  const isClosingEvent = (e: React.SyntheticEvent) =>
+    !isExpanded && e.target === e.currentTarget && (e.nativeEvent as TransitionEvent).propertyName === 'max-height';
+  const onTransitionEnd = (e: React.SyntheticEvent) => {
+    if (isClosingEvent(e)) setBuilt(false);
+  };
+  // A cancelled transition sends no transitionend: a panel with no height left drops its content.
+  const onTransitionCancel = (e: React.SyntheticEvent<HTMLDivElement>) => {
+    if (isClosingEvent(e) && e.currentTarget.offsetHeight === 0) setBuilt(false);
+  };
+
+  return (
+    <DisclosurePanel
+      ref={ref}
+      className={`${styles.gridListItemAccordionContentWrapper} ${isExpanded ? styles.expanded : ''}`}
+      onTransitionEnd={onTransitionEnd}
+      onTransitionCancel={onTransitionCancel}
+    >
+      <div className={styles.gridListItemAccordionContentWrapperMain}>
+        {isBuilt && children}
+      </div>
+    </DisclosurePanel>
+  );
+}
+
 export function GridListLayerItem<T extends { id: string | number }>({
   children,
   accordionContent,
@@ -257,15 +304,7 @@ export function GridListLayerItem<T extends { id: string | number }>({
                     </div>
                   </div>
 
-                  <DisclosurePanel
-                    className={`${styles.gridListItemAccordionContentWrapper} ${
-                      isExpanded ? styles.expanded : ''
-                    }`}
-                  >
-                    <div className={styles.gridListItemAccordionContentWrapperMain}>
-                      {isExpanded && accordionContent}
-                    </div>
-                  </DisclosurePanel>
+                  <AccordionPanel isExpanded={isExpanded}>{accordionContent}</AccordionPanel>
                 </>
               )}
             </Disclosure>
