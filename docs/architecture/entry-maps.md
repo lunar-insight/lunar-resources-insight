@@ -128,7 +128,8 @@ depends on them.
 
 `Sidebar.tsx` builds one row per entry, each with the panel `EntryMaps`. The
 second line of a row with several maps reads "2 of 4 maps · Kaguya GRS, LP GRS".
-A row with one map keeps the name of its layer and its role icon.
+A row with one map has the name of its entry alone (`entryName`: "Titanium",
+"Radon"); the map is named on its line, with its role icon.
 
 An entry with one map shows it as a single line, with no checkbox, handle,
 "Only", header or "Fit to visible maps". The eye of the row shows and hides it,

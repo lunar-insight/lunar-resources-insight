@@ -1,17 +1,24 @@
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Button, GridList, GridListItem, useDragAndDrop } from 'react-aria-components';
 import type { DroppableCollectionReorderEvent } from 'react-aria-components';
-import type { StacItem } from 'services/StacService';
+import type { LayerRole, StacItem } from 'services/StacService';
 import { layerStatsService } from 'services/LayerStatsService';
 import { useLayerContext } from 'utils/context/LayerContext';
 import { entryName, hasFixedOrder, mapName, mapsOfEntry } from 'utils/layerEntries';
 import { hiddenUnder, mapDetails, stacOf } from 'utils/mapLines';
 import { useStacItems } from 'hooks/useStacItems';
 import { Checkbox } from '../Checkbox/Checkbox/Checkbox';
-import { ROLE_ICON } from '../GridListLayerComponent/GridListLayerComponent';
 import { MapOpacityButton } from './MapOpacityButton';
 import { MapInfoButton } from './MapInfoButton';
 import styles from './EntryMaps.module.scss';
+
+/** Icon of each role a STAC record gives a layer. */
+const ROLE_ICON: Record<LayerRole, { icon: string; color: string; tooltip: string }> = {
+  Measured: { icon: 'straighten', color: 'hsl(120, 45%, 62%)', tooltip: 'Measured (direct instrument reading)' },
+  Modeled: { icon: 'model_training', color: 'hsl(250, 62%, 75%)', tooltip: 'Modeled (derived by a model from an indirect signal)' },
+  Estimated: { icon: 'functions', color: 'hsl(330, 45%, 72%)', tooltip: 'Estimated (computed from other layers)' },
+  Indicator: { icon: 'sensors', color: 'hsl(173, 60%, 50%)', tooltip: 'Indicator (proxy signal, not a real quantity)' },
+};
 
 const subscribeToStats = (listener: () => void) => layerStatsService.subscribe(listener);
 

@@ -101,6 +101,17 @@ describe('MapList', () => {
     expect(screen.getByRole('button', { name: 'About LP GRS' })).toHaveAttribute('data-stac', stacOf(LP))
   })
 
+  it.each([
+    ['Measured', 'straighten', 'Measured (direct instrument reading)'],
+    ['Modeled', 'model_training', 'Modeled (derived by a model from an indirect signal)'],
+    ['Estimated', 'functions', 'Estimated (computed from other layers)'],
+    ['Indicator', 'sensors', 'Indicator (proxy signal, not a real quantity)'],
+  ])('shows the %s role with its own icon and tooltip', (role, icon, tooltip) => {
+    records.set(stacOf(LP)!, { bbox: MOON, properties: { 'lri:role': role } })
+    renderList()
+    expect(within(line('LP GRS')).getByTitle(tooltip)).toHaveTextContent(icon)
+  })
+
   it('follows the version a map shows', () => {
     context.activeVariants = new Map([[LP, 3]])
     renderList()

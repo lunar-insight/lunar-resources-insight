@@ -280,7 +280,7 @@ export const layersConfig: LayersConfig = {
       element: "radon",
       units: "count_rate",
       displayName: "Radon-222 Count Rate · LP APS",
-      mapLabel: "LP APS",
+      mapLabel: "Rn-222 count rate (LP APS)",
       stac: "lunar_prospector/aps/radon222/radon222.json"
     },
     potassium_lp_grs: {
@@ -355,7 +355,7 @@ export const layersConfig: LayersConfig = {
       element: "polonium",
       units: "count_rate",
       displayName: "Polonium-210 Count Rate · LP APS",
-      mapLabel: "LP APS",
+      mapLabel: "Po-210 count rate (LP APS)",
       stac: "lunar_prospector/aps/polonium210/polonium210.json"
     },
     oxygen_lp_grs: {

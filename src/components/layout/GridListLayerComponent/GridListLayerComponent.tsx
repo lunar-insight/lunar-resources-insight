@@ -10,15 +10,6 @@ import { LayerVisibilityCheckbox } from '../Checkbox/LayerVisibilityCheckbox/Lay
 import { useLayerContext } from 'utils/context/LayerContext';
 import { entryOfLayer } from 'utils/layerEntries';
 import { elementToAccentColor, elementToSymbol, compoundToAccentColor, compoundToFormula } from 'utils/colorUtils';
-import { LayerRole } from 'services/StacService';
-
-/** Icon of each role a STAC record gives a layer. */
-export const ROLE_ICON: Record<LayerRole, { icon: string; color: string; tooltip: string }> = {
-  Measured: { icon: 'straighten', color: 'hsl(120, 45%, 62%)', tooltip: 'Measured (direct instrument reading)' },
-  Modeled: { icon: 'model_training', color: 'hsl(250, 62%, 75%)', tooltip: 'Modeled (derived by a model from an indirect signal)' },
-  Estimated: { icon: 'functions', color: 'hsl(330, 45%, 72%)', tooltip: 'Estimated (computed from other layers)' },
-  Indicator: { icon: 'sensors', color: 'hsl(173, 60%, 50%)', tooltip: 'Indicator (proxy signal, not a real quantity)' },
-};
 
 interface GridListLayerProps<T extends { id: string | number }> extends Omit<GridListProps<T>, 'children'> {
   items: T[];
@@ -35,7 +26,6 @@ interface GridListLayerItemProps<T> extends Omit<GridListItemProps, 'children'> 
   element?: string;
   compound?: string;
   isFirstOfNewCategory?: boolean;
-  role?: LayerRole;
   /** The row stands for this entry with several maps: its eye shows and hides the entry. */
   entryId?: string;
 }
@@ -175,7 +165,6 @@ export function GridListLayerItem<T extends { id: string | number }>({
   element,
   compound,
   isFirstOfNewCategory,
-  role,
   entryId,
   ...props
 }: GridListLayerItemProps<T> & { textValue: string; layerId: string }) {
@@ -221,16 +210,6 @@ export function GridListLayerItem<T extends { id: string | number }>({
     </div>
   );
 
-  const roleIcon = role ? (
-    <span
-      className={styles.roleIcon}
-      style={{ '--role-color': ROLE_ICON[role].color } as React.CSSProperties}
-      title={ROLE_ICON[role].tooltip}
-    >
-      <i className="material-symbols-outlined">{ROLE_ICON[role].icon}</i>
-    </span>
-  ) : null;
-
   return (
     <GridListItem
       textValue={effectiveTextValue}
@@ -258,8 +237,6 @@ export function GridListLayerItem<T extends { id: string | number }>({
                     {badge}
 
                     {titleBlock}
-
-                    {roleIcon}
 
                     <Heading>
                       <Button
@@ -299,8 +276,6 @@ export function GridListLayerItem<T extends { id: string | number }>({
               {badge}
 
               {titleBlock}
-
-              {roleIcon}
 
               <div className={styles.gridListItemHeaderRemoveLayerWrapper}>
                 <RemoveItemButton onPress={onRemove} />

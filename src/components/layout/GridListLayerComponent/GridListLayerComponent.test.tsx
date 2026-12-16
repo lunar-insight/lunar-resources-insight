@@ -90,58 +90,24 @@ describe('badge rendering', () => {
   })
 })
 
-// ─── Role icon ──────────────────────────────────────────────────────────────
-
-const ROLE_TOOLTIPS = {
-  Measured: 'Measured (direct instrument reading)',
-  Modeled: 'Modeled (derived by a model from an indirect signal)',
-  Estimated: 'Estimated (computed from other layers)',
-  Indicator: 'Indicator (proxy signal, not a real quantity)',
-} as const
-
-describe('role icon', () => {
-  it('renders no role icon when role is not provided', () => {
-    renderItem({ displayName: 'Global Geological Map' })
-
-    Object.values(ROLE_TOOLTIPS).forEach((tooltip) => {
-      expect(screen.queryByTitle(tooltip)).not.toBeInTheDocument()
-    })
-  })
-
-  it.each([
-    ['Measured', 'straighten'],
-    ['Modeled', 'model_training'],
-    ['Estimated', 'functions'],
-    ['Indicator', 'sensors'],
-  ] as const)('renders the %s icon with its own glyph and tooltip', (role, glyph) => {
-    renderItem({ displayName: 'Thorium Abundance · LP GRS', role })
-
-    const icon = screen.getByTitle(ROLE_TOOLTIPS[role])
-    expect(icon).toBeInTheDocument()
-    expect(icon).toHaveTextContent(glyph)
-  })
-})
-
 // ─── Row element order ──────────────────────────────────────────────────────
 // The row reads left to right: drag handle, visibility checkbox, badge, title
-// block, role icon, accordion trigger, remove button.
+// block, accordion trigger, remove button.
 
 function isBefore(a: Element, b: Element): boolean {
   return !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)
 }
 
 describe('row element order', () => {
-  it('places badge, title, role icon, accordion trigger and remove button in that order', () => {
+  it('places badge, title, accordion trigger and remove button in that order', () => {
     const { container } = renderItem({
       displayName: 'Thorium Abundance · LP GRS',
       element: 'thorium',
-      role: 'Measured',
       accordionContent: <div>Accordion content</div>,
     })
 
     const badge = container.querySelector('[class*="elBadge"]')
     const titleBlock = container.querySelector('[class*="gridListItemHeaderItemText"]')
-    const roleIconEl = screen.getByTitle(ROLE_TOOLTIPS.Measured)
     const accordionTrigger = container.querySelector('[class*="gridListItemHeaderAccordionHeader"]')
     const removeWrapper = container.querySelector('[class*="gridListItemHeaderRemoveLayerWrapper"]')
 
@@ -151,8 +117,7 @@ describe('row element order', () => {
     expect(removeWrapper).toBeTruthy()
 
     expect(isBefore(badge!, titleBlock!)).toBe(true)
-    expect(isBefore(titleBlock!, roleIconEl)).toBe(true)
-    expect(isBefore(roleIconEl, accordionTrigger!)).toBe(true)
+    expect(isBefore(titleBlock!, accordionTrigger!)).toBe(true)
     expect(isBefore(accordionTrigger!, removeWrapper!)).toBe(true)
   })
 })

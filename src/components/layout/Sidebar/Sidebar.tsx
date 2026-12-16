@@ -1,9 +1,8 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback } from 'react';
 import { useSidebarContext } from 'utils/context/SidebarContext';
 import { useLayerContext } from 'utils/context/LayerContext';
 import { layersConfig } from 'geoConfigExporter';
 import { GridListLayer, GridListLayerItem } from '../GridListLayerComponent/GridListLayerComponent';
-import { stacService, getStacRole, LayerRole } from 'services/StacService';
 import { Button, TooltipTrigger } from 'react-aria-components';
 import { ButtonTooltip } from 'components/layout/Tooltip/ButtonTooltip';
 import CloseButton from '../Button/CloseButton/CloseButton';
@@ -35,37 +34,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ width = 400 }) => {
     setVisibleEntries,
   );
 
-  const [layerRoles, setLayerRoles] = useState<Map<string, LayerRole | undefined>>(new Map());
-
-  useEffect(() => {
-    let cancelled = false;
-
-    const layersWithStac = selectedLayers
-      .map((layerId) => ({ layerId, stac: layersConfig.layers[layerId]?.stac }))
-      .filter((entry): entry is { layerId: string; stac: string } => !!entry.stac);
-
-    Promise.all(
-      layersWithStac.map(({ layerId, stac }) =>
-        stacService.fetchStacItem(stac).then((item) => [layerId, item] as const)
-      )
-    ).then((entries) => {
-      if (cancelled) return;
-
-      setLayerRoles((prev) => {
-        const next = new Map(prev);
-        entries.forEach(([layerId, item]) => {
-          next.set(layerId, item ? getStacRole(item.properties) : undefined);
-        });
-        return next;
-      });
-    });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [selectedLayers]);
-
-  // One row per entry. An entry with one map shows that map.
+  // One row per entry, named after the entry. Its maps are named in its panel.
   const entryItems = selectedEntries.map((entryId, index) => {
     const maps = selectedLayers.filter(layerId => entryOfLayer(layerId) === entryId);
     const layerId = maps[0];
@@ -77,11 +46,11 @@ export const Sidebar: React.FC<SidebarProps> = ({ width = 400 }) => {
     const prevCategory = prevLayerId && (layersConfig.layers[prevLayerId]?.category || dynamicLayerMetadata.get(prevLayerId)?.category);
     const isFirstOfNewCategory = !!prevLayerId && prevCategory !== category;
 
-    let displayName = config?.displayName || dynamicMeta?.displayName || layerId;
+    let displayName = config ? entryName(entryId) : dynamicMeta?.displayName || layerId;
     if (maps.length > 1) {
       const ticked = maps.filter(id => tickedLayers.has(id));
       const labels = [...new Set(ticked.map(id => mapLabelOf(id)))].join(', ');
-      displayName = `${entryName(entryId)} · ${ticked.length} of ${maps.length} maps${labels ? ` · ${labels}` : ''}`;
+      displayName = `${displayName} · ${ticked.length} of ${maps.length} maps${labels ? ` · ${labels}` : ''}`;
     }
 
     return {
@@ -92,7 +61,6 @@ export const Sidebar: React.FC<SidebarProps> = ({ width = 400 }) => {
       category,
       element: config?.element || dynamicMeta?.element,
       compound: config?.compound,
-      role: maps.length > 1 ? undefined : layerRoles.get(layerId),
       isFirstOfNewCategory
     };
   });
@@ -173,7 +141,6 @@ export const Sidebar: React.FC<SidebarProps> = ({ width = 400 }) => {
               category={item.category}
               element={item.element}
               compound={item.compound}
-              role={item.role}
               isFirstOfNewCategory={item.isFirstOfNewCategory}
               accordionContent={<EntryMaps entryId={item.id} maps={item.maps} />}
             >

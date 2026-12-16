@@ -86,6 +86,13 @@ describe('entryName', () => {
     expect(entryName('compound:feo')).toBe('Iron(II) oxide')
   })
 
+  it('names an element without its isotope or quantity, and keeps the name of an index', () => {
+    expect(entryName('chemical:radon')).toBe('Radon')
+    expect(mapName('radon222_lp_aps')).toBe('Rn-222 count rate (LP APS)')
+    expect(entryName('chemical:hydrogen')).toBe('Hydrogen')
+    expect(entryName('mg_number')).toBe('Mg# Magnesium Number')
+  })
+
   it('falls back to the display name, then to the id', () => {
     expect(entryName('lroc_wac_basemap')).toBe('LRO LROC WAC Global Mosaic (100m, June 2013)')
     const config: LayersConfig = { layers: { m: { filename: '', category: 'compound', compound: 'unknown' } } }

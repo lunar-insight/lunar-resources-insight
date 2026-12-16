@@ -226,23 +226,6 @@ $row-padding-right: 0.7rem;
   white-space: nowrap;
 }
 
-.roleIcon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  width: 1.4rem;
-  height: 1.4rem;
-  border-radius: 50%;
-  border: 1px solid var(--role-color);
-  background: transparent;
-  color: var(--role-color);
-
-  i {
-    font-size: 0.95rem;
-  }
-}
-
 .gridListItemHeaderAccordionHeader {
   background: none;
   border-top: none;

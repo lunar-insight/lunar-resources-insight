@@ -1,4 +1,4 @@
-import { act, render, screen, within } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
 const context = vi.hoisted(() => ({
@@ -11,17 +11,12 @@ const context = vi.hoisted(() => ({
   reorderLayers: vi.fn(),
   setVisibleEntries: vi.fn(),
 }))
-const stac = vi.hoisted(() => ({ pending: new Map<string, (item: unknown) => void>() }))
 const sidebar = vi.hoisted(() => ({ isSidebarOpen: true, closeSidebar: vi.fn() }))
 
 vi.mock('utils/context/SidebarContext', () => ({
   useSidebarContext: () => sidebar,
 }))
 vi.mock('utils/context/LayerContext', () => ({ useLayerContext: () => context }))
-vi.mock('services/StacService', () => ({
-  stacService: { fetchStacItem: (path: string) => new Promise(resolve => stac.pending.set(path, resolve)) },
-  getStacRole: (properties: { 'lri:role'?: string }) => properties['lri:role'],
-}))
 
 type Item = { id: string; maps: string[] }
 type ItemProps = {
@@ -29,7 +24,6 @@ type ItemProps = {
   layerId: string
   entryId?: string
   category?: string
-  role?: string
   isFirstOfNewCategory?: boolean
   accordionContent: React.ReactNode
   onRemove: () => void
@@ -46,12 +40,11 @@ vi.mock('../GridListLayerComponent/GridListLayerComponent', () => ({
       {items.map(item => <div key={item.id}>{children(item)}</div>)}
     </div>
   ),
-  GridListLayerItem: ({ children, layerId, entryId, category, role, isFirstOfNewCategory, accordionContent, onRemove }: ItemProps) => (
+  GridListLayerItem: ({ children, layerId, entryId, category, isFirstOfNewCategory, accordionContent, onRemove }: ItemProps) => (
     <div
       data-testid={layerId}
       data-entry={entryId}
       data-category={category}
-      data-role={role}
       data-first={isFirstOfNewCategory}
     >
       <span>{children}</span>
@@ -83,7 +76,6 @@ beforeEach(() => {
   context.removeEntry.mockReset()
   context.reorderLayers.mockReset()
   context.setVisibleEntries.mockReset()
-  stac.pending.clear()
   sidebar.isSidebarOpen = true
 })
 
@@ -109,7 +101,6 @@ describe('Sidebar', () => {
     expect(row).toHaveAttribute('data-entry', 'chemical:thorium')
     expect(row).toHaveTextContent('Thorium · 2 of 4 maps · Kaguya GRS, LP GRS')
     expect(row).toHaveTextContent(`Maps of chemical:thorium: ${THORIUM_MAPS.join()}`)
-    expect(row).not.toHaveAttribute('data-role')
   })
 
   it('names each ticked dataset once, and none when no map is ticked', () => {
@@ -122,18 +113,13 @@ describe('Sidebar', () => {
     expect(screen.getByText('Olivine · 0 of 2 maps')).toBeInTheDocument()
   })
 
-  it('gives a single map the row of its layer, with its role, and the panel of an entry', async () => {
+  it('names the row of a single map after its entry, with the panel of an entry', () => {
     list([['chemical:hydrogen', [HYDROGEN]]], [HYDROGEN])
     render(<Sidebar />)
     const row = screen.getByTestId(HYDROGEN)
     expect(row).not.toHaveAttribute('data-entry')
-    expect(row).toHaveTextContent('Hydrogen Abundance · LP NS (Lawrence 2022)')
+    expect(row.firstElementChild).toHaveTextContent(/^Hydrogen$/)
     expect(within(row).getByText(`Maps of chemical:hydrogen: ${HYDROGEN}`)).toBeInTheDocument()
-
-    await act(async () => stac.pending.get('lunar_prospector/lawrence2022/hydrogen_abundance/hydrogen_abundance_lawrence.json')!({
-      properties: { 'lri:role': 'Measured' },
-    }))
-    expect(row).toHaveAttribute('data-role', 'Measured')
   })
 
   it('names a layer without a configuration from its metadata, or by its id', () => {
@@ -176,22 +162,5 @@ describe('Sidebar', () => {
     render(<Sidebar />)
     await userEvent.click(screen.getByRole('button', { name: /Show All/ }))
     expect(context.setVisibleEntries).toHaveBeenCalledWith(new Set(['chemical:thorium']))
-  })
-
-  it('ignores records that arrive after the list changed', async () => {
-    list([['chemical:hydrogen', [HYDROGEN]]], [HYDROGEN])
-    const { rerender } = render(<Sidebar />)
-    const answer = [...stac.pending.values()][0]
-    list([['basalt', ['basalt']]], ['basalt'])
-    rerender(<Sidebar />)
-    await act(async () => answer({ properties: { 'lri:role': 'Measured' } }))
-    expect(screen.getByTestId('basalt')).not.toHaveAttribute('data-role')
-  })
-
-  it('leaves out the role of a layer without a record', async () => {
-    list([['chemical:hydrogen', [HYDROGEN]]], [HYDROGEN])
-    render(<Sidebar />)
-    await act(async () => [...stac.pending.values()][0](null))
-    expect(screen.getByTestId(HYDROGEN)).not.toHaveAttribute('data-role')
   })
 })

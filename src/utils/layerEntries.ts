@@ -42,13 +42,18 @@ export function mapsTickedAtOpening(entryId: string, config: LayersConfig = laye
   return marked.length > 0 ? marked : maps.slice(-1);
 }
 
-/** Name of an entry in its row, such as "Thorium" or "Iron(II) oxide". */
+/**
+ * Name of an entry in its row, such as "Thorium" or "Iron(II) oxide". An element
+ * is the first word of its display name, without the isotope: "Radon-222 Count
+ * Rate" is "Radon".
+ */
 export function entryName(entryId: string, config: LayersConfig = layersConfig): string {
   const layer = config.layers[mapsOfEntry(entryId, config).at(-1) ?? entryId];
   if (!layer) return entryId;
   const compound = COMPOUNDS.find(({ id }) => COMPOUND_LAYER_MAP[id]?.id === layer.compound);
   if (compound) return compound.name;
-  return (layer.displayName ?? entryId).split(' · ')[0].replace(/ Abundance$/, '');
+  const name = (layer.displayName ?? entryId).split(' · ')[0].replace(/ Abundance$/, '');
+  return layer.category === 'chemical' ? name.split(/[ -]/)[0] : name;
 }
 
 /** Label of a map, without its region. */
