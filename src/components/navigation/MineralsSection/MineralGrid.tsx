@@ -82,6 +82,8 @@ export const MineralGrid: React.FC<MineralGridProps> = ({
           className={styles.mineralGrid}
           layout="grid"
           selectionMode="multiple"
+          // Escape closes the menu and keeps the selection, which is the list of layers.
+          escapeKeyBehavior="none"
           selectedKeys={selectedMinerals}
           onSelectionChange={onSelectionChange}
           disabledKeys={disabledMinerals}
@@ -107,6 +109,8 @@ export const MineralGrid: React.FC<MineralGridProps> = ({
           className={styles.mineralGrid}
           layout="grid"
           selectionMode="multiple"
+          // Escape closes the menu and keeps the selection, which is the list of layers.
+          escapeKeyBehavior="none"
           selectedKeys={selectedMinerals}
           onSelectionChange={onSelectionChange}
           disabledKeys={disabledMinerals}
@@ -132,6 +136,8 @@ export const MineralGrid: React.FC<MineralGridProps> = ({
           className={styles.mineralGrid}
           layout="grid"
           selectionMode="multiple"
+          // Escape closes the menu and keeps the selection, which is the list of layers.
+          escapeKeyBehavior="none"
           selectedKeys={selectedMinerals}
           onSelectionChange={onSelectionChange}
           disabledKeys={disabledMinerals}

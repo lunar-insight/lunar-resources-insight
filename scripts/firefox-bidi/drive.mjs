@@ -21,6 +21,14 @@ const CONNECT_ATTEMPTS = 40;
 const CONNECT_INTERVAL_MS = 500;
 const DEFAULT_WAIT_FOR_TIMEOUT_MS = 60000;
 const DEFAULT_STEP_WAIT_MS = 700;
+const KEY_INTERVAL_MS = 80;
+
+// WebDriver's code points for the keys that type no character.
+const KEYS = {
+  Backspace: '', Tab: '', Enter: '', Shift: '', Control: '', Alt: '',
+  Escape: '', Space: ' ', PageUp: '', PageDown: '', End: '', Home: '',
+  ArrowLeft: '', ArrowUp: '', ArrowRight: '', ArrowDown: '', Delete: '',
+};
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
@@ -117,33 +125,80 @@ try {
     console.log(`  saved ${file}`);
   };
 
-  // Button 0 is the left button, 2 the right.
-  const click = ([x, y], button = 0) => send('input.performActions', {
+  const mouse = actions => send('input.performActions', {
     context,
-    actions: [{
-      type: 'pointer',
-      id: 'mouse',
-      parameters: { pointerType: 'mouse' },
-      actions: [
-        { type: 'pointerMove', x, y },
-        { type: 'pause', duration: 100 },
-        { type: 'pointerDown', button },
-        { type: 'pause', duration: 80 },
-        { type: 'pointerUp', button },
-      ],
-    }],
+    actions: [{ type: 'pointer', id: 'mouse', parameters: { pointerType: 'mouse' }, actions }],
   });
 
-  // Moves the mouse to [x, y] without a click, over the given milliseconds.
-  const move = ([x, y, duration = 0]) => send('input.performActions', {
-    context,
-    actions: [{
-      type: 'pointer',
-      id: 'mouse',
-      parameters: { pointerType: 'mouse' },
-      actions: [{ type: 'pointerMove', x, y, duration }],
-    }],
-  });
+  // A place is [x, y, ...] or the CSS selector of an element, read as its center.
+  const placeOf = async place => {
+    if (typeof place !== 'string') return place;
+    const { value } = await evaluate(`(() => {
+      const element = document.querySelector(${JSON.stringify(place)});
+      if (!element) return null;
+      element.scrollIntoView({ block: 'nearest' });
+      const { left, top, width, height } = element.getBoundingClientRect();
+      return JSON.stringify([Math.round(left + width / 2), Math.round(top + height / 2)]);
+    })()`);
+    if (!value) throw new Error(`No element matches: ${place}`);
+    return JSON.parse(value);
+  };
+
+  // Button 0 is the left button, 2 the right.
+  const click = async (place, button = 0) => {
+    const [x, y] = await placeOf(place);
+    await mouse([
+      { type: 'pointerMove', x, y },
+      { type: 'pause', duration: 100 },
+      { type: 'pointerDown', button },
+      { type: 'pause', duration: 80 },
+      { type: 'pointerUp', button },
+    ]);
+  };
+
+  // Moves the mouse without a click, over the given milliseconds.
+  const move = async place => {
+    const [x, y, duration = 0] = await placeOf(place);
+    await mouse([{ type: 'pointerMove', x, y, duration }]);
+  };
+
+  // Presses the left button at the first place and releases it at the second.
+  const drag = async ([from, to]) => {
+    const [startX, startY] = await placeOf(from);
+    const [x, y, duration = 500] = await placeOf(to);
+    await mouse([
+      { type: 'pointerMove', x: startX, y: startY },
+      { type: 'pause', duration: 100 },
+      { type: 'pointerDown', button: 0 },
+      { type: 'pause', duration: 80 },
+      { type: 'pointerMove', x, y, duration },
+      { type: 'pause', duration: 80 },
+      { type: 'pointerUp', button: 0 },
+    ]);
+  };
+
+  // Presses keys one after another, such as "Tab", "a" or "Shift+Tab".
+  const pressKeys = async keys => {
+    for (const combination of keys) {
+      const values = combination.split('+').map(name => {
+        const value = KEYS[name] ?? name;
+        if ([...value].length !== 1) throw new Error(`Unknown key: ${name}`);
+        return value;
+      });
+      await send('input.performActions', {
+        context,
+        actions: [{
+          type: 'key',
+          id: 'keyboard',
+          actions: [
+            ...values.map(value => ({ type: 'keyDown', value })),
+            ...values.reverse().map(value => ({ type: 'keyUp', value })),
+          ],
+        }],
+      });
+      await sleep(KEY_INTERVAL_MS);
+    }
+  };
 
   for (const page of plan.pages) {
     console.log(page.url);
@@ -173,6 +228,8 @@ try {
       if (step.click) await click(step.click);
       if (step.rightClick) await click(step.rightClick, 2);
       if (step.move) await move(step.move);
+      if (step.drag) await drag(step.drag);
+      if (step.keys) await pressKeys(step.keys);
       if (step.js) {
         const result = await evaluate(step.js);
         console.log(`  js: ${JSON.stringify(result.value ?? null)}`);

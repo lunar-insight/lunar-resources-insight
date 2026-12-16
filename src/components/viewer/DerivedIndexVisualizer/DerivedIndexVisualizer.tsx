@@ -98,7 +98,7 @@ export const DerivedIndexVisualizer: React.FC<DerivedIndexVisualizerProps> = ({
       const raw = layersConfig.layers[layerId]?.displayName ?? layerId;
       const displayName = raw.split('·')[0].trim();
       const position = normalizePosition(value, getRange(layerId));
-      const gradientUrl = colormapService.getGradientUrl(getLayerStyle(layerId)?.type ?? 'gray');
+      const gradientUrl = colormapService.getGradientUrl(getLayerStyle(layerId)?.colormap ?? 'gray');
       return [{ layerId, displayName, lowLabel: meta.lowLabel, highLabel: meta.highLabel, value, position, gradientUrl, isUnavailable: false }];
     });
 
@@ -107,7 +107,7 @@ export const DerivedIndexVisualizer: React.FC<DerivedIndexVisualizerProps> = ({
       if (!meta) return [];
       const raw = layersConfig.layers[layerId]?.displayName ?? layerId;
       const displayName = raw.split('·')[0].trim();
-      const gradientUrl = colormapService.getGradientUrl(getLayerStyle(layerId)?.type ?? 'gray');
+      const gradientUrl = colormapService.getGradientUrl(getLayerStyle(layerId)?.colormap ?? 'gray');
       const row: DerivedIndexRow = { layerId, displayName, lowLabel: meta.lowLabel, highLabel: meta.highLabel, value: null, position: null, gradientUrl, isUnavailable };
       return [row];
     };

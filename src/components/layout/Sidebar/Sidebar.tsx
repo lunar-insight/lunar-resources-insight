@@ -1,21 +1,14 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback } from 'react';
 import { useSidebarContext } from 'utils/context/SidebarContext';
 import { useLayerContext } from 'utils/context/LayerContext';
 import { layersConfig } from 'geoConfigExporter';
 import { GridListLayer, GridListLayerItem } from '../GridListLayerComponent/GridListLayerComponent';
-import { layerStatsService } from 'services/LayerStatsService';
-import { stacService, getStacRole, LayerRole } from 'services/StacService';
-import LayerGradientSelect from 'components/ui/LayerGradientSelect/LayerGradientSelect';
-import { ColorRampSlider } from '../Slider/ColorRampSlider/ColorRampSlider';
-import OpacitySlider from '../Slider/OpacitySlider/OpacitySlider';
-import { RangeFilterCheckbox } from '../Checkbox/RangeFilterCheckbox/RangeFilterCheckbox';
-import { GradientLockCheckbox } from '../Checkbox/GradientLockCheckbox/GradientLockCheckbox';
 import { Button, TooltipTrigger } from 'react-aria-components';
 import { ButtonTooltip } from 'components/layout/Tooltip/ButtonTooltip';
 import CloseButton from '../Button/CloseButton/CloseButton';
-import { VariantSelector } from 'components/ui/VariantSelector/VariantSelector';
 import { useLayerBulkVisibility } from './useLayerBulkVisibility';
-import { DERIVED_INDEX_BY_LAYER_ID } from 'components/navigation/submenu/DerivedIndices/data';
+import { EntryMaps } from '../EntryMaps/EntryMaps';
+import { entryName, entryOfLayer, mapLabelOf } from 'utils/layerEntries';
 import styles from './Sidebar.module.scss';
 
 interface SidebarProps {
@@ -26,113 +19,59 @@ export const Sidebar: React.FC<SidebarProps> = ({ width = 400 }) => {
   const { isSidebarOpen, closeSidebar } = useSidebarContext();
   const {
     selectedLayers,
-    visibleLayers,
+    selectedEntries,
+    tickedLayers,
+    visibleEntries,
     dynamicLayerMetadata,
-    removeLayer,
+    removeEntry,
     reorderLayers,
-    updateRampValues,
-    updateLayerOpacity,
-    setBulkLayerVisibility,
-    statsVersion: _statsVersion,
+    setVisibleEntries,
   } = useLayerContext();
 
   const { showAll, hideAll } = useLayerBulkVisibility(
-    selectedLayers,
-    visibleLayers,
-    setBulkLayerVisibility,
+    selectedEntries,
+    visibleEntries,
+    setVisibleEntries,
   );
 
-  const debounceTimeoutRef = useRef<NodeJS.Timeout | null>(null);
-
-  const [layerRoles, setLayerRoles] = useState<Map<string, LayerRole | undefined>>(new Map());
-
-  useEffect(() => {
-    let cancelled = false;
-
-    const layersWithStac = selectedLayers
-      .map((layerId) => ({ layerId, stac: layersConfig.layers[layerId]?.stac }))
-      .filter((entry): entry is { layerId: string; stac: string } => !!entry.stac);
-
-    Promise.all(
-      layersWithStac.map(({ layerId, stac }) =>
-        stacService.fetchStacItem(stac).then((item) => [layerId, item] as const)
-      )
-    ).then((entries) => {
-      if (cancelled) return;
-
-      setLayerRoles((prev) => {
-        const next = new Map(prev);
-        entries.forEach(([layerId, item]) => {
-          next.set(layerId, item ? getStacRole(item.properties) : undefined);
-        });
-        return next;
-      });
-    });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [selectedLayers]);
-
-  // Layer ID to items
-  const layerItems = selectedLayers.map((layerId, index) => {
+  // One row per entry, named after the entry. Its maps are named in its panel.
+  const entryItems = selectedEntries.map((entryId, index) => {
+    const maps = selectedLayers.filter(layerId => entryOfLayer(layerId) === entryId);
+    const layerId = maps[0];
     const config = layersConfig.layers[layerId];
     const dynamicMeta = dynamicLayerMetadata.get(layerId);
+    const category = config?.category || dynamicMeta?.category;
 
-    // Detect category change
-    const prevLayerId = index > 0 ? selectedLayers[index - 1] : null;
-    let isFirstOfNewCategory = false;
+    const prevLayerId = index > 0 ? selectedLayers.find(id => entryOfLayer(id) === selectedEntries[index - 1]) : undefined;
+    const prevCategory = prevLayerId && (layersConfig.layers[prevLayerId]?.category || dynamicLayerMetadata.get(prevLayerId)?.category);
+    const isFirstOfNewCategory = !!prevLayerId && prevCategory !== category;
 
-    if (prevLayerId) {
-      const prevConfig = layersConfig.layers[prevLayerId];
-      const prevDynamicMeta = dynamicLayerMetadata.get(prevLayerId);
-      const prevCategory = prevConfig?.category || prevDynamicMeta?.category;
-      const currentCategory = config?.category || dynamicMeta?.category;
-      isFirstOfNewCategory = prevCategory !== currentCategory;
+    let displayName = config ? entryName(entryId) : dynamicMeta?.displayName || layerId;
+    if (maps.length > 1) {
+      const ticked = maps.filter(id => tickedLayers.has(id));
+      const labels = [...new Set(ticked.map(id => mapLabelOf(id)))].join(', ');
+      displayName = `${displayName} · ${ticked.length} of ${maps.length} maps${labels ? ` · ${labels}` : ''}`;
     }
 
     return {
-      id: layerId,
-      displayName: config?.displayName || dynamicMeta?.displayName || layerId,
-      category: config?.category || dynamicMeta?.category,
+      id: entryId,
+      layerId,
+      maps,
+      displayName,
+      category,
       element: config?.element || dynamicMeta?.element,
       compound: config?.compound,
-      role: layerRoles.get(layerId),
       isFirstOfNewCategory
     };
   });
 
-  const handleReorder = (newItems: typeof layerItems) => {
-    const newLayerIds = newItems.map(item => item.id);
-    reorderLayers(newLayerIds);
-  };
-
-  const debouncedUpdateRampValues = useCallback((layerId: string, values: number[]) => {
-    if (debounceTimeoutRef.current) {
-      clearTimeout(debounceTimeoutRef.current);
-    }
-
-    debounceTimeoutRef.current = setTimeout(() => {
-      if (values.length === 2) {
-        updateRampValues(layerId, values[0], values[1]);
-      }
-      debounceTimeoutRef.current = null;
-    }, 300);
-  }, [updateRampValues]);
-  
-
-  const handleRampValueChange = (layerId: string, values: number[]) => {
-    debouncedUpdateRampValues(layerId, values);
-  };
-
-  const handleOpacityChange = (layerId: string, value: number) => {
-    const opacityValue = value / 100;
-    updateLayerOpacity(layerId, opacityValue);
+  const handleReorder = (newItems: typeof entryItems) => {
+    reorderLayers(newItems.flatMap(item => item.maps));
   };
 
   const handleRemoveAll = useCallback(() => {
-    selectedLayers.forEach(layerId => removeLayer(layerId));
-  }, [selectedLayers, removeLayer]);
+    selectedEntries.forEach(entryId => removeEntry(entryId));
+  }, [selectedEntries, removeEntry]);
 
   return (
     <div
@@ -180,7 +119,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ width = 400 }) => {
 
       <div className={styles.content}>
         <GridListLayer
-          items={layerItems}
+          items={entryItems}
           aria-label='Layer Selection'
           selectionMode="none"
           onReorder={handleReorder}
@@ -192,89 +131,22 @@ export const Sidebar: React.FC<SidebarProps> = ({ width = 400 }) => {
             </>
           }
         >
-          {(item) => {
-            const layerId = item.id;
-            const stats = layerStatsService.getLayerStats(layerId);
-
-            let sliderMinValue, sliderMaxValue, sliderStep;
-
-            if (stats.loaded) {
-              const range = stats.max - stats.min;
-              sliderMinValue = stats.min;
-              sliderMaxValue = stats.max;
-              sliderStep = Math.max(range / 1000, 0.001); // Minimum of 0.001
-            } else {
-              // Default value if stats are not loaded
-              sliderMinValue = 0;
-              sliderMaxValue = 100;
-              sliderStep = 0.001;
-            }
-
-            return (
-              <GridListLayerItem
-                key={item.id}
-                textValue={item.displayName}
-                onRemove={() => removeLayer(layerId)}
-                layerId={layerId}
-                category={item.category}
-                element={item.element}
-                compound={item.compound}
-                role={item.role}
-                isFirstOfNewCategory={item.isFirstOfNewCategory}
-                accordionContent={
-                  <div className={styles.accordionContent}>
-                    <VariantSelector layerId={layerId} />
-                    <LayerGradientSelect layerId={layerId}/>
-
-                    {(() => {
-                      const labels = layersConfig.layers[layerId]?.isDerivedIndex
-                        ? DERIVED_INDEX_BY_LAYER_ID[layerId]
-                        : undefined;
-                      if (!labels) return null;
-                      return (
-                        <div className={styles.interpretationBar}>
-                          <span className={styles.interpretationLabel}>{labels.lowLabel}</span>
-                          <span className={styles.interpretationArrow}>{'◄' + '─'.repeat(20) + '►'}</span>
-                          <span className={styles.interpretationLabel}>{labels.highLabel}</span>
-                        </div>
-                      );
-                    })()}
-
-                    <div className={styles.rampContainer}>
-                      {stats.loaded ? (
-                        <ColorRampSlider
-                          label="Color Ramp Values"
-                          defaultValue={[stats.min, stats.max]}
-                          minValue={sliderMinValue}
-                          maxValue={sliderMaxValue}
-                          absoluteMin={stats.min}
-                          absoluteMax={stats.max}
-                          step={sliderStep}
-                          thumbLabels={['Min', 'Max']}
-                          onChange={(values) => handleRampValueChange(layerId, values as number[])}
-                        />
-                      ) : (
-                        <div>Layer statistics not loaded, remove and re-add the element map...</div>
-                      )}
-                      <RangeFilterCheckbox layerId={layerId} />
-                      <GradientLockCheckbox layerId={layerId} />
-                    </div>
-
-                    <OpacitySlider
-                      label="Layer Opacity"
-                      defaultValue={100}
-                      minValue={0}
-                      maxValue={100}
-                      step={1}
-                      onChange={(value) => handleOpacityChange(layerId, value as number)}
-                    />
-                  </div>
-                }  
-              >
-                {item.displayName}
+          {(item) => (
+            <GridListLayerItem
+              key={item.id}
+              textValue={item.displayName}
+              onRemove={() => removeEntry(item.id)}
+              layerId={item.layerId}
+              entryId={item.maps.length > 1 ? item.id : undefined}
+              category={item.category}
+              element={item.element}
+              compound={item.compound}
+              isFirstOfNewCategory={item.isFirstOfNewCategory}
+              accordionContent={<EntryMaps entryId={item.id} maps={item.maps} />}
+            >
+              {item.displayName}
             </GridListLayerItem>
-            );
-          }}
+          )}
         </GridListLayer>
       </div>
     </div>

@@ -1,4 +1,4 @@
-import React, { ReactNode } from 'react';
+import React, { ReactNode, useLayoutEffect, useRef, useState } from 'react';
 import {
   GridListItemProps, GridListProps,
   Button, GridList, GridListItem, useDragAndDrop,
@@ -8,15 +8,8 @@ import styles from './GridListLayerComponent.module.scss';
 import RemoveItemButton from '../Button/RemoveItemButton/RemoveItemButton';
 import { LayerVisibilityCheckbox } from '../Checkbox/LayerVisibilityCheckbox/LayerVisibilityCheckbox';
 import { useLayerContext } from 'utils/context/LayerContext';
+import { entryOfLayer } from 'utils/layerEntries';
 import { elementToAccentColor, elementToSymbol, compoundToAccentColor, compoundToFormula } from 'utils/colorUtils';
-import { LayerRole } from 'services/StacService';
-
-const ROLE_ICON: Record<LayerRole, { icon: string; color: string; tooltip: string }> = {
-  Measured: { icon: 'straighten', color: 'hsl(120, 45%, 62%)', tooltip: 'Measured (direct instrument reading)' },
-  Modeled: { icon: 'model_training', color: 'hsl(250, 62%, 75%)', tooltip: 'Modeled (derived by a model from an indirect signal)' },
-  Estimated: { icon: 'functions', color: 'hsl(330, 45%, 72%)', tooltip: 'Estimated (computed from other layers)' },
-  Indicator: { icon: 'sensors', color: 'hsl(173, 60%, 50%)', tooltip: 'Indicator (proxy signal, not a real quantity)' },
-};
 
 interface GridListLayerProps<T extends { id: string | number }> extends Omit<GridListProps<T>, 'children'> {
   items: T[];
@@ -33,7 +26,44 @@ interface GridListLayerItemProps<T> extends Omit<GridListItemProps, 'children'> 
   element?: string;
   compound?: string;
   isFirstOfNewCategory?: boolean;
-  role?: LayerRole;
+  /** The row stands for this entry with several maps: its eye shows and hides the entry. */
+  entryId?: string;
+}
+
+/** The element `step` places from `el` among its siblings that match `selector`. */
+function sibling(el: Element, selector: string, step: -1 | 1): HTMLElement | undefined {
+  const all = [...el.parentElement!.children].filter(child => child.matches(selector));
+  return all[all.indexOf(el) + step] as HTMLElement | undefined;
+}
+
+/**
+ * Keys inside the rows, read before the rows: a row takes the arrow keys before
+ * anything inside it. A slider keeps its arrow keys. Up and Down on the handle of
+ * a map move the map; elsewhere on a map they go to the map above or below. Up on
+ * the first map goes to the row of its entry, Down on the last to the next row.
+ */
+export function handleNestedKeys(e: React.KeyboardEvent, moveMap: (layer: string, step: -1 | 1) => void) {
+  const target = e.target as HTMLElement;
+  if (!e.key.startsWith('Arrow')) return;
+  // The browser changes the value of the slider.
+  if (target.matches('input[type="range"]')) {
+    e.stopPropagation();
+    return;
+  }
+  const step = ({ ArrowUp: -1, ArrowDown: 1 } as Record<string, -1 | 1>)[e.key];
+  const line = target.closest<HTMLElement>('[data-map]');
+  if (!step || !line) return;
+  e.stopPropagation();
+  e.preventDefault();
+  if (target.hasAttribute('data-map-handle')) {
+    moveMap(line.dataset.map!, step);
+    // The line has moved, which takes the focus away from its handle.
+    requestAnimationFrame(() => target.focus());
+    return;
+  }
+  const row = line.parentElement!.closest<HTMLElement>('[role="row"]');
+  const pastEdge = row && step === 1 ? sibling(row, '[role="row"]', 1) : row;
+  (sibling(line, '[data-map]', step) ?? pastEdge)?.focus();
 }
 
 export function GridListLayer<T extends { id: string | number }>({
@@ -43,6 +73,7 @@ export function GridListLayer<T extends { id: string | number }>({
   centerText,
   ...props
 }: GridListLayerProps<T>) {
+  const { moveMap } = useLayerContext();
 
   const dragAndDropHooks = useDragAndDrop({
 
@@ -108,7 +139,7 @@ export function GridListLayer<T extends { id: string | number }>({
   });
 
   return (
-    <div className={styles.gridListLayerComponent}>
+    <div className={styles.gridListLayerComponent} onKeyDownCapture={e => handleNestedKeys(e, moveMap)}>
 
       <GridList
         {...props}
@@ -124,6 +155,53 @@ export function GridListLayer<T extends { id: string | number }>({
   );
 }
 
+/** Builds its content only while open, and keeps it until the panel has closed, so the two shrink together. */
+function AccordionPanel({ isExpanded, children }: { isExpanded: boolean; children: ReactNode }) {
+  const [isBuilt, setBuilt] = useState(isExpanded);
+  if (isExpanded && !isBuilt) setBuilt(true);
+
+  // A closing panel shrinks from its height on screen: from the max-height of an open panel,
+  // it would stay still until the max-height passes below that height.
+  const ref = useRef<HTMLDivElement>(null);
+  const wasExpanded = useRef(isExpanded);
+  useLayoutEffect(() => {
+    const panel = ref.current!;
+    if (wasExpanded.current && !isExpanded) {
+      const height = panel.getBoundingClientRect().height;
+      panel.style.transitionProperty = 'opacity';
+      panel.style.maxHeight = `${height}px`;
+      getComputedStyle(panel).maxHeight;
+      panel.style.transitionProperty = '';
+      panel.style.maxHeight = '';
+    }
+    wasExpanded.current = isExpanded;
+  }, [isExpanded]);
+
+  // React gives propertyName to transitionend only: both read it from the native event.
+  const isClosingEvent = (e: React.SyntheticEvent) =>
+    !isExpanded && e.target === e.currentTarget && (e.nativeEvent as TransitionEvent).propertyName === 'max-height';
+  const onTransitionEnd = (e: React.SyntheticEvent) => {
+    if (isClosingEvent(e)) setBuilt(false);
+  };
+  // A cancelled transition sends no transitionend: a panel with no height left drops its content.
+  const onTransitionCancel = (e: React.SyntheticEvent<HTMLDivElement>) => {
+    if (isClosingEvent(e) && e.currentTarget.offsetHeight === 0) setBuilt(false);
+  };
+
+  return (
+    <DisclosurePanel
+      ref={ref}
+      className={`${styles.gridListItemAccordionContentWrapper} ${isExpanded ? styles.expanded : ''}`}
+      onTransitionEnd={onTransitionEnd}
+      onTransitionCancel={onTransitionCancel}
+    >
+      <div className={styles.gridListItemAccordionContentWrapperMain}>
+        {isBuilt && children}
+      </div>
+    </DisclosurePanel>
+  );
+}
+
 export function GridListLayerItem<T extends { id: string | number }>({
   children,
   accordionContent,
@@ -134,10 +212,17 @@ export function GridListLayerItem<T extends { id: string | number }>({
   element,
   compound,
   isFirstOfNewCategory,
-  role,
+  entryId,
   ...props
 }: GridListLayerItemProps<T> & { textValue: string; layerId: string }) {
-  const { visibleLayers, toggleLayerVisibility } = useLayerContext();
+  const { visibleLayers, visibleEntries, toggleEntryVisibility, setLayerTicked } = useLayerContext();
+  const isVisible = entryId ? visibleEntries.has(entryId) : visibleLayers.has(layerId);
+  // The eye of a single map draws it, ticking it if needed, and hides its entry without unticking it.
+  const toggleVisible = () => {
+    if (entryId) toggleEntryVisibility(entryId);
+    else if (isVisible) toggleEntryVisibility(entryOfLayer(layerId));
+    else setLayerTicked(layerId, true);
+  };
 
   const effectiveTextValue = textValue || (typeof children === 'string' ? children : String(layerId));
 
@@ -172,16 +257,6 @@ export function GridListLayerItem<T extends { id: string | number }>({
     </div>
   );
 
-  const roleIcon = role ? (
-    <span
-      className={styles.roleIcon}
-      style={{ '--role-color': ROLE_ICON[role].color } as React.CSSProperties}
-      title={ROLE_ICON[role].tooltip}
-    >
-      <i className="material-symbols-outlined">{ROLE_ICON[role].icon}</i>
-    </span>
-  ) : null;
-
   return (
     <GridListItem
       textValue={effectiveTextValue}
@@ -204,16 +279,11 @@ export function GridListLayerItem<T extends { id: string | number }>({
               {({ isExpanded }) => (
                 <>
                   <div className={styles.gridListItemHeader}>
-                    <LayerVisibilityCheckbox
-                      isSelected={visibleLayers.has(layerId)}
-                      onChange={() => toggleLayerVisibility(layerId)}
-                    />
+                    <LayerVisibilityCheckbox isSelected={isVisible} onChange={toggleVisible} />
 
                     {badge}
 
                     {titleBlock}
-
-                    {roleIcon}
 
                     <Heading>
                       <Button
@@ -234,30 +304,17 @@ export function GridListLayerItem<T extends { id: string | number }>({
                     </div>
                   </div>
 
-                  <DisclosurePanel
-                    className={`${styles.gridListItemAccordionContentWrapper} ${
-                      isExpanded ? styles.expanded : ''
-                    }`}
-                  >
-                    <div className={styles.gridListItemAccordionContentWrapperMain}>
-                      {accordionContent}
-                    </div>
-                  </DisclosurePanel>
+                  <AccordionPanel isExpanded={isExpanded}>{accordionContent}</AccordionPanel>
                 </>
               )}
             </Disclosure>
           ) : (
             <div className={styles.gridListItemHeader}>
-              <LayerVisibilityCheckbox
-                isSelected={visibleLayers.has(layerId)}
-                onChange={() => toggleLayerVisibility(layerId)}
-              />
+              <LayerVisibilityCheckbox isSelected={isVisible} onChange={toggleVisible} />
 
               {badge}
 
               {titleBlock}
-
-              {roleIcon}
 
               <div className={styles.gridListItemHeaderRemoveLayerWrapper}>
                 <RemoveItemButton onPress={onRemove} />

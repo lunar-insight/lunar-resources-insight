@@ -7,6 +7,7 @@ import { Element } from 'constants/periodicTableData';
 import Compound from '../submenu/Compound/Compound';
 import DerivedIndices from '../submenu/DerivedIndices/DerivedIndices';
 import { useLayerContext } from 'utils/context/LayerContext';
+import { entryOfLayer } from 'utils/layerEntries';
 import { layersConfig } from 'geoConfigExporter';
 import { pointValueService } from 'services/PointValueService';
 import { useScannerContext } from 'utils/context/ScannerContext';
@@ -50,7 +51,7 @@ const ChemistrySection: React.FC = () => {
   };
 
   const boundaryRef = useBoundaryRef();
-  const { addLayer, removeLayer, selectedLayers } = useLayerContext();
+  const { addEntry, removeEntry, selectedLayers, tickedLayers } = useLayerContext();
   const { registerModal, unregisterModal } = useZIndex();
   const { viewer } = useViewer();
   const {
@@ -81,6 +82,17 @@ const ChemistrySection: React.FC = () => {
     [selectedLayers]
   );
 
+  // The scanners read the ticked maps.
+  const scannedLayerIds = useMemo(() => {
+    const ticked = (ids: string[]) => ids.filter(id => tickedLayers.has(id));
+    return {
+      chemical: ticked(selectedChemicalLayerIds),
+      compound: ticked(selectedCompoundLayerIds),
+      derivedIndex: ticked(selectedDerivedIndexLayerIds),
+      mineral: ticked(selectedMineralLayerIds),
+    };
+  }, [tickedLayers, selectedChemicalLayerIds, selectedCompoundLayerIds, selectedDerivedIndexLayerIds, selectedMineralLayerIds]);
+
   const selectedElements = useMemo(() => {
     const atomicNumbers = new Set<number>();
     selectedChemicalLayerIds.forEach(layerId => {
@@ -102,14 +114,14 @@ const ChemistrySection: React.FC = () => {
   // open windows contribute layers.
   useEffect(() => {
     pointValueService.setSelectedLayers([
-      ...(showElementScanner ? selectedChemicalLayerIds : []),
-      ...(showCompoundScanner ? selectedCompoundLayerIds : []),
-      ...(showDerivedIndexScanner ? selectedDerivedIndexLayerIds : []),
-      ...(showMineralScanner ? selectedMineralLayerIds : []),
+      ...(showElementScanner ? scannedLayerIds.chemical : []),
+      ...(showCompoundScanner ? scannedLayerIds.compound : []),
+      ...(showDerivedIndexScanner ? scannedLayerIds.derivedIndex : []),
+      ...(showMineralScanner ? scannedLayerIds.mineral : []),
     ]);
   }, [
     showElementScanner, showCompoundScanner, showDerivedIndexScanner, showMineralScanner,
-    selectedChemicalLayerIds, selectedCompoundLayerIds, selectedDerivedIndexLayerIds, selectedMineralLayerIds,
+    scannedLayerIds,
   ]);
 
   useEffect(() => {
@@ -137,25 +149,25 @@ const ChemistrySection: React.FC = () => {
       }
       if (showElementScanner) {
         const elementVals = Object.fromEntries(
-          Object.entries(data.values).filter(([id]) => selectedChemicalLayerIds.includes(id))
+          Object.entries(data.values).filter(([id]) => scannedLayerIds.chemical.includes(id))
         );
         setHoverValues(elementVals);
       }
       if (showCompoundScanner) {
         const compoundVals = Object.fromEntries(
-          Object.entries(data.values).filter(([id]) => selectedCompoundLayerIds.includes(id))
+          Object.entries(data.values).filter(([id]) => scannedLayerIds.compound.includes(id))
         );
         setCompoundHoverValues(compoundVals);
       }
       if (showDerivedIndexScanner) {
         const derivedIndexVals = Object.fromEntries(
-          Object.entries(data.values).filter(([id]) => selectedDerivedIndexLayerIds.includes(id))
+          Object.entries(data.values).filter(([id]) => scannedLayerIds.derivedIndex.includes(id))
         );
         setDerivedIndexHoverValues(derivedIndexVals);
       }
       if (showMineralScanner) {
         const mineralVals = Object.fromEntries(
-          Object.entries(data.values).filter(([id]) => selectedMineralLayerIds.includes(id))
+          Object.entries(data.values).filter(([id]) => scannedLayerIds.mineral.includes(id))
         );
         setMineralHoverValues(mineralVals);
       }
@@ -163,7 +175,7 @@ const ChemistrySection: React.FC = () => {
     return unsubscribe;
   }, [
     showElementScanner, showCompoundScanner, showDerivedIndexScanner, showMineralScanner,
-    selectedChemicalLayerIds, selectedCompoundLayerIds, selectedDerivedIndexLayerIds, selectedMineralLayerIds,
+    scannedLayerIds,
   ]);
 
   // Auto close element scanner when all elements are deselected while scanner is open
@@ -230,30 +242,18 @@ const ChemistrySection: React.FC = () => {
 
   const handleElementSelection = (element: Element) => {
     const elementName = element.name.toLowerCase();
-    const availableLayers = Object.entries(layersConfig.layers)
-      .filter(([_, config]) =>
-        config.category === 'chemical' &&
-        config.element === elementName
-      );
+    const layerId = Object.keys(layersConfig.layers).find(id => {
+      const config = layersConfig.layers[id];
+      return config.category === 'chemical' && config.element === elementName;
+    });
 
-    if (availableLayers.length === 0) {
+    if (!layerId) {
       console.warn(`No layers found for element ${element.name}`);
       return;
     }
 
-    const elementSelected = selectedElements.has(element.atomicNumber);
-
-    if (!elementSelected) {
-      // Add every layer available for that element
-      availableLayers.forEach(([layerId, _]) => {
-        addLayer(layerId);
-      });
-    } else {
-      // Delete layers from that element
-      availableLayers.forEach(([layerId, _]) => {
-        removeLayer(layerId);
-      });
-    }
+    if (selectedElements.has(element.atomicNumber)) removeEntry(entryOfLayer(layerId));
+    else addEntry(entryOfLayer(layerId));
   };
 
   const renderCompoundBoxContent = () => {
@@ -263,8 +263,8 @@ const ChemistrySection: React.FC = () => {
 
     const presentIds = new Set(Object.keys(compoundHoverValues));
     const unavailableIds = new Set(unavailableLayerIds);
-    const nodataLayerIds = selectedCompoundLayerIds.filter(id => !presentIds.has(id) && !unavailableIds.has(id));
-    const unavailableIdsForPanel = selectedCompoundLayerIds.filter(id => unavailableIds.has(id));
+    const nodataLayerIds = scannedLayerIds.compound.filter(id => !presentIds.has(id) && !unavailableIds.has(id));
+    const unavailableIdsForPanel = scannedLayerIds.compound.filter(id => unavailableIds.has(id));
 
     return (
       <ResourceBarsVisualizer
@@ -295,8 +295,8 @@ const ChemistrySection: React.FC = () => {
 
     const presentIds = new Set(Object.keys(derivedIndexHoverValues));
     const unavailableIds = new Set(unavailableLayerIds);
-    const nodataLayerIds = selectedDerivedIndexLayerIds.filter(id => !presentIds.has(id) && !unavailableIds.has(id));
-    const unavailableIdsForPanel = selectedDerivedIndexLayerIds.filter(id => unavailableIds.has(id));
+    const nodataLayerIds = scannedLayerIds.derivedIndex.filter(id => !presentIds.has(id) && !unavailableIds.has(id));
+    const unavailableIdsForPanel = scannedLayerIds.derivedIndex.filter(id => unavailableIds.has(id));
 
     return (
       <DerivedIndexVisualizer
@@ -315,8 +315,8 @@ const ChemistrySection: React.FC = () => {
 
     const presentIds = new Set(Object.keys(mineralHoverValues));
     const unavailableIds = new Set(unavailableLayerIds);
-    const nodataLayerIds = selectedMineralLayerIds.filter(id => !presentIds.has(id) && !unavailableIds.has(id));
-    const unavailableIdsForPanel = selectedMineralLayerIds.filter(id => unavailableIds.has(id));
+    const nodataLayerIds = scannedLayerIds.mineral.filter(id => !presentIds.has(id) && !unavailableIds.has(id));
+    const unavailableIdsForPanel = scannedLayerIds.mineral.filter(id => unavailableIds.has(id));
 
     return (
       <ResourceBarsVisualizer
@@ -338,8 +338,8 @@ const ChemistrySection: React.FC = () => {
 
     const presentIds = new Set(Object.keys(hoverValues));
     const unavailableIds = new Set(unavailableLayerIds);
-    const nodataLayerIds = selectedChemicalLayerIds.filter(id => !presentIds.has(id) && !unavailableIds.has(id));
-    const unavailableIdsForPanel = selectedChemicalLayerIds.filter(id => unavailableIds.has(id));
+    const nodataLayerIds = scannedLayerIds.chemical.filter(id => !presentIds.has(id) && !unavailableIds.has(id));
+    const unavailableIdsForPanel = scannedLayerIds.chemical.filter(id => unavailableIds.has(id));
 
     return (
       <ResourceBarsVisualizer

@@ -1,9 +1,9 @@
 # Firefox BiDi driver
 
 Controls a headless Firefox from a JSON plan: open a page, wait until it is
-ready, run JavaScript, click and take screenshots. It uses WebDriver BiDi, a
-protocol built into Firefox, so it needs nothing beyond Firefox and Node 22 or
-later. Adding the app helpers to a plan takes Python 3.
+ready, run JavaScript, use the mouse and the keyboard, and take screenshots. It
+uses WebDriver BiDi, a protocol built into Firefox, so it needs nothing beyond
+Firefox and Node 22 or later. Adding the app helpers to a plan takes Python 3.
 
 `firefox --screenshot` takes one picture as soon as the page loads and cannot
 click. Use this driver when a page loads data or draws after loading, or when a
@@ -54,10 +54,12 @@ times out.
 | `width`, `height` | Page size in pixels, 1400 × 900 by default. |
 | `waitFor` | JavaScript expression, checked every 200 ms until it is true. The run fails if it is still false after `waitForTimeout` milliseconds (60000 by default). |
 | `delay` | Milliseconds to wait after `waitFor`. In the app the buttons appear before the globe has loaded, so a click on the globe needs a delay. |
-| `steps` | Run one after another. A step can hold any of `click`, `rightClick`, `move`, `js`, `wait` and `shot`, done in that order. |
-| `click` | A mouse click at `[x, y]`, in pixels from the top left of the page. It works on canvases such as the Cesium globe, which ignore `element.click()`. |
+| `steps` | Run one after another. A step can hold any of `click`, `rightClick`, `move`, `drag`, `keys`, `js`, `wait` and `shot`, done in that order. |
+| `click` | A mouse click at a place: `[x, y]`, in pixels from the top left of the page, or a CSS selector, which stands for the center of the first element it matches. It works on canvases such as the Cesium globe, which ignore `element.click()`. |
 | `rightClick` | The same with the right button, which opens the globe menu. |
-| `move` | Moves the mouse to `[x, y]` without a click, in a straight line over an optional third value in milliseconds. The step waits for the move to end. |
+| `move` | Moves the mouse to a place without a click, in a straight line over an optional third value in milliseconds: `[x, y, 500]`. The step waits for the move to end. |
+| `drag` | Presses the left button at one place and releases it at another: `[from, to]`, such as `["[role=slider]", [300, 200]]`. It works on sliders and the globe. On a draggable element the native drag starts and fires `dragover` along the way, but Firefox's WebDriver ends it on release without a `drop`, so a draggable row does not move. |
+| `keys` | Keys pressed one after another, such as `["Tab", "Shift+Tab", "ArrowDown", "Enter", "a"]`. They go to the element with the focus. |
 | `js` | JavaScript run in the page. The script waits for a returned promise and prints the result. |
 | `wait` | Milliseconds to wait after the step's click and JavaScript, 700 by default. |
 | `shot` | Path of a screenshot, relative to the folder the script runs from. A `shot` on the page itself is taken after all its steps. |
@@ -87,6 +89,7 @@ node scripts/firefox-bidi/drive.mjs <out.json>
 | `sleep(ms)`, `until(test, timeoutMs)` | Waits a time, or until `test()` returns a truthy value (null after the timeout). |
 | `contextValue(test)` | The first React context value that passes `test`. |
 | `viewer()`, `features()`, `inspectorStore()` | The Cesium viewer, the features list and the Inspector store. |
+| `layers()`, `globeLayers()` | The Layer Management state and its actions, and the layers Cesium draws, the top one first: file, `show`, `alpha`, colormap, range, and whether values are filtered. |
 | `lookAt(lon, lat, heightM)` | Camera above a point, looking straight down. |
 | `placeAt(lon, lat, x, y)` | Moves the camera until that point shows at page pixel `x`, `y`, for example to draw around a pole with `click` steps. |
 | `groundAt(x, y)` | Longitude and latitude under a page pixel. |

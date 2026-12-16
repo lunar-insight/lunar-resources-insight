@@ -6,8 +6,11 @@ import MineralsSection from './MineralsSection'
 
 const layerContext = vi.hoisted(() => ({
   selectedLayers: [] as string[],
+  selectedEntries: [] as string[],
   addLayer: vi.fn(),
+  addEntry: vi.fn(),
   removeLayer: vi.fn(),
+  removeEntry: vi.fn(),
 }))
 const zIndex = vi.hoisted(() => ({ registerModal: vi.fn(), unregisterModal: vi.fn() }))
 
@@ -28,6 +31,7 @@ vi.mock('geoConfigExporter', async importOriginal => {
 })
 
 const plagioclaseLayers = getLayersByMineral('plagioclase')
+const PLAGIOCLASE = 'mineral:plagioclase'
 
 const option = (list: string, name: string) => {
   const found = within(screen.getByRole('listbox', { name: list }))
@@ -51,6 +55,7 @@ async function open() {
 
 beforeEach(() => {
   layerContext.selectedLayers = []
+  layerContext.selectedEntries = []
   vi.clearAllMocks()
 })
 
@@ -65,47 +70,48 @@ describe('MineralsSection selection', () => {
     expect(basalt()).toHaveAttribute('aria-selected', 'false')
   })
 
-  it('selects a mineral when one of its layers was added elsewhere', async () => {
+  it('selects a mineral when its entry was added elsewhere', async () => {
     const { rerender } = await open()
-    layerContext.selectedLayers = [plagioclaseLayers[1]]
+    layerContext.selectedEntries = [PLAGIOCLASE]
     rerender(section())
     expect(plagioclase()).toHaveAttribute('aria-selected', 'true')
   })
 
-  it('selects a mineral opened with a layer already on the map', async () => {
-    layerContext.selectedLayers = [plagioclaseLayers[0]]
+  it('selects a mineral opened with its entry already in Layer Management', async () => {
+    layerContext.selectedEntries = [PLAGIOCLASE]
     await open()
     expect(plagioclase()).toHaveAttribute('aria-selected', 'true')
   })
 
-  it('unselects a mineral when its layers were removed elsewhere', async () => {
-    layerContext.selectedLayers = [plagioclaseLayers[0]]
+  it('unselects a mineral when its entry was removed elsewhere', async () => {
+    layerContext.selectedEntries = [PLAGIOCLASE]
     const { rerender } = await open()
-    layerContext.selectedLayers = []
+    layerContext.selectedEntries = []
     rerender(section())
     expect(plagioclase()).toHaveAttribute('aria-selected', 'false')
   })
 
-  it('adds every layer of a mineral on press', async () => {
+  it('adds the entry of a mineral on press', async () => {
     await open()
     await userEvent.click(plagioclase())
-    expect(layerContext.addLayer.mock.calls).toEqual(plagioclaseLayers.map(id => [id]))
-    expect(layerContext.removeLayer).not.toHaveBeenCalled()
+    expect(layerContext.addEntry).toHaveBeenCalledExactlyOnceWith(PLAGIOCLASE)
+    expect(layerContext.addLayer).not.toHaveBeenCalled()
+    expect(layerContext.removeEntry).not.toHaveBeenCalled()
   })
 
-  it('removes every layer of a mineral on press, when one of them is on the map', async () => {
-    layerContext.selectedLayers = [plagioclaseLayers[0]]
+  it('removes the entry of a mineral on press', async () => {
+    layerContext.selectedEntries = [PLAGIOCLASE]
     await open()
     await userEvent.click(plagioclase())
-    expect(layerContext.removeLayer.mock.calls).toEqual(plagioclaseLayers.map(id => [id]))
-    expect(layerContext.addLayer).not.toHaveBeenCalled()
+    expect(layerContext.removeEntry).toHaveBeenCalledExactlyOnceWith(PLAGIOCLASE)
+    expect(layerContext.addEntry).not.toHaveBeenCalled()
   })
 
   it('does nothing on a mineral without a map layer', async () => {
     await open()
     expect(quartz()).toHaveAttribute('aria-disabled', 'true')
     await userEvent.click(quartz())
-    expect(layerContext.addLayer).not.toHaveBeenCalled()
+    expect(layerContext.addEntry).not.toHaveBeenCalled()
   })
 
   it('follows the layers for a rock', async () => {
@@ -139,12 +145,12 @@ describe('MineralsSection selection', () => {
   })
 
   it('leaves the layers alone on select all in the minerals', async () => {
-    layerContext.selectedLayers = [plagioclaseLayers[0]]
+    layerContext.selectedEntries = [PLAGIOCLASE]
     await open()
     plagioclase().focus()
     await userEvent.keyboard('{Control>}a{/Control}')
-    expect(layerContext.addLayer).not.toHaveBeenCalled()
-    expect(layerContext.removeLayer).not.toHaveBeenCalled()
+    expect(layerContext.addEntry).not.toHaveBeenCalled()
+    expect(layerContext.removeEntry).not.toHaveBeenCalled()
   })
 
   it('leaves the layers alone on select all in the rocks', async () => {
@@ -152,6 +158,28 @@ describe('MineralsSection selection', () => {
     basalt().focus()
     await userEvent.keyboard('{Control>}a{/Control}')
     expect(layerContext.addLayer).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['Silicate Minerals', 'Plagioclase'],
+    ['Oxide Minerals', 'Ilmenite'],
+    ['Moon-Discovered Minerals', 'Armalcolite'],
+  ])('keeps the minerals on Escape in the %s and closes the modal', async (list, name) => {
+    layerContext.selectedEntries = [PLAGIOCLASE]
+    await open()
+    option(list, name).focus()
+    await userEvent.keyboard('{Escape}')
+    expect(layerContext.removeEntry).not.toHaveBeenCalled()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('keeps the rocks on Escape and closes the modal', async () => {
+    layerContext.selectedLayers = ['basalt']
+    await open()
+    basalt().focus()
+    await userEvent.keyboard('{Escape}')
+    expect(layerContext.removeLayer).not.toHaveBeenCalled()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 })
 

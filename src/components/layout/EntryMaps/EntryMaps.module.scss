@@ -1,0 +1,453 @@
+$line-height: 2.75rem;
+$text-line: 1.15rem;
+$warn: hsl(35, 85%, 66%);
+$rule: rgba(151, 165, 171, 0.16);
+
+.entryMaps {
+  display: flex;
+  flex-direction: column;
+}
+
+// List of maps
+
+.maps {
+  margin: 0 -0.5rem 0 -0.35rem;
+}
+
+.mapsHead {
+  display: flex;
+  align-items: center;
+  min-height: 1.7rem;
+  margin-bottom: 4px;
+  padding-left: 0.35rem;
+  font-size: 0.74rem;
+  color: var(--text-secondary);
+
+  span {
+    flex: 1;
+  }
+
+  .mini {
+    margin-right: 6px;
+  }
+}
+
+.mapList {
+  outline: none;
+}
+
+// The height stays the same whatever the state of the map.
+.line {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  height: $line-height;
+  box-sizing: border-box;
+  padding: 4px 0.2rem 4px 0.35rem;
+  border-top: 1px solid $rule;
+  outline: none;
+
+  // The row has no action, so React Aria does not mark it hovered.
+  &:hover {
+    background: rgba(133, 162, 175, 0.07);
+  }
+
+  &[data-focus-visible] {
+    box-shadow: inset 0 0 0 2px var(--focus-ring);
+  }
+}
+
+// The only map of an entry: no handle or checkbox before its name.
+.single {
+  padding-left: 0.6rem;
+}
+
+.handle {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  width: 0.85rem;
+  margin-right: -0.1rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-secondary);
+  cursor: grab;
+  outline: none;
+
+  :global(.material-symbols-outlined) {
+    font-size: 0.75rem;
+  }
+
+  &[data-focus-visible] {
+    border-radius: 2px;
+    box-shadow: 0 0 0 2px var(--focus-ring);
+  }
+}
+
+.text {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+}
+
+.name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: $text-line;
+  font-size: 0.82rem;
+  font-weight: 400;
+  color: var(--slate-400);
+
+  .line[data-ticked] & {
+    font-weight: 500;
+    color: var(--text-primary);
+  }
+}
+
+.nameText {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hiddenTag {
+  flex-shrink: 0;
+  padding: 0 5px;
+  border: 1px solid $warn;
+  border-radius: 3px;
+  color: $warn;
+  font-size: 0.64rem;
+  font-style: normal;
+  font-weight: 400;
+  line-height: 1.3;
+}
+
+.second {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  height: $text-line;
+  font-size: 0.69rem;
+  color: var(--text-secondary);
+}
+
+.details {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+// Doubled with the icon class to win over its 24px in global.css, which loads later.
+.role:global(.material-symbols-outlined) {
+  margin-right: 3px;
+  color: var(--role-color);
+  font-size: 0.8rem;
+  vertical-align: -2px;
+}
+
+// % button: an outline at full opacity, filled up to the opacity below.
+.percent {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 3rem;
+  height: $text-line;
+  padding: 0;
+  border: 1px solid rgba(151, 165, 171, 0.28);
+  border-radius: 3px;
+  background: none;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 0.69rem;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  outline: none;
+
+  &.faded {
+    border-color: rgba(133, 162, 175, 0.75);
+    background: linear-gradient(to right, rgba(133, 162, 175, 0.5) var(--fill), rgba(0, 0, 0, 0.3) 0);
+    color: var(--text-primary);
+  }
+
+  &[data-hovered],
+  &[aria-expanded='true'] {
+    border-color: var(--accent);
+    color: var(--text-primary);
+  }
+
+  &[data-focus-visible] {
+    box-shadow: 0 0 0 2px var(--focus-ring);
+  }
+}
+
+.panel {
+  width: calc(var(--trigger-width) - 3.25rem);
+  border: 1px solid var(--accent);
+  border-radius: 5px;
+  background: var(--slate-850);
+  box-shadow: 0 5px 16px #000;
+  outline: none;
+}
+
+.panelDialog {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 9px 11px;
+  outline: none;
+}
+
+// "Only" covers the end of the details while it shows.
+.only {
+  position: absolute;
+  top: 3px;
+  right: 1.9rem;
+  padding: 0 7px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 0.25rem;
+  background: var(--slate-850);
+  box-shadow: -6px 0 6px 0 var(--slate-850);
+  color: var(--text-body);
+  font-size: 0.7rem;
+  line-height: 1.1rem;
+  cursor: pointer;
+  opacity: 0;
+  outline: none;
+
+  .line:hover &,
+  .line:focus-within &,
+  &[data-focus-visible] {
+    opacity: 1;
+  }
+
+  &[data-hovered] {
+    background: var(--slate-700);
+  }
+
+  &[data-focus-visible] {
+    border-color: var(--focus-ring);
+  }
+
+  @media (hover: none) {
+    opacity: 1;
+  }
+}
+
+.info {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 1.4rem;
+  height: 1.4rem;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--slate-400);
+  cursor: pointer;
+  outline: none;
+
+  :global(.material-symbols-outlined) {
+    font-size: 1.1rem;
+  }
+
+  &[data-hovered] {
+    color: var(--text-primary);
+  }
+
+  &[data-focus-visible] {
+    box-shadow: 0 0 0 2px var(--focus-ring);
+  }
+}
+
+.about {
+  width: 290px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--slate-850);
+  box-shadow: 0 4px 18px #000;
+  outline: none;
+}
+
+.aboutDialog {
+  padding: 11px 14px 13px;
+  font-size: 0.78rem;
+  outline: none;
+}
+
+.aboutTitle {
+  margin: 0 0 6px;
+  color: var(--text-primary);
+  font-size: 0.86rem;
+  font-weight: 600;
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px 12px;
+  margin: 0;
+
+  dt {
+    color: var(--text-secondary);
+  }
+
+  dd {
+    margin: 0;
+    color: var(--text-primary);
+  }
+}
+
+.note {
+  margin: 8px 0 0;
+  color: var(--text-body);
+}
+
+.record {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 8px;
+  color: var(--text-accent);
+
+  :global(.material-symbols-outlined) {
+    font-size: 0.9rem;
+  }
+}
+
+// Meaning of the low and high values of a derived index
+
+.interpretation {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  margin-top: 0.4rem;
+  font-size: 0.7rem;
+  color: var(--text-body);
+  opacity: 0.8;
+}
+
+.interpretationLabel {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.interpretationArrow {
+  flex: 1;
+  overflow: hidden;
+  text-align: center;
+  letter-spacing: -0.05em;
+  white-space: nowrap;
+}
+
+// Colors of the entry
+
+.colors {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+  border-top: 1px solid $rule;
+}
+
+.colorsHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 2.4rem;
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+
+  b {
+    color: var(--text-primary);
+    font-weight: 500;
+  }
+}
+
+.units {
+  display: flex;
+  gap: 0.3rem;
+}
+
+.unit {
+  padding: 0.1rem 0.45rem;
+  border: 1px solid color-mix(in srgb, var(--category-chemical) 30%, transparent);
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.3);
+  color: var(--text-secondary);
+  font-size: 0.7rem;
+  cursor: pointer;
+  outline: none;
+
+  &[data-hovered] {
+    border-color: color-mix(in srgb, var(--category-chemical) 55%, transparent);
+  }
+
+  &[data-selected] {
+    border-color: color-mix(in srgb, var(--category-chemical) 85%, transparent);
+    background: color-mix(in srgb, var(--category-chemical) 50%, transparent);
+    color: #e9d5ff;
+    font-weight: 500;
+  }
+
+  &[data-focus-visible] {
+    box-shadow: 0 0 0 2px var(--focus-ring);
+  }
+}
+
+.colorControls {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.asleep {
+  opacity: 0.4;
+}
+
+.range {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.rangeButtons {
+  display: flex;
+  gap: 0.4rem;
+}
+
+.mini {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 0.25rem;
+  background: var(--slate-850);
+  color: var(--text-body);
+  font-size: 0.7rem;
+  cursor: pointer;
+  outline: none;
+
+  &[data-hovered] {
+    background: var(--slate-700);
+  }
+
+  &[data-disabled],
+  &[aria-disabled='true'] {
+    background: var(--slate-850);
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+
+  &[data-focus-visible] {
+    box-shadow: 0 0 0 2px var(--focus-ring);
+  }
+}
