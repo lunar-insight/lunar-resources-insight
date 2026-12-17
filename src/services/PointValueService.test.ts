@@ -333,13 +333,13 @@ describe('PointValueService: time limit and retry', () => {
 
   const unavailable = { values: {}, unavailableLayerIds: ['layer_a'], isPaused: false }
 
-  it('reports a request past 3 s unavailable and reads where the cursor moved', async () => {
+  it('reports a request past 5 s unavailable and reads where the cursor moved', async () => {
     const { updates } = activeService()
     const { signals } = controlledFetch()
 
     move(10, 10)
     move(20, 20)
-    await vi.advanceTimersByTimeAsync(2999)
+    await vi.advanceTimersByTimeAsync(4999)
     expect(signals[0].aborted).toBe(false)
 
     await vi.advanceTimersByTimeAsync(1)
@@ -348,7 +348,7 @@ describe('PointValueService: time limit and retry', () => {
     expect(requestedPoints()).toEqual([[10, 10], [20, 20]])
     expect(console.error).toHaveBeenCalledWith(
       'Error fetching lunar point values:',
-      new Error('Failed to fetch point values: no answer within 3000 ms'),
+      new Error('Failed to fetch point values: no answer within 5000 ms'),
     )
   })
 
@@ -357,7 +357,7 @@ describe('PointValueService: time limit and retry', () => {
     const { answers, fetchMock } = controlledFetch()
 
     move(10, 10)
-    await vi.advanceTimersByTimeAsync(3000 + 150)
+    await vi.advanceTimersByTimeAsync(5000 + 150)
     expect(fetchMock).toHaveBeenCalledTimes(2)
     expect(requestedPoints()).toEqual([[10, 10]])
 

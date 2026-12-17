@@ -116,7 +116,7 @@ presented as a reading, nor as an absence of data.
 |---|---|---|
 | a value exists at the point | a number in the asset's position | the value |
 | the raster covers the point but holds no data | null in the asset's position | no data |
-| the request failed | error status, or no answer within 3s | unavailable |
+| the request failed | error status, or no answer within 5s | unavailable |
 
 Rasters covering the whole Moon still contain regions without data, so the
 second case is common and is not an error. It is reported per asset, so one
@@ -151,7 +151,7 @@ A right-click hold, its release and a change of selection abort the running scan
 and send a new one at once. Pausing tracking and closing the scanner abort it
 without sending. Each of these aborts one request at most.
 
-A request with no answer within 3s is aborted and counts as failed, so a stuck
+A request with no answer within 5s is aborted and counts as failed, so a stuck
 request does not block the scans after it. A failed request is retried once,
 after 150ms, while the cursor is still or during a hold. Once the cursor has
 moved, its layers are reported unavailable at once and the next scan follows.

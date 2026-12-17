@@ -44,8 +44,9 @@ export class PointValueService {
   private readonly maxFetchAttempts: number = 2;
   private readonly retryDelayMs: number = 150;
   // Past this, a request counts as failed. It leaves room for a slow but valid
-  // reading queued behind tile requests on the browser's connections.
-  private readonly requestTimeoutMs: number = 3000;
+  // reading queued behind tile requests on the browser's connections: twelve
+  // layers take close to 3 s while tiles load.
+  private readonly requestTimeoutMs: number = 5000;
   private scanIndicator: ScanIndicator = new ScanIndicator();
   private callbacks: Array<(data: PointValueCallbackData) => void> = [];
   private layerBounds: Map<string, Cesium.Rectangle> = new Map();
