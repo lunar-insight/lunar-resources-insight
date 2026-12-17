@@ -30,6 +30,11 @@ vi.mock('cesium', () => ({
     destroy() {}
   },
   ScreenSpaceEventType: { LEFT_DOWN: 'LEFT_DOWN', LEFT_UP: 'LEFT_UP', MOUSE_MOVE: 'MOUSE_MOVE' },
+  Cartographic: { fromDegrees: (lon: number, lat: number) => ({ lon, lat }) },
+  Rectangle: {
+    contains: (r: { west: number; south: number; east: number; north: number }, c: { lon: number; lat: number }) =>
+      c.lon >= r.west && c.lon <= r.east && c.lat >= r.south && c.lat <= r.north,
+  },
 }))
 
 import { PointValueService, type PointValueCallbackData } from './PointValueService'
@@ -52,13 +57,11 @@ function makeFakeViewer() {
       },
     },
     camera: {
-      // No terrain answers, so picking falls back to the ellipsoid.
+      // No terrain answers, so picking falls back to the ellipsoid. A
+      // negative x is off the Moon.
       getPickRay: (): undefined => undefined,
-      pickEllipsoid: (position: { x: number; y: number }) => ({
-        x: position.x,
-        y: position.y,
-        z: 0,
-      }),
+      pickEllipsoid: (position: { x: number; y: number }) =>
+        position.x < 0 ? undefined : { x: position.x, y: position.y, z: 0 },
     },
   }
 }
@@ -422,6 +425,76 @@ describe('PointValueService: time limit and retry', () => {
     expect(requestedPoints()).toEqual([[10, 10], [5, 6]])
     expect(fetchMock).toHaveBeenCalledTimes(2)
     expect(updates).toEqual([])
+  })
+})
+
+describe('PointValueService: answers dropped after the cursor leaves', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.mocked(getBatchedPointValueUrl).mockClear()
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+  })
+
+  const requestedPoints = () =>
+    vi.mocked(getBatchedPointValueUrl).mock.calls.map(([, lon, lat]) => [lon, lat])
+
+  function activeService() {
+    const service = new PointValueService() as any
+    service.setViewer(makeFakeViewer())
+    service.isActive = true
+    service.selectedLayers = ['layer_a']
+    service.layerBounds.set('layer_a', { west: 0, south: 0, east: 15, north: 15 })
+    const updates: PointValueCallbackData[] = []
+    service.onValuesUpdate((data: PointValueCallbackData) => updates.push(data))
+    return { service, updates }
+  }
+
+  it.each([
+    ['answers', () => resolvedFetch([7.6])],
+    ['fails', () => failedFetch(502)],
+  ])('drops a reading that %s after the cursor left the Moon', async (_label, response) => {
+    const { service, updates } = activeService()
+    const { answers } = controlledFetch()
+
+    move(10, 10)
+    move(-5, 10)
+    expect(service.scanIndicator.hide).not.toHaveBeenCalled()
+    answers[0](await response())
+    await vi.advanceTimersByTimeAsync(500)
+
+    expect(updates).toEqual([])
+    expect(service.scanIndicator.hide).toHaveBeenCalled()
+    expect(requestedPoints()).toEqual([[10, 10]])
+  })
+
+  it('drops a reading that answers after the cursor left every layer', async () => {
+    const { updates } = activeService()
+    const { answers } = controlledFetch()
+
+    move(10, 10)
+    move(40, 40)
+    answers[0](await resolvedFetch([7.6]))
+    await vi.advanceTimersByTimeAsync(500)
+
+    expect(updates).toEqual([{ values: {}, unavailableLayerIds: [], isPaused: false }])
+    expect(requestedPoints()).toEqual([[10, 10]])
+  })
+
+  it('shows a reading that answers after the cursor moved within a layer', async () => {
+    const { updates } = activeService()
+    const { answers } = controlledFetch()
+
+    move(10, 10)
+    move(12, 12)
+    answers[0](await resolvedFetch([7.6]))
+    await vi.advanceTimersByTimeAsync(500)
+
+    expect(updates).toEqual([{ values: { layer_a: 7.6 }, unavailableLayerIds: [], isPaused: false }])
+    expect(requestedPoints()).toEqual([[10, 10], [12, 12]])
   })
 })
 
@@ -941,6 +1014,17 @@ describe('PointValueService: following the cursor', () => {
     service.onValuesUpdate((data: PointValueCallbackData) => updates.push(data))
     await service.fetchPointValues()
     expect(updates).toEqual([{ values: {}, unavailableLayerIds: [], isPaused: true }])
+  })
+
+  it('reports a pause when asked to read with no layer selected', async () => {
+    const service = activeService()
+    service.selectedLayers = []
+    service.currentMousePosition = { x: 30, y: 40 }
+    const updates: PointValueCallbackData[] = []
+    service.onValuesUpdate((data: PointValueCallbackData) => updates.push(data))
+    await service.fetchPointValues()
+    expect(updates).toEqual([{ values: {}, unavailableLayerIds: [], isPaused: true }])
+    expect(requestedPoints()).toEqual([])
   })
 
   it.each([

@@ -360,37 +360,46 @@ export class PointValueService {
     }
   }
 
-  private async fetchPointValues(): Promise<void> {
+  // The position to read and the selected layers covering it. Where there is
+  // nothing to read, applies the display rules of that case and returns null.
+  private locateReading(): { position: { lon: number; lat: number }; layers: string[] } | null {
     if (!this.canSample()) {
       this.scanIndicator.hide();
       this.notifyValuesUpdate({}, true);
-      return;
+      return null;
     }
 
     const position = this.getCurrentPosition();
     if (!position) {
       this.scanIndicator.hide();
-      return;
+      return null;
     }
 
     if (this.selectedLayers.length === 0) {
       this.notifyValuesUpdate({}, true);
-      return;
+      return null;
     }
 
     // The tiler fails the whole request when one asset does not cover the
     // point, so a layer outside its raster is omitted.
-    const selection = this.selectedLayers;
-    const layersWithinBounds = selection.filter(layerId =>
+    const layers = this.selectedLayers.filter(layerId =>
       this.isPositionWithinLayerBounds(layerId, position.lon, position.lat)
     );
 
-    if (layersWithinBounds.length === 0) {
+    if (layers.length === 0) {
       // No layer have data at this position
       this.lastResolvedPosition = position;
       this.notifyValuesUpdate({}, false);
-      return;
+      return null;
     }
+
+    return { position, layers };
+  }
+
+  private async fetchPointValues(): Promise<void> {
+    const target = this.locateReading();
+    if (!target) return;
+    const { position, layers: layersWithinBounds } = target;
 
     if (
       this.lastResolvedPosition !== null &&
@@ -453,6 +462,13 @@ export class PointValueService {
       console.error('Error fetching lunar point values:', error);
       // A failed request leaves every layer it named without a reading.
       layersByAsset.forEach(layerIds => unavailableLayerIds.push(...layerIds));
+    }
+
+    // The cursor moved during the reading. Off the Moon or off every layer,
+    // this answer is for a spot the cursor has left.
+    if (this.readingQueued && !this.locateReading()) {
+      this.readingQueued = false;
+      return;
     }
 
     // Only a batch where every layer answered marks the point as sampled.
