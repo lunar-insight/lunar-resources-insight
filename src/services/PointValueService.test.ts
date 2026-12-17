@@ -87,6 +87,26 @@ function failedFetch(status: number) {
   })
 }
 
+// A fetch that answers when the test says so, and rejects on abort the way
+// a real fetch does.
+function controlledFetch() {
+  const answers: Array<(value: unknown) => void> = []
+  const signals: AbortSignal[] = []
+  const fetchMock = vi.fn((_url: string, init?: { signal?: AbortSignal }) =>
+    new Promise((resolve, reject) => {
+      answers.push(resolve)
+      if (init?.signal) {
+        signals.push(init.signal)
+        init.signal.addEventListener('abort', () => reject(new Error('AbortError')))
+      }
+    })
+  )
+  vi.stubGlobal('fetch', fetchMock)
+  return { fetchMock, answers, signals }
+}
+
+const move = (x: number, y: number) => inputActions.MOUSE_MOVE({ endPosition: { x, y } })
+
 // The service exposes disable/enable and the values-update subscription
 // publicly; fetchPointValues/viewer/currentMousePosition/selectedLayers are
 // private implementation details reached here through an `any` cast so the
@@ -110,26 +130,6 @@ describe('PointValueService: one reading at a time', () => {
     service.selectedLayers = ['layer_a']
     return service
   }
-
-  // A fetch that answers when the test says so, and rejects on abort the way
-  // a real fetch does.
-  function controlledFetch() {
-    const answers: Array<(value: unknown) => void> = []
-    const signals: AbortSignal[] = []
-    const fetchMock = vi.fn((_url: string, init?: { signal?: AbortSignal }) =>
-      new Promise((resolve, reject) => {
-        answers.push(resolve)
-        if (init?.signal) {
-          signals.push(init.signal)
-          init.signal.addEventListener('abort', () => reject(new Error('AbortError')))
-        }
-      })
-    )
-    vi.stubGlobal('fetch', fetchMock)
-    return { fetchMock, answers, signals }
-  }
-
-  const move = (x: number, y: number) => inputActions.MOUSE_MOVE({ endPosition: { x, y } })
 
   it('waits for the answer before reading where the cursor moved', async () => {
     const service = activeService()
@@ -301,6 +301,127 @@ describe('PointValueService: one reading at a time', () => {
     await vi.advanceTimersByTimeAsync(500)
 
     expect(requestedPoints()).toEqual([[10, 10], [20, 20]])
+  })
+})
+
+describe('PointValueService: time limit and retry', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.mocked(getBatchedPointValueUrl).mockClear()
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+  })
+
+  const requestedPoints = () =>
+    vi.mocked(getBatchedPointValueUrl).mock.calls.map(([, lon, lat]) => [lon, lat])
+
+  function activeService() {
+    const service = new PointValueService() as any
+    service.setViewer(makeFakeViewer())
+    service.isActive = true
+    service.selectedLayers = ['layer_a']
+    const updates: PointValueCallbackData[] = []
+    service.onValuesUpdate((data: PointValueCallbackData) => updates.push(data))
+    return { service, updates }
+  }
+
+  const unavailable = { values: {}, unavailableLayerIds: ['layer_a'], isPaused: false }
+
+  it('reports a request past 3 s unavailable and reads where the cursor moved', async () => {
+    const { updates } = activeService()
+    const { signals } = controlledFetch()
+
+    move(10, 10)
+    move(20, 20)
+    await vi.advanceTimersByTimeAsync(2999)
+    expect(signals[0].aborted).toBe(false)
+
+    await vi.advanceTimersByTimeAsync(1)
+    expect(signals[0].aborted).toBe(true)
+    expect(updates).toEqual([unavailable])
+    expect(requestedPoints()).toEqual([[10, 10], [20, 20]])
+    expect(console.error).toHaveBeenCalledWith(
+      'Error fetching lunar point values:',
+      new Error('Failed to fetch point values: no answer within 3000 ms'),
+    )
+  })
+
+  it('retries a request past the time limit while the cursor is still', async () => {
+    const { updates } = activeService()
+    const { answers, fetchMock } = controlledFetch()
+
+    move(10, 10)
+    await vi.advanceTimersByTimeAsync(3000 + 150)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(requestedPoints()).toEqual([[10, 10]])
+
+    answers[1](await resolvedFetch([7.6]))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(updates).toEqual([{ values: { layer_a: 7.6 }, unavailableLayerIds: [], isPaused: false }])
+  })
+
+  it('does not retry a failed request once the cursor has moved', async () => {
+    const { updates } = activeService()
+    const { answers, fetchMock } = controlledFetch()
+
+    move(10, 10)
+    move(20, 20)
+    answers[0](await failedFetch(502))
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(updates).toEqual([unavailable])
+    await vi.advanceTimersByTimeAsync(500)
+    expect(requestedPoints()).toEqual([[10, 10], [20, 20]])
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('does not retry when the cursor moves while the retry waits', async () => {
+    const { updates } = activeService()
+    const { answers, fetchMock } = controlledFetch()
+
+    move(10, 10)
+    answers[0](await failedFetch(502))
+    await vi.advanceTimersByTimeAsync(100)
+    move(20, 20)
+    await vi.advanceTimersByTimeAsync(50)
+
+    expect(updates).toEqual([unavailable])
+    expect(requestedPoints()).toEqual([[10, 10], [20, 20]])
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('retries a failed request during a hold whatever the cursor does', async () => {
+    const { service, updates } = activeService()
+    const { answers, fetchMock } = controlledFetch()
+
+    service.holdAt({ x: 5, y: 6, z: 0 })
+    move(20, 20)
+    answers[0](await failedFetch(502))
+    await vi.advanceTimersByTimeAsync(150)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(requestedPoints()).toEqual([[5, 6]])
+
+    answers[1](await resolvedFetch([4.2]))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(updates).toEqual([{ values: { layer_a: 4.2 }, unavailableLayerIds: [], isPaused: false }])
+  })
+
+  it('sends no retry once a newer action aborted the reading', async () => {
+    const { service, updates } = activeService()
+    const { answers, fetchMock } = controlledFetch()
+
+    move(10, 10)
+    answers[0](await failedFetch(502))
+    await vi.advanceTimersByTimeAsync(100)
+    service.holdAt({ x: 5, y: 6, z: 0 })
+    await vi.advanceTimersByTimeAsync(500)
+
+    expect(requestedPoints()).toEqual([[10, 10], [5, 6]])
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(updates).toEqual([])
   })
 })
 

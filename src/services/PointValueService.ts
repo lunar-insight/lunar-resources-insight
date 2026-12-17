@@ -43,6 +43,9 @@ export class PointValueService {
   private lastResolvedPosition: { lon: number; lat: number } | null = null;
   private readonly maxFetchAttempts: number = 2;
   private readonly retryDelayMs: number = 150;
+  // Past this, a request counts as failed. It leaves room for a slow but valid
+  // reading queued behind tile requests on the browser's connections.
+  private readonly requestTimeoutMs: number = 3000;
   private scanIndicator: ScanIndicator = new ScanIndicator();
   private callbacks: Array<(data: PointValueCallbackData) => void> = [];
   private layerBounds: Map<string, Cesium.Rectangle> = new Map();
@@ -479,52 +482,83 @@ export class PointValueService {
    * own position.
    */
   private async fetchAssetValues(
-    assetKeys: string[], lon: number, lat: number, signal?: AbortSignal
+    assetKeys: string[], lon: number, lat: number, signal: AbortSignal
   ): Promise<Map<string, number | null>> {
     const url = getBatchedPointValueUrl(assetKeys, lon, lat, { coord_crs: 'IAU:30100' });
 
     let lastError: unknown = null;
 
-    for (let attempt = 1; attempt <= this.maxFetchAttempts; attempt++) {
+    for (let attempt = 1; ; attempt++) {
       try {
-        const response = await fetch(url, { signal });
-
-        if (response.status === 404) {
-          throw new UnknownAssetError('the point index does not hold every requested asset');
-        }
-
-        if (!response.ok) {
-          throw new Error(`HTTP ${response.status}: ${response.statusText}`);
-        }
-
-        const data = await response.json();
-        // The tiler returns the asset name in `band_descriptions`, and b1, b2
-        // and so on in `band_names`. The fallback covers rio-tiler versions
-        // that put the asset name in `band_names`.
-        const bandNames: string[] = data?.band_descriptions ?? data?.band_names ?? [];
-        const bandValues: unknown[] = data?.values ?? [];
-
-        const valuesByAsset = new Map<string, number | null>();
-        bandNames.forEach((name, index) => {
-          const value = bandValues[index];
-          valuesByAsset.set(name, typeof value === 'number' ? value : null);
-        });
-
-        return valuesByAsset;
+        return await this.requestAssetValues(url, signal);
       } catch (error) {
-        // An aborted request was superseded, so it is not retried and never
-        // counts towards the unavailable layers.
-        if (signal?.aborted) throw error;
+        // An aborted reading gave way to a newer action, so it is not retried
+        // and never counts towards the unavailable layers.
+        if (signal.aborted) throw error;
         if (error instanceof UnknownAssetError) throw error;
-
         lastError = error;
-        if (attempt < this.maxFetchAttempts) {
-          await new Promise(resolve => setTimeout(resolve, this.retryDelayMs));
-        }
       }
+      if (attempt >= this.maxFetchAttempts || !(await this.waitToRetry(signal))) break;
     }
 
     throw new Error(`Failed to fetch point values: ${lastError instanceof Error ? lastError.message : 'Unknown error'}`);
+  }
+
+  // False once the cursor has moved: the next reading then replaces this one
+  // sooner than a retry would answer. A hold ignores the cursor, so it retries.
+  private async waitToRetry(signal: AbortSignal): Promise<boolean> {
+    if (this.readingQueued) return false;
+    await new Promise(resolve => setTimeout(resolve, this.retryDelayMs));
+    signal.throwIfAborted();
+    return !this.readingQueued;
+  }
+
+  // One request, aborted past the time limit. A timeout counts as a failure,
+  // an abort of `signal` as a newer action.
+  private async requestAssetValues(
+    url: string, signal: AbortSignal
+  ): Promise<Map<string, number | null>> {
+    const request = new AbortController();
+    const abort = () => request.abort();
+    signal.addEventListener('abort', abort);
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      abort();
+    }, this.requestTimeoutMs);
+
+    try {
+      const response = await fetch(url, { signal: request.signal });
+
+      if (response.status === 404) {
+        throw new UnknownAssetError('the point index does not hold every requested asset');
+      }
+
+      if (!response.ok) {
+        throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+      }
+
+      const data = await response.json();
+      // The tiler returns the asset name in `band_descriptions`, and b1, b2
+      // and so on in `band_names`. The fallback covers rio-tiler versions
+      // that put the asset name in `band_names`.
+      const bandNames: string[] = data?.band_descriptions ?? data?.band_names ?? [];
+      const bandValues: unknown[] = data?.values ?? [];
+
+      const valuesByAsset = new Map<string, number | null>();
+      bandNames.forEach((name, index) => {
+        const value = bandValues[index];
+        valuesByAsset.set(name, typeof value === 'number' ? value : null);
+      });
+
+      return valuesByAsset;
+    } catch (error) {
+      if (timedOut) throw new Error(`no answer within ${this.requestTimeoutMs} ms`);
+      throw error;
+    } finally {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', abort);
+    }
   }
 
   updateActiveFilename(layerId: string, filename: string) {
