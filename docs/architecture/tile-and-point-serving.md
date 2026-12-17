@@ -116,7 +116,7 @@ presented as a reading, nor as an absence of data.
 |---|---|---|
 | a value exists at the point | a number in the asset's position | the value |
 | the raster covers the point but holds no data | null in the asset's position | no data |
-| the request failed | error status, after a retry | unavailable |
+| the request failed | error status, or no answer within 3s | unavailable |
 
 Rasters covering the whole Moon still contain regions without data, so the
 second case is common and is not an error. It is reported per asset, so one
@@ -137,10 +137,31 @@ single position means that asset holds no data there.
 ## Request pacing
 
 The scanner tracks the cursor continuously, so pacing is applied on the client.
-It throttles dispatch to a minimum interval, omits points already sampled, and
-abandons a batch whose position the cursor has left. Abandoning a superseded
-batch prevents a reading for one point being displayed while the cursor rests on
-another.
+One scan runs at a time. A cursor move during a scan marks the cursor as moved,
+and once the scan answers, the next one goes out at the cursor's latest
+position, at least 100ms after the previous one. Points already sampled are
+skipped. A value can therefore trail the cursor by one scan.
+
+A cursor move never aborts a scan. Aborting closes the browser's connection, but
+the tiler finishes the request, so aborted scans queue there and delay the last
+one. From four layers on, a scan takes 100ms or more, and aborting on every move
+would show no value while the cursor moves.
+
+A right-click hold, its release and a change of selection abort the running scan
+and send a new one at once. Pausing tracking and closing the scanner abort it
+without sending. Each of these aborts one request at most.
+
+A request with no answer within 3s is aborted and counts as failed, so a stuck
+request does not block the scans after it. A failed request is retried once,
+after 150ms, while the cursor is still or during a hold. Once the cursor has
+moved, its layers are reported unavailable at once and the next scan follows.
+A 404 is never retried.
+
+A scan that answers after the cursor has left the Moon or every selected
+layer's bounds is dropped. The scanner then shows what a scan there shows: no
+indicator off the Moon, no values off every layer.
+
+The measurements behind this pace are in `docs/measurements/scanner-latency/`.
 
 ## Configuration reference
 
