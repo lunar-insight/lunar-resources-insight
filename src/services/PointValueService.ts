@@ -8,7 +8,6 @@ import {
 import * as Cesium from 'cesium';
 import { ScanIndicator } from '../components/viewer/ScanIndicator/ScanIndicator';
 import { pickGround } from '../utils/pickGround';
-import { tree } from 'd3';
 
 // A 404 names an asset the index does not hold. A retry returns the same.
 class UnknownAssetError extends Error {}
@@ -30,11 +29,14 @@ export class PointValueService {
   private isMouseTrackingEnabled: boolean = true;
   private isLeftButtonDown: boolean = false;
   private lastFetchTime: number = 0;
-  private fetchThrottleMs: number = 100; // in ms, between requests. Can be 16, 33, 50-100
+  // Least time between two readings sent for the cursor.
+  private readonly minSendIntervalMs: number = 100;
   private pendingFetch: NodeJS.Timeout | null = null;
-  // Aborts the batch still running for a previous cursor position when a newer
-  // batch starts, so the fresh position is not queued behind stale requests.
+  // Set while a reading runs. At most one runs at a time: the tiler goes on
+  // computing an aborted request, so aborting on every move would queue them.
   private inFlightAbort: AbortController | null = null;
+  // The cursor moved while a reading ran, so another follows its answer.
+  private readingQueued: boolean = false;
   // Coordinates of the last batch that resolved with every layer answering.
   // Picking is deterministic for a given screen pixel, camera and terrain, so
   // exact equality skips repeat requests for a point already sampled.
@@ -67,12 +69,15 @@ export class PointValueService {
     // The new selection has no values yet, so the current point needs sampling
     // again even though it was already resolved for the previous selection.
     this.lastResolvedPosition = null;
+    // A running reading answers for the previous selection.
+    this.abortInFlight();
+    this.clearPendingFetch();
 
     // Opening a window changes the selection while the cursor is stationary.
     // Nothing else dispatches until the next mouse event.
     const hasPosition = this.heldPosition !== null || (this.isMouseTrackingEnabled && this.currentMousePosition !== null);
     if (layers.length > 0 && this.isActive && hasPosition) {
-      this.throttledFetchPointValues();
+      this.executeFetch();
     }
   }
 
@@ -95,6 +100,7 @@ export class PointValueService {
       lat: Cesium.Math.toDegrees(cartographic.latitude),
     };
     this.lastResolvedPosition = null;
+    this.abortInFlight();
     this.clearPendingFetch();
 
     if (this.isActive) {
@@ -119,7 +125,7 @@ export class PointValueService {
       this.notifyValuesUpdate({}, true);
     } else if (this.currentMousePosition) {
       this.scanIndicator.updatePosition(this.currentMousePosition);
-      this.throttledFetchPointValues();
+      this.executeFetch();
     } else {
       this.scanIndicator.hide();
     }
@@ -186,34 +192,31 @@ export class PointValueService {
         if (this.heldPosition) return;
         this.scanIndicator.updatePosition(event.endPosition);
 
-        this.throttledFetchPointValues();
+        this.requestReading();
       }
     }, Cesium.ScreenSpaceEventType.MOUSE_MOVE);
   }
-  
-  private throttledFetchPointValues() {
-    const now = Date.now();
-    const timeSinceLastFetch = now - this.lastFetchTime;
 
-    if (this.pendingFetch) {
-      clearTimeout(this.pendingFetch);
-      this.pendingFetch = null;
+  // Reads at the cursor once the running reading has answered and the send
+  // interval has passed. The position is taken when the reading is sent, so
+  // moves made while waiting collapse into one reading.
+  private requestReading() {
+    if (this.inFlightAbort) {
+      this.readingQueued = true;
+      return;
     }
+    if (this.pendingFetch) return;
 
-    // A batch already running for an older position does not block this one.
-    // executeFetch aborts it, so the throttle interval is the only thing
-    // pacing requests.
-    if (timeSinceLastFetch >= this.fetchThrottleMs) {
+    const delay = this.lastFetchTime + this.minSendIntervalMs - Date.now();
+    if (delay <= 0) {
       this.executeFetch();
-    } else {
-      const delay = Math.max(this.fetchThrottleMs - timeSinceLastFetch, 10);
-      this.pendingFetch = setTimeout(() => {
-        this.pendingFetch = null;
-        if (this.isActive && this.canSample()) {
-          this.throttledFetchPointValues();
-        }
-      }, delay);
+      return;
     }
+    // Every action that stops sampling clears this timer.
+    this.pendingFetch = setTimeout(() => {
+      this.pendingFetch = null;
+      this.executeFetch();
+    }, delay);
   }
 
   private executeFetch() {
@@ -224,6 +227,7 @@ export class PointValueService {
   private abortInFlight() {
     this.inFlightAbort?.abort();
     this.inFlightAbort = null;
+    this.readingQueued = false;
   }
 
   disableMouseTracking() {
@@ -234,11 +238,7 @@ export class PointValueService {
       this.scanIndicator.hide();
       this.notifyValuesUpdate({}, true);
       this.abortInFlight();
-
-      if (this.pendingFetch) {
-        clearTimeout(this.pendingFetch);
-        this.pendingFetch = null;
-      }
+      this.clearPendingFetch();
     }
   }
 
@@ -257,7 +257,7 @@ export class PointValueService {
     this.lastResolvedPosition = null;
     if (this.currentMousePosition && this.isActive) {
       this.scanIndicator.updatePosition(this.currentMousePosition);
-      this.throttledFetchPointValues(); // Immediate fetch on recovery
+      this.requestReading();
     }
   }
       
@@ -303,11 +303,7 @@ export class PointValueService {
     this.scanIndicator.hide();
     this.abortInFlight();
     this.lastResolvedPosition = null;
-
-    if (this.pendingFetch) {
-      clearTimeout(this.pendingFetch);
-      this.pendingFetch = null;
-    }
+    this.clearPendingFetch();
   }
 
   private getCurrentPosition(): { lon: number; lat: number } | null {
@@ -433,9 +429,9 @@ export class PointValueService {
         [...layersByAsset.keys()], position.lon, position.lat, controller.signal
       );
 
-      // A newer batch superseded this one, so these results describe a position
-      // the cursor has already left.
+      // The action that aborted this reading sent its own, or stopped sampling.
       if (controller.signal.aborted) return;
+      this.inFlightAbort = null;
 
       // Discards results for requests that outlive tracking being disabled,
       // so a stale response can't overwrite the paused notification.
@@ -448,6 +444,7 @@ export class PointValueService {
       });
     } catch (error) {
       if (controller.signal.aborted) return;
+      this.inFlightAbort = null;
       if (!this.canSample()) return;
 
       console.error('Error fetching lunar point values:', error);
@@ -457,13 +454,18 @@ export class PointValueService {
 
     // Only a batch where every layer answered marks the point as sampled.
     // Leaving it unmarked after a failure lets the next mouse event retry it.
-    // A batch for a selection that has since changed leaves it unmarked too,
-    // so the new selection is read at the same point.
-    if (unavailableLayerIds.length === 0 && this.selectedLayers === selection) {
+    // A change of selection aborts the running reading, so this batch read
+    // the current selection.
+    if (unavailableLayerIds.length === 0) {
       this.lastResolvedPosition = position;
     }
 
     this.notifyValuesUpdate(values, false, unavailableLayerIds);
+
+    if (this.readingQueued) {
+      this.readingQueued = false;
+      this.requestReading();
+    }
   }
 
   private assetKeyForLayer(layerId: string): string | null {
@@ -540,11 +542,7 @@ export class PointValueService {
     this.scanIndicator.destroy();
     this.layerBounds.clear();
     this.activeFilenames.clear();
-
-    if (this.pendingFetch) {
-      clearTimeout(this.pendingFetch);
-      this.pendingFetch = null;
-    }
+    this.clearPendingFetch();
 
     if (this.mouseMoveHandler) {
       this.mouseMoveHandler.destroy();

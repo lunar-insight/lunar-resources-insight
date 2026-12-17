@@ -93,129 +93,214 @@ function failedFetch(status: number) {
 // race can be reproduced without standing up Cesium's full mouse-move
 // event pipeline.
 
-describe('PointValueService: superseding an in-flight batch', () => {
-  beforeEach(() => { vi.useFakeTimers() })
+describe('PointValueService: one reading at a time', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.mocked(getBatchedPointValueUrl).mockClear()
+  })
   afterEach(() => { vi.useRealTimers() })
 
-  it('fetches the latest position without waiting for the in-flight request', async () => {
+  const requestedPoints = () =>
+    vi.mocked(getBatchedPointValueUrl).mock.calls.map(([, lon, lat]) => [lon, lat])
+
+  function activeService() {
     const service = new PointValueService() as any
-    service.viewer = makeFakeViewer()
+    service.setViewer(makeFakeViewer())
     service.isActive = true
     service.selectedLayers = ['layer_a']
+    return service
+  }
 
-    let resolveFirst: (value: unknown) => void = () => {}
-    const first = new Promise(resolve => { resolveFirst = resolve })
-    const fetchMock = vi.fn()
-      .mockReturnValueOnce(first)
-      .mockReturnValue(resolvedFetch([2.2]))
-    vi.stubGlobal('fetch', fetchMock)
-
-    // The cursor passes over position A and a slow request goes out for it.
-    service.currentMousePosition = { x: 10, y: 10 }
-    service.throttledFetchPointValues()
-    expect(fetchMock).toHaveBeenCalledTimes(1)
-
-    // The cursor moves to position B and stops. Once the throttle interval
-    // elapses, position B is requested even though position A never resolved.
-    vi.advanceTimersByTime(50)
-    service.currentMousePosition = { x: 20, y: 20 }
-    service.throttledFetchPointValues()
-    await vi.advanceTimersByTimeAsync(100)
-    expect(fetchMock).toHaveBeenCalledTimes(2)
-
-    // The superseded request resolving afterwards adds no further requests.
-    resolveFirst(resolvedFetch([7.6]))
-    await vi.advanceTimersByTimeAsync(500)
-    expect(fetchMock).toHaveBeenCalledTimes(2)
-  })
-
-  it('ignores a superseded batch instead of reporting its layers unavailable', async () => {
-    const service = new PointValueService() as any
-    service.viewer = makeFakeViewer()
-    service.isActive = true
-    service.selectedLayers = ['layer_a']
-
-    // The superseded request rejects on abort, the way a real fetch does.
-    const abortingFetch = (_url: string, init?: { signal?: AbortSignal }) =>
-      new Promise((_resolve, reject) => {
-        init?.signal?.addEventListener('abort', () => reject(new Error('AbortError')))
+  // A fetch that answers when the test says so, and rejects on abort the way
+  // a real fetch does.
+  function controlledFetch() {
+    const answers: Array<(value: unknown) => void> = []
+    const signals: AbortSignal[] = []
+    const fetchMock = vi.fn((_url: string, init?: { signal?: AbortSignal }) =>
+      new Promise((resolve, reject) => {
+        answers.push(resolve)
+        if (init?.signal) {
+          signals.push(init.signal)
+          init.signal.addEventListener('abort', () => reject(new Error('AbortError')))
+        }
       })
-    const fetchMock = vi.fn()
-      .mockImplementationOnce(abortingFetch)
-      .mockReturnValue(resolvedFetch([2.2]))
+    )
     vi.stubGlobal('fetch', fetchMock)
+    return { fetchMock, answers, signals }
+  }
 
+  const move = (x: number, y: number) => inputActions.MOUSE_MOVE({ endPosition: { x, y } })
+
+  it('waits for the answer before reading where the cursor moved', async () => {
+    const service = activeService()
+    const { answers } = controlledFetch()
     const updates: PointValueCallbackData[] = []
     service.onValuesUpdate((data: PointValueCallbackData) => updates.push(data))
 
-    service.currentMousePosition = { x: 10, y: 10 }
-    service.throttledFetchPointValues()
+    move(10, 10)
+    await vi.advanceTimersByTimeAsync(50)
+    move(20, 20)
+    await vi.advanceTimersByTimeAsync(500)
+    expect(requestedPoints()).toEqual([[10, 10]])
 
-    vi.advanceTimersByTime(50)
-    service.currentMousePosition = { x: 20, y: 20 }
-    service.throttledFetchPointValues()
+    answers[0](await resolvedFetch([7.6]))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(updates).toEqual([{ values: { layer_a: 7.6 }, unavailableLayerIds: [], isPaused: false }])
+    expect(requestedPoints()).toEqual([[10, 10], [20, 20]])
+  })
+
+  it('reads only the latest position of the moves made while waiting', async () => {
+    activeService()
+    const { answers } = controlledFetch()
+
+    move(10, 10)
+    move(20, 20)
+    move(30, 30)
+    await vi.advanceTimersByTimeAsync(200)
+    answers[0](await resolvedFetch([7.6]))
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(requestedPoints()).toEqual([[10, 10], [30, 30]])
+  })
+
+  it('keeps 100 ms between two readings sent for the cursor', async () => {
+    activeService()
+    vi.stubGlobal('fetch', vi.fn(() => resolvedFetch([7.6])))
+
+    move(10, 10)
+    await vi.advanceTimersByTimeAsync(10)
+    move(20, 20)
+    move(30, 30)
+    await vi.advanceTimersByTimeAsync(89)
+    expect(requestedPoints()).toEqual([[10, 10]])
+
+    await vi.advanceTimersByTimeAsync(1)
+    expect(requestedPoints()).toEqual([[10, 10], [30, 30]])
+  })
+
+  it('sends nothing once the cursor is still', async () => {
+    activeService()
+    vi.stubGlobal('fetch', vi.fn(() => resolvedFetch([7.6])))
+
+    move(10, 10)
+    await vi.advanceTimersByTimeAsync(10)
+    move(20, 20)
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(requestedPoints()).toEqual([[10, 10], [20, 20]])
+
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(requestedPoints()).toEqual([[10, 10], [20, 20]])
+  })
+
+  it('does not send the waiting reading once tracking is disabled', async () => {
+    const service = activeService()
+    const { answers, signals } = controlledFetch()
+
+    move(10, 10)
+    move(20, 20)
+    service.disableMouseTracking()
+    expect(signals[0].aborted).toBe(true)
+
+    answers[0](await resolvedFetch([7.6]))
+    await vi.advanceTimersByTimeAsync(500)
+    expect(requestedPoints()).toEqual([[10, 10]])
+  })
+
+  it('drops a reading waiting for its turn once tracking is disabled', async () => {
+    const service = activeService()
+    vi.stubGlobal('fetch', vi.fn(() => resolvedFetch([7.6])))
+
+    move(10, 10)
+    await vi.advanceTimersByTimeAsync(10)
+    move(20, 20)
+    service.disableMouseTracking()
+    await vi.advanceTimersByTimeAsync(500)
+    expect(requestedPoints()).toEqual([[10, 10]])
+  })
+
+  it('ignores an aborted reading instead of reporting its layers unavailable', async () => {
+    const service = activeService()
+    const { answers } = controlledFetch()
+    const updates: PointValueCallbackData[] = []
+    service.onValuesUpdate((data: PointValueCallbackData) => updates.push(data))
+
+    move(10, 10)
+    service.setSelectedLayers(['layer_a'])
+    answers[1](await resolvedFetch([2.2]))
     await vi.advanceTimersByTimeAsync(500)
 
-    // Only the surviving batch reports, and the aborted layer is not listed as
-    // unavailable, which would render as a failed reading.
-    expect(updates).toHaveLength(1)
-    expect(updates[0]).toEqual({
-      values: { layer_a: 2.2 },
-      unavailableLayerIds: [],
-      isPaused: false,
-    })
+    // The aborted layer is not listed as unavailable, which would render as a
+    // failed reading.
+    expect(updates).toEqual([{ values: { layer_a: 2.2 }, unavailableLayerIds: [], isPaused: false }])
   })
 
-  it('stops issuing requests once the cursor is stationary', async () => {
-    const service = new PointValueService() as any
-    service.viewer = makeFakeViewer()
-    service.isActive = true
-    service.selectedLayers = ['layer_a']
+  it('reads a new selection at once and aborts the running reading', async () => {
+    const service = activeService()
+    const { answers, signals } = controlledFetch()
 
-    const fetchMock = vi.fn(() => resolvedFetch([7.6]))
-    vi.stubGlobal('fetch', fetchMock)
+    move(10, 10)
+    move(20, 20)
+    service.setSelectedLayers(['layer_a', 'layer_b'])
 
-    service.currentMousePosition = { x: 10, y: 10 }
-    service.throttledFetchPointValues()
-    vi.advanceTimersByTime(10)
-    service.currentMousePosition = { x: 20, y: 20 }
-    service.throttledFetchPointValues()
+    expect(signals[0].aborted).toBe(true)
+    expect(vi.mocked(getBatchedPointValueUrl).mock.calls.map(([assets, lon]) => [assets, lon]))
+      .toEqual([[['a'], 10], [['a', 'b'], 20]])
 
-    // The cursor is stationary from here on, so the trailing fetch must be the
-    // last one: two batches total, with no further requests afterwards.
-    await vi.advanceTimersByTimeAsync(5000)
-    expect(fetchMock).toHaveBeenCalledTimes(2)
-
-    await vi.advanceTimersByTimeAsync(5000)
-    expect(fetchMock).toHaveBeenCalledTimes(2)
+    // The new reading is at the latest position, so nothing follows it.
+    answers[1](await resolvedFetch([7.6, 2.2], ['a', 'b']))
+    await vi.advanceTimersByTimeAsync(500)
+    expect(requestedPoints()).toHaveLength(2)
   })
 
-  it('does not fetch a trailing position after tracking is disabled', async () => {
-    const service = new PointValueService() as any
-    service.viewer = makeFakeViewer()
-    service.isActive = true
-    service.selectedLayers = ['layer_a']
+  it('aborts the running reading on a change of selection with nothing to read', async () => {
+    const service = activeService()
+    const { signals } = controlledFetch()
 
-    let resolveFirst: (value: unknown) => void = () => {}
-    const first = new Promise(resolve => { resolveFirst = resolve })
-    const fetchMock = vi.fn()
-      .mockReturnValueOnce(first)
-      .mockReturnValue(resolvedFetch([2.2]))
-    vi.stubGlobal('fetch', fetchMock)
+    move(10, 10)
+    service.setSelectedLayers([])
 
-    service.currentMousePosition = { x: 10, y: 10 }
-    service.throttledFetchPointValues()
+    expect(signals[0].aborted).toBe(true)
+    expect(requestedPoints()).toEqual([[10, 10]])
+  })
 
-    vi.advanceTimersByTime(50)
-    service.currentMousePosition = { x: 20, y: 20 }
-    service.throttledFetchPointValues()
+  it('reads a held spot at once and aborts the running reading', async () => {
+    const service = activeService()
+    const { answers, signals } = controlledFetch()
 
-    service.disableMouseTracking()
+    move(10, 10)
+    move(20, 20)
+    service.holdAt({ x: 5, y: 6, z: 0 })
 
-    resolveFirst(resolvedFetch([7.6]))
-    await vi.advanceTimersByTimeAsync(200)
+    expect(signals[0].aborted).toBe(true)
+    expect(requestedPoints()).toEqual([[10, 10], [5, 6]])
+    answers[1](await resolvedFetch([4.2]))
+    await vi.advanceTimersByTimeAsync(500)
+    expect(requestedPoints()).toEqual([[10, 10], [5, 6]])
+  })
 
-    expect(fetchMock).toHaveBeenCalledTimes(1)
+  it('reads at the cursor at once when a hold is released', async () => {
+    const service = activeService()
+    const { signals } = controlledFetch()
+
+    move(10, 10)
+    const token = service.holdAt({ x: 5, y: 6, z: 0 })
+    service.releaseHold(token)
+
+    expect(signals[1].aborted).toBe(true)
+    expect(requestedPoints()).toEqual([[10, 10], [5, 6], [10, 10]])
+  })
+
+  it('reads again after a failed reading when the cursor moved', async () => {
+    activeService()
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { answers } = controlledFetch()
+
+    move(10, 10)
+    move(20, 20)
+    answers[0](await failedFetch(404))
+    await vi.advanceTimersByTimeAsync(500)
+
+    expect(requestedPoints()).toEqual([[10, 10], [20, 20]])
   })
 })
 
@@ -478,33 +563,6 @@ describe('PointValueService: same-point dedupe', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2)
   })
 
-  it('reads a new selection at the same point when it changes during a fetch', async () => {
-    const service = new PointValueService() as any
-    service.viewer = makeFakeViewer()
-    service.isActive = true
-    service.selectedLayers = ['layer_a']
-    vi.mocked(getBatchedPointValueUrl).mockClear()
-
-    let resolveFirst: (value: unknown) => void = () => {}
-    const fetchMock = vi.fn()
-      .mockReturnValueOnce(new Promise(resolve => { resolveFirst = resolve }))
-      .mockReturnValue(resolvedFetch([7.6, 2.5], ['a', 'b']))
-    vi.stubGlobal('fetch', fetchMock)
-
-    // The cursor stops, and a fetch goes out for the first selection.
-    service.currentMousePosition = { x: 10, y: 10 }
-    service.throttledFetchPointValues()
-
-    // A scanner window opens before that fetch answers.
-    service.setSelectedLayers(['layer_a', 'layer_b'])
-    resolveFirst(await resolvedFetch([7.6]))
-    await vi.advanceTimersByTimeAsync(500)
-
-    // The first answer covered only layer_a, so the point is read again for both.
-    expect(fetchMock).toHaveBeenCalledTimes(2)
-    expect(vi.mocked(getBatchedPointValueUrl).mock.calls.map(([assets]) => assets)).toEqual([['a'], ['a', 'b']])
-  })
-
   it('resamples the current point when the selection changes', async () => {
     const service = new PointValueService() as any
     service.viewer = makeFakeViewer()
@@ -615,7 +673,6 @@ describe('PointValueService: holding on a spot', () => {
     service.holdAt({ x: 5, y: 6, z: 0 })
     service.disableMouseTracking()
     await vi.advanceTimersByTimeAsync(10)
-    // Within the throttle interval, so the fetch waits for its turn.
     service.setSelectedLayers(['layer_a', 'layer_b'])
     await vi.advanceTimersByTimeAsync(500)
     expect(requestedPoints()).toEqual([[5, 6], [5, 6]])
@@ -728,10 +785,10 @@ describe('PointValueService: following the cursor', () => {
 
   it('cancels a waiting fetch for the cursor when a hold starts', async () => {
     const service = activeService()
-    service.currentMousePosition = { x: 30, y: 40 }
-    service.throttledFetchPointValues()
-    service.currentMousePosition = { x: 31, y: 41 }
-    service.throttledFetchPointValues()
+    inputActions.MOUSE_MOVE({ endPosition: { x: 30, y: 40 } })
+    await vi.advanceTimersByTimeAsync(10)
+    // Within the send interval, so this reading waits for its turn.
+    inputActions.MOUSE_MOVE({ endPosition: { x: 31, y: 41 } })
     service.holdAt({ x: 5, y: 6, z: 0 })
     await vi.advanceTimersByTimeAsync(500)
     expect(requestedPoints()).toEqual([[30, 40], [5, 6]])
@@ -746,13 +803,12 @@ describe('PointValueService: following the cursor', () => {
     expect(requestedPoints()).toEqual([[5, 6]])
   })
 
-  it('drops a waiting fetch once the scanner is no longer active', async () => {
+  it('drops a waiting fetch once the scanner stops', async () => {
     const service = activeService()
-    service.currentMousePosition = { x: 30, y: 40 }
-    service.throttledFetchPointValues()
-    service.currentMousePosition = { x: 31, y: 41 }
-    service.throttledFetchPointValues()
-    service.isActive = false
+    inputActions.MOUSE_MOVE({ endPosition: { x: 30, y: 40 } })
+    await vi.advanceTimersByTimeAsync(10)
+    inputActions.MOUSE_MOVE({ endPosition: { x: 31, y: 41 } })
+    service.stop()
     await vi.advanceTimersByTimeAsync(500)
     expect(requestedPoints()).toEqual([[30, 40]])
   })
