@@ -350,7 +350,7 @@ describe('info row', () => {
   it('states the values lit, ahead of the point hint, with the category swatch', () => {
     renderReady(polygon, { highlight: { range: [0, 24], text: '0.0 to 24.0 wt%: 100% of the shape' } })
     expect(info()).toHaveTextContent('0.0 to 24.0 wt%: 100% of the shape')
-    expect(info().querySelector('i')).toHaveStyle({ background: 'var(--category-compound)' })
+    expect(info().querySelector('i')!.style.background).toBe('var(--category-compound)')
   })
 
   it('takes the pointer over the values lit', () => {
@@ -365,7 +365,7 @@ describe('info row', () => {
     pictures.entries.set(pictureKey(point, file, 'data'), ready({ ...pointPicture, gray }))
     render(<MiniViewer feature={point} line={line} file={file} limit={{ value: 24 }} />)
     expect(info()).toHaveTextContent('25% at the limit, 64.0 × 45.5 km')
-    expect(info().querySelector('i')).toHaveStyle({ background: 'var(--data-coverage)' })
+    expect(info().querySelector('i')!.style.background).toBe('var(--data-coverage)')
   })
 })
 

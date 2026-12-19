@@ -84,13 +84,15 @@ services:
     tmpfs:
       - /tmp
       - /app/node_modules/.vite:uid=1000,gid=1000  # Vitest's cache
+    environment:
+      - XDG_DATA_HOME=/tmp           # Vitest writes its API token here at each start
     mem_limit: 4g
     network_mode: none
     entrypoint: ["./node_modules/.bin/vitest"]
     command: ["run"]
 
   terrain:
-    image: node:24.22.0-alpine@sha256:44fce696f38ba8c987c4db89954051000bbd05ffd8d8659ba15ed4a8602e937f
+    image: node:26.15.0-alpine@sha256:86e5f875d14818ce8131f24a3e8936c20694140045b8f03b645e60534852424e
     working_dir: /app
     volumes:
       - ./terrain-server.js:/app/terrain-server.js:ro
