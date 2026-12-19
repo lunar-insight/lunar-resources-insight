@@ -1,0 +1,2 @@
+# Text files use LF on every system; the containers read scripts and configs from the checkout.
+* text=auto eol=lf
