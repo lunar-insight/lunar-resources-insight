@@ -96,6 +96,8 @@ export default defineConfig(({ mode }) => ({
     // App tests only; scripts/tests runs with node --test.
     include: ['src/**/*.{test,spec}.?(c|m)[jt]s?(x)'],
     setupFiles: ['./src/setupTests.ts'],
+    // Each run starts in a new container, so a module cache on disk is never reused.
+    fsModuleCache: false,
     // Runs with --coverage. The test container is read-only apart from /tmp, so
     // the report prints to the terminal.
     coverage: {

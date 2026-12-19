@@ -109,7 +109,7 @@ const loosened = [
   ['port open to the network', 'docker-compose.yml', (s) => s.replace('"127.0.0.1:5173:5173"', '"5173:5173"'), 'proxy: every published port bound to 127.0.0.1'],
   ['dev publishes a port', 'docker-compose.yml', (s) => s.replace('    mem_limit: 2g\n', '    mem_limit: 2g\n    ports: ["9229:9229"]\n'), 'only the proxy publishes ports'],
   ['proxy gains a capability', 'docker-compose.yml', (s) => s.replace('cap_add: [CHOWN, SETUID, SETGID]', 'cap_add: [CHOWN, SETUID, SETGID, NET_ADMIN]'), 'proxy: adds only CHOWN, SETUID, SETGID'],
-  ['terrain image unpinned', 'docker-compose.yml', (s) => s.replace(/image: node:24\.22\.0-alpine@sha256:[0-9a-f]+/, 'image: node:24-alpine'), 'terrain: image pinned by digest'],
+  ['terrain image unpinned', 'docker-compose.yml', (s) => s.replace(/image: node:[\d.]+-alpine@sha256:[0-9a-f]+/, 'image: node:26-alpine'), 'terrain: image pinned by digest'],
   ['frontend network gets internet', 'docker-compose.yml', (s) => s.replace('  frontend:\n    internal: true\n', '  frontend:\n'), 'network frontend is internal'],
   // build context and editor
   ['private files sent to the build', '.dockerignore', (s) => s.replace('.claude\n', ''), 'excludes .claude from the build context'],
