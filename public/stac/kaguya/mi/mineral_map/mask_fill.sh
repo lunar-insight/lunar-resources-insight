@@ -75,6 +75,8 @@ for INPUT in "$PLAGIOCLASE" "$CLINOPYROXENE" "$ORTHOPYROXENE" "$OLIVINE"; do
     -co BIGTIFF=YES \
     -co NUM_THREADS=ALL_CPUS \
     "$TMP" "$OUT"
+  # GDAL writes CRS names that are slow to open: rename them in place.
+  python3 "$(dirname "$0")/../../../../../scripts/patch-crs-names.py" "$OUT"
   rm "$TMP"
   gdalinfo "$OUT" | grep -E "Size is|NoData|LAYOUT|COMPRESSION"
 done

@@ -65,6 +65,9 @@ process_pole() {
     -co OVERVIEW_RESAMPLING=AVERAGE \
     "$tmp" "$out"
 
+  # GDAL writes CRS names that are slow to open: rename them in place.
+  python3 "$(dirname "$0")/../../../../../../scripts/patch-crs-names.py" "$out"
+
   rm "$vrt" "$tmp"
 
   echo "Validating..."

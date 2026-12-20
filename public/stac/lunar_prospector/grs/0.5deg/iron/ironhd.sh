@@ -32,6 +32,9 @@ gdal_translate \
   ironhd_scaled.tif \
   ironhd_COG.tif
 
+# GDAL writes CRS names that are slow to open: rename them in place.
+python3 "$(dirname "$0")/../../../../../../scripts/patch-crs-names.py" ironhd_COG.tif
+
 # Step 3 - Remove intermediate file
 rm ironhd_scaled.tif
 

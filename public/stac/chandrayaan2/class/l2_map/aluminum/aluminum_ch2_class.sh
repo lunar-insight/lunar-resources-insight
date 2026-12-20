@@ -30,4 +30,7 @@ gdal_translate \
   "$SRC_TIF" \
   "$OUT_COG"
 
+# GDAL writes CRS names that are slow to open: rename them in place.
+python3 "$(dirname "$0")/../../../../../../scripts/patch-crs-names.py" "$OUT_COG"
+
 echo "Done -> $OUT_COG"

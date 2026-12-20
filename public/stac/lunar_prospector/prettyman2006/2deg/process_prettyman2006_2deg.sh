@@ -88,6 +88,9 @@ for PARAM in mgo al2o3 sio2 cao tio2 feo potassium thorium uranium; do
     "${PARAM}_raw.tif" \
     "${PARAM}/${PARAM}_2d_prettyman2006_COG.tif"
 
+  # GDAL writes CRS names that are slow to open: rename them in place.
+  python3 "$(dirname "$0")/../../../../../scripts/patch-crs-names.py" "${PARAM}/${PARAM}_2d_prettyman2006_COG.tif"
+
   rm "${PARAM}_fine.tif" "${PARAM}_raw.tif"
 done
 

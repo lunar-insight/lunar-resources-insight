@@ -32,6 +32,9 @@ gdal_translate \
   potassium_scaled.tif \
   potassium_nmap_COG.tif
 
+# GDAL writes CRS names that are slow to open: rename them in place.
+python3 "$(dirname "$0")/../../../../../../scripts/patch-crs-names.py" potassium_nmap_COG.tif
+
 # Step 3 - Remove intermediate file
 rm potassium_scaled.tif
 

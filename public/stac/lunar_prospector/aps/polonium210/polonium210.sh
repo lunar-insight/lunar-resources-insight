@@ -37,6 +37,9 @@ gdal_translate \
   polonium210_scaled.tif \
   polonium210_COG.tif
 
+# GDAL writes CRS names that are slow to open: rename them in place.
+python3 "$(dirname "$0")/../../../../../scripts/patch-crs-names.py" polonium210_COG.tif
+
 # Step 3 - Remove intermediate file
 rm polonium210_scaled.tif
 

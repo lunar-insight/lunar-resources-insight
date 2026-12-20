@@ -36,6 +36,9 @@ gdal_translate \
   hydrogenhd_scaled.tif \
   hydrogenhd_COG.tif
 
+# GDAL writes CRS names that are slow to open: rename them in place.
+python3 "$(dirname "$0")/../../../../../../scripts/patch-crs-names.py" hydrogenhd_COG.tif
+
 # Step 3 - Remove intermediate file
 rm hydrogenhd_scaled.tif
 

@@ -25,7 +25,7 @@
     "observation_period_start": "1998-01-17",
     "observation_period_end": "1998-10-07",
     "measurement_depth": "few tens of centimeters (bulk subsurface, not surface)",
-    "processing:lineage": "Column 15 (W_U, ppm) of the 5° quasi-equal-area table lpgrs_high1_elem_abundance_5deg.tab (Prettyman et al. 2006) is used as ppm directly (no scaling), then the table rows are written as WKT polygons (longitude bin width varies by latitude to preserve equal area; the two polar caps are half the latitude height of the interior bands). The polygons are rasterized onto a fine 0.1°×0.1° grid, then downsampled with mode resampling to a 2.5°×2.5° output grid (half the 5° nominal band height, so the polar caps land exactly on an output pixel edge), then written as a Cloud Optimized GeoTIFF.",
+    "processing:lineage": "Column 15 (W_U, ppm) of the 5° quasi-equal-area table lpgrs_high1_elem_abundance_5deg.tab (Prettyman et al. 2006) is used as ppm directly (no scaling), then the table rows are written as WKT polygons (longitude bin width varies by latitude to preserve equal area; the two polar caps are half the latitude height of the interior bands). The polygons are rasterized onto a fine 0.1°×0.1° grid, then downsampled with mode resampling to a 2.5°×2.5° output grid (half the 5° nominal band height, so the polar caps land exactly on an output pixel edge), then written as a Cloud Optimized GeoTIFF. Last, scripts/patch-crs-names.py renames the CRS names in the file header in place, which makes the file faster to open; the CRS and the pixel values are unchanged.",
     "processing:level": "L3",
     "processing:software": {
       "GDAL": "3.12.2"

@@ -34,7 +34,7 @@
     "observation_period_start": "2021-04-01",
     "observation_period_end": "2022-08-31",
     "measurement_depth": "tens of microns (X-ray fluorescence escape depth, true surface), much shallower than gamma-ray/neutron spectrometer techniques",
-    "processing:lineage": "Original Float32 GeoTIFF (ch2_cla_l2_map_fe_v1.tif) has its CRS tag reassigned from EPSG:4326 to IAU:30100 via gdal_translate (same numeric lon/lat grid, corrected body reference), NoData explicitly set to 0, and is written as COG with DEFLATE/PREDICTOR=3 compression.",
+    "processing:lineage": "Original Float32 GeoTIFF (ch2_cla_l2_map_fe_v1.tif) has its CRS tag reassigned from EPSG:4326 to IAU:30100 via gdal_translate (same numeric lon/lat grid, corrected body reference), NoData explicitly set to 0, and is written as COG with DEFLATE/PREDICTOR=3 compression. Last, scripts/patch-crs-names.py renames the CRS names in the file header in place, which makes the file faster to open; the CRS and the pixel values are unchanged.",
     "processing:software": {
       "GDAL": "3.12.2"
     },

@@ -90,7 +90,7 @@
     "pixels_at_range_max_pct": 0.139,
     "rmse_wt_pct": 0.33,
     "processing:level": "L4",
-    "processing:lineage": "Kaguya Multiband Imager level 5 reflectance after terrain shadow correction (8 bands, 415 to 1550 nm) and the spectral angles θTi and θFe, inverted with a residual 1D CNN (Res-CNN). Leave-one-out training on 56 samples from Apollo, Luna, Chang'E-5, and Chang'e-6 sites gives 56 models whose weights are averaged. Distributed as 9 Float32 GeoTIFFs of 40° longitude, 65N to 65S, 512 ppd, values in wt%, clipped to the product range. COG: gdalbuildvrt joins the 9 files (one grid, no resampling); gdal_calc.py maps the source NoData (3.4e38) to -9999; gdal_translate assigns IAU:30100 and writes a COG with DEFLATE/PREDICTOR=3 compression.",
+    "processing:lineage": "Kaguya Multiband Imager level 5 reflectance after terrain shadow correction (8 bands, 415 to 1550 nm) and the spectral angles θTi and θFe, inverted with a residual 1D CNN (Res-CNN). Leave-one-out training on 56 samples from Apollo, Luna, Chang'E-5, and Chang'e-6 sites gives 56 models whose weights are averaged. Distributed as 9 Float32 GeoTIFFs of 40° longitude, 65N to 65S, 512 ppd, values in wt%, clipped to the product range. COG: gdalbuildvrt joins the 9 files (one grid, no resampling); gdal_calc.py maps the source NoData (3.4e38) to -9999; gdal_translate assigns IAU:30100 and writes a COG with DEFLATE/PREDICTOR=3 compression. Last, scripts/patch-crs-names.py renames the CRS names in the file header in place, which makes the file faster to open; the CRS and the pixel values are unchanged.",
     "processing:software": {
       "GDAL": "3.12.2"
     },
