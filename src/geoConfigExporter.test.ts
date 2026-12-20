@@ -7,7 +7,9 @@ vi.mock('./services/StacService', () => ({
 }))
 
 const GEOGRAPHIC_WKT = 'GEOGCS["Moon (2015) - Sphere / Ocentric",AUTHORITY["IAU","30100"]]'
-const POLAR_WKT = 'PROJCS["Moon (2015) - Sphere / Ocentric / North Polar",AUTHORITY["IAU","30130"]]'
+// The tiler's form for a global raster whose CRS names are renamed.
+const GEOGRAPHIC_URI = 'http://www.opengis.net/def/crs/IAU/2015/30100'
+const POLAR_WKT = 'PROJCS["Moon (2015) - Sphere - Ocentric / North Polar",AUTHORITY["IAU","30130"]]'
 
 function mockInfo(body: object) {
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => body }))
@@ -26,8 +28,8 @@ beforeEach(() => {
 })
 
 describe('fetchLayerBounds', () => {
-  it('returns the tiler bounds of a geographic raster', async () => {
-    mockInfo({ bounds: [-180, -50, 180, 50], crs: GEOGRAPHIC_WKT })
+  it.each([GEOGRAPHIC_WKT, GEOGRAPHIC_URI])('returns the tiler bounds of a geographic raster (%s)', async crs => {
+    mockInfo({ bounds: [-180, -50, 180, 50], crs })
 
     await expect(fetchLayerBounds('a_COG.tif', 'a.json')).resolves.toEqual([-180, -50, 180, 50])
     expect(fetchStacItem).not.toHaveBeenCalled()
