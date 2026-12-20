@@ -10,7 +10,12 @@ identical.
 Only bytes inside the GeoAsciiParams tag of the first IFD are written. The file keeps its
 size, its COG layout and every other byte. --reverse restores the original names.
 
+--check writes nothing: it lists the files that still hold an original name, and takes
+folders (every .tif and .tiff under them). It exits with 1 if any file is listed or
+cannot be read.
+
 Usage: python scripts/patch-crs-names.py [--reverse] [--dry-run] FILE...
+       python scripts/patch-crs-names.py --check PATH...
 """
 
 import argparse
@@ -28,6 +33,11 @@ RENAMES = (
 
 GEO_ASCII_PARAMS = 34737
 ASCII = 2
+
+# States reported by --check, in the order of its summary.
+RENAMED = "renamed"
+NOT_RENAMED = "not renamed"
+NO_KNOWN_NAME = "without a known name"
 
 
 class PatchError(Exception):
@@ -84,15 +94,64 @@ def _read_range(path, offset, length):
         return f.read(length)
 
 
-def patch_file(path, reverse=False, dry_run=False):
-    """Replace the names in one file. Return how many were replaced (0: nothing to do)."""
-    pairs = [(new, old) for old, new in RENAMES] if reverse else RENAMES
+def read_geo_ascii(path):
+    """Return (offset, bytes) of the first IFD's GeoAsciiParams value."""
     with open(path, "rb") as f:
         offset, length = find_geo_ascii(f)
         f.seek(offset)
-        old = f.read(length)
-    if len(old) != length:
+        text = f.read(length)
+    if len(text) != length:
         raise PatchError("GeoAsciiParams runs past the end of the file")
+    return offset, text
+
+
+def check_file(path):
+    """Return RENAMED, NOT_RENAMED or NO_KNOWN_NAME for one file."""
+    _, text = read_geo_ascii(path)
+    if any(name in text for name, _ in RENAMES):
+        return NOT_RENAMED
+    if any(renamed in text for _, renamed in RENAMES):
+        return RENAMED
+    return NO_KNOWN_NAME
+
+
+def tiff_files(paths):
+    """Yield the given paths, each folder replaced by the .tif and .tiff files under it."""
+    for path in paths:
+        if not os.path.isdir(path):
+            yield path
+            continue
+        found = []
+        for root, _, names in os.walk(path):
+            found += [os.path.join(root, n) for n in names if n.lower().endswith((".tif", ".tiff"))]
+        yield from sorted(found)
+
+
+def check(paths):
+    """List the files not renamed and those that cannot be read. Return the exit code."""
+    counts = dict.fromkeys((RENAMED, NOT_RENAMED, NO_KNOWN_NAME), 0)
+    errors = 0
+    for path in tiff_files(paths):
+        try:
+            state = check_file(path)
+        except (OSError, PatchError) as err:
+            print(f"{path}: error: {err}", file=sys.stderr)
+            errors += 1
+            continue
+        counts[state] += 1
+        if state == NOT_RENAMED:
+            print(f"{path}: {NOT_RENAMED}")
+    total = sum(counts.values()) + errors
+    states = ", ".join(f"{n} {state}" for state, n in counts.items())
+    print(f"{total} file(s): {states}, {errors} unreadable")
+    return 1 if counts[NOT_RENAMED] or errors else 0
+
+
+def patch_file(path, reverse=False, dry_run=False):
+    """Replace the names in one file. Return how many were replaced (0: nothing to do)."""
+    pairs = [(new, old) for old, new in RENAMES] if reverse else RENAMES
+    offset, old = read_geo_ascii(path)
+    length = len(old)
 
     new = old
     replaced = 0
@@ -120,10 +179,16 @@ def patch_file(path, reverse=False, dry_run=False):
 def main(argv=None):
     parser = argparse.ArgumentParser(
         description="Rename the slow CRS names in GeoTIFF files, in place.")
-    parser.add_argument("files", nargs="+")
+    parser.add_argument("files", nargs="+", metavar="PATH")
     parser.add_argument("--reverse", action="store_true", help="restore the original names")
     parser.add_argument("--dry-run", action="store_true", help="report without writing")
+    parser.add_argument("--check", action="store_true",
+                        help="list the files not renamed; takes folders; writes nothing")
     args = parser.parse_args(argv)
+    if args.check:
+        if args.reverse or args.dry_run:
+            parser.error("--check takes no other option")
+        return check(args.files)
 
     failed = 0
     for path in args.files:

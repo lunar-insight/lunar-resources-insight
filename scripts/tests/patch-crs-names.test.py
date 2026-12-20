@@ -184,6 +184,82 @@ class PatchTest(unittest.TestCase):
                 pcn.patch_file(path)
 
 
+class CheckTest(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+
+    def write(self, data, *parts):
+        path = os.path.join(self.dir.name, *parts)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "wb") as f:
+            f.write(data)
+        return path
+
+    def run_main(self, *args):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = pcn.main(["--check", *args])
+        return code, out.getvalue(), err.getvalue()
+
+    def test_states(self):
+        for text in (GLOBAL, POLAR, GEOLOGY):
+            path = self.write(geotiff(text), "a.tif")
+            self.assertEqual(pcn.check_file(path), pcn.NOT_RENAMED)
+            pcn.patch_file(path)
+            self.assertEqual(pcn.check_file(path), pcn.RENAMED)
+        path = self.write(geotiff(b"WGS 84|\0"), "b.tif")
+        self.assertEqual(pcn.check_file(path), pcn.NO_KNOWN_NAME)
+
+    def test_a_partly_renamed_file_is_not_renamed(self):
+        text = POLAR.replace(b"GCS Name = Moon (2015) - Sphere / Ocentric", b"GCS Name = Moon (2015) - Sphere - Ocentric")
+        self.assertEqual(pcn.check_file(self.write(geotiff(text), "a.tif")), pcn.NOT_RENAMED)
+
+    def test_a_folder_gives_its_tiffs_sorted_and_a_file_is_kept(self):
+        b = self.write(b"", "sub", "b.TIF")
+        a = self.write(b"", "sub", "deep", "a.tiff")
+        c = self.write(b"", "c.tif")
+        self.write(b"", "c.tif.aux.xml")
+        self.write(b"", "sub", "notes.txt")
+        missing = os.path.join(self.dir.name, "missing.tif")
+        found = list(pcn.tiff_files([os.path.join(self.dir.name, "sub"), c, missing]))
+        self.assertEqual(found, sorted([a, b]) + [c, missing])
+
+    def test_lists_the_files_not_renamed(self):
+        old = self.write(geotiff(GLOBAL), "old.tif")
+        new = self.write(geotiff(GLOBAL), "sub", "new.tif")
+        pcn.patch_file(new)
+        self.write(geotiff(b"WGS 84|\0"), "wgs84.tif")
+        code, out, err = self.run_main(self.dir.name)
+        self.assertEqual(code, 1)
+        self.assertEqual(out, f"{old}: not renamed\n"
+                              "3 file(s): 1 renamed, 1 not renamed, 1 without a known name, 0 unreadable\n")
+        self.assertEqual(err, "")
+
+    def test_passes_when_every_file_is_renamed(self):
+        path = self.write(geotiff(POLAR), "a.tif")
+        pcn.patch_file(path)
+        self.write(geotiff(b"WGS 84|\0"), "b.tif")
+        self.assertEqual(self.run_main(self.dir.name), (
+            0, "2 file(s): 1 renamed, 0 not renamed, 1 without a known name, 0 unreadable\n", ""))
+
+    def test_an_unreadable_file_fails_the_check(self):
+        path = self.write(geotiff(POLAR), "a.tif")
+        pcn.patch_file(path)
+        bad = self.write(b"not a tiff", "bad.tif")
+        code, out, err = self.run_main(self.dir.name)
+        self.assertEqual(code, 1)
+        self.assertEqual(out, "2 file(s): 1 renamed, 0 not renamed, 0 without a known name, 1 unreadable\n")
+        self.assertEqual(err, f"{bad}: error: not a TIFF file\n")
+
+    def test_writes_nothing(self):
+        data = geotiff(POLAR)
+        path = self.write(data, "a.tif")
+        self.run_main(path)
+        with open(path, "rb") as f:
+            self.assertEqual(f.read(), data)
+
+
 class MainTest(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()
@@ -215,6 +291,12 @@ class MainTest(unittest.TestCase):
         self.assertEqual(out, f"{self.good}: replaced 2 name(s)\n")
         self.assertIn(f"{self.bad}: error: not a TIFF file", err)
         self.assertIn(f"{missing}: error:", err)
+
+    def test_check_takes_no_other_option(self):
+        for option in ("--reverse", "--dry-run"):
+            with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as exit_:
+                pcn.main(["--check", option, self.good])
+            self.assertEqual(exit_.exception.code, 2)
 
     def test_runs_as_a_script(self):
         with mock.patch.object(sys, "argv", [str(SCRIPT), "--dry-run", self.good]), \
