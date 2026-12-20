@@ -1,8 +1,38 @@
 # Lunar Resources Insight
 
-## _The 3D mapping web application dedicated to lunar resources data_
+## _Prospecting lunar resources on a 3D Moon_
 
-Lunar Resources Insight is a easy-to use web application dedicated to lunar resources.
+Lunar Resources Insight is a web application for prospecting lunar resources. It shows on a 3D globe where materials that could be used on the Moon are likely to be, from published orbital maps.
+
+### Why
+
+Using lunar materials for oxygen, water, metals or construction starts with knowing where to look. The maps that show this are scattered across archives, formats and projections. The app gathers them in one place, with their sources, so that a region can be screened in minutes, before deciding whether it deserves a detailed study.
+
+### Who it is for
+
+- Engineers, students and space enthusiasts who want to know where lunar materials could be found, with or without a background in geochemistry.
+- Planetary scientists who want a quick look at a region before a detailed study in GIS software.
+
+### What this app is
+
+- A prospecting tool: it screens the Moon for places where a resource is likely and worth a closer look.
+- Maps of chemical elements, oxides and minerals from Lunar Prospector, Kaguya and Chandrayaan-2, at resolutions from tens of meters to hundreds of kilometers per pixel, and a global geological map.
+- The source, resolution and metadata of every map.
+- Open source (Mozilla Public License 2.0) and free to use in a browser.
+
+### Analysis
+
+Analysis in the app ranks and compares places; it does not estimate quantities.
+
+- Available: values under the cursor for several maps at once, statistics of an area compared with the whole Moon, a profile along a line, places compared side by side, and CSV export.
+- Planned: finding where several maps meet chosen conditions or reach their highest values, the share of an area above a threshold, ranking places by a weighted score, comparing a crater with its surroundings, and plotting two maps against each other.
+
+### What this app is not
+
+- A resource assessment: it gives no reserves, tonnages or minable grades.
+- A final answer. The maps come from instruments in orbit that measure only the uppermost surface, with few ground samples to check them, and they carry significant uncertainty. A likely deposit still needs measurements on the ground.
+- A geological study tool: maps are read for the materials they point to, not for the Moon's history.
+- A mission planning tool, or a replacement for GIS software in scientific work.
 
 ## Important information
 
