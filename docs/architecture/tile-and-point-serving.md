@@ -46,6 +46,32 @@ concurrency a scan produces.
 
 The latency this addresses is recorded in `docs/measurements/scanner-latency/`.
 
+### Defining the point instance
+
+The planetcantile repository defines only the main instance. Each machine running
+the tiler, production included, adds the point instance to planetcantile's
+`docker-compose.override.yml`, which that repository does not track:
+
+```yaml
+services:
+  planetcantile-point:
+    extends:
+      file: docker-compose.yml
+      service: planetcantile
+    environment:
+      WORKERS: "1"
+      RIO_TILER_MAX_THREADS: "0"
+```
+
+`extends` gives it the main instance's build, read-only raster mount, read-only
+root and internal network. The service name is fixed: nginx proxies to
+`planetcantile-point`, and the point index generator finds the container by it.
+The main instance's worker count is set in the same file.
+
+After a change to this definition, recreate that container alone with
+`docker compose up -d --no-deps planetcantile-point` in the planetcantile
+directory. The main instance keeps running.
+
 ## One request per scan
 
 A scan reads every selected layer in one `/stac/point` request. The endpoint
@@ -83,6 +109,27 @@ read-only mount of the same directory. The client reads that list once and drops
 a layer whose key is absent, reporting it unavailable on its own. The index
 itself never reaches the browser, which has no use for paths inside the tiler
 container.
+
+## Reading the assets of a batch
+
+The point instance reads the assets of a batch one after another, in the thread
+handling the request. `RIO_TILER_MAX_THREADS` set to `0` selects this mode.
+rio-tiler's default reads them in a thread pool created for each request.
+
+Opening a raster sets up its CRS through PROJ, which keeps one context per
+thread. A thread created for a request starts without a context and sets one up
+again for every asset it opens. titiler reuses the threads that handle requests,
+so their context is already set up. On a hard drive, the assets of large rasters
+are also read faster in sequence, since parallel reads compete for the disk.
+
+Requests still run in parallel in titiler's thread pool: two scanners are served
+side by side, each reading its batch in sequence. Values do not depend on the
+setting.
+
+The main instance reads one raster per request and keeps the default.
+
+The setting is part of the point instance's definition, under "Defining the
+point instance".
 
 ## Caching
 
@@ -174,6 +221,6 @@ truth for values and are expected to diverge from any figure quoted here.
 | proxy and development services, exposed ports, point index mount, tile cache volume | `docker-compose.yml` |
 | point index generation and the config cross-check | `scripts/generate-point-index.mjs` |
 | layer to filename and variant mapping | `src/layersConfig.ts` |
-| tiler instances, worker counts | planetcantile repository, `docker-compose.override.yml` |
+| tiler instances, worker counts, the point instance's `RIO_TILER_MAX_THREADS` | planetcantile repository, `docker-compose.override.yml` (not tracked; the point instance's definition is under "Defining the point instance") |
 | tiler application and GDAL settings | planetcantile repository, `src/planetcantile/app.py` |
 | client dispatch, retry, outcome mapping | `src/services/PointValueService.ts` |
