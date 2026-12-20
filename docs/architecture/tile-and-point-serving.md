@@ -131,6 +131,32 @@ The main instance reads one raster per request and keeps the default.
 The setting is part of the point instance's definition, under "Defining the
 point instance".
 
+## CRS names in the rasters
+
+A GeoTIFF stores a Moon CRS as names, without an authority code. On every open,
+GDAL looks those names up in the PROJ database: a name the database holds costs
+tens of milliseconds, one it does not hold about 3 ms. The map rasters carry
+names of the same length that the database does not hold:
+
+| Rasters | Name GDAL writes | Name in the files |
+|---|---|---|
+| Moon 2015, global and polar | `Moon (2015) - Sphere / Ocentric` | `Moon (2015) - Sphere - Ocentric` |
+| Geology (Moon 2000) | `Moon_2000_Equidistant_Cylindrical` | `Moon-2000-Equidistant-Cylindrical` |
+
+The CRS definition is unchanged. GDAL reads the global rasters as
+`IAU_2015:30100`, points, tiles and statistics are the same, and QGIS still
+identifies the files.
+
+`scripts/patch-crs-names.py` writes these names in place, in a few bytes of the
+file header. A step that assigns a CRS, such as `gdal_translate -a_srs
+IAU:30100`, writes the original names, so the patch runs after it. `--check`
+lists the rasters that still hold an original name; the script's tests fail if
+one is under `public/stac`.
+
+`/cog/info` reports the CRS of a global raster as
+`http://www.opengis.net/def/crs/IAU/2015/30100` and that of a polar raster as a
+`PROJCS[...]` WKT.
+
 ## Caching
 
 Tile responses are cached twice, in the browser and on disk at the proxy. A

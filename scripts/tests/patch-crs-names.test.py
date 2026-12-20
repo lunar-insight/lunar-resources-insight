@@ -260,6 +260,15 @@ class CheckTest(unittest.TestCase):
             self.assertEqual(f.read(), data)
 
 
+class CatalogTest(unittest.TestCase):
+    def test_the_catalog_rasters_are_renamed(self):
+        # gdal_translate -a_srs writes the original names: the patch runs after it.
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            code = pcn.check([str(SCRIPT.parent.parent / "public" / "stac")])
+        self.assertEqual(code, 0, out.getvalue())
+
+
 class MainTest(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()
