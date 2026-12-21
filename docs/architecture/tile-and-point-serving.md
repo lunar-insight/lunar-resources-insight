@@ -153,9 +153,20 @@ IAU:30100`, writes the original names, so the patch runs after it. `--check`
 lists the rasters that still hold an original name; the script's tests fail if
 one is under `public/stac`.
 
+The polar rasters also store their CRS as an ESRI WKT, in ESRI PE GeoTIFF keys.
+For a projected CRS without a code, GDAL searches the database on every open
+whatever the names, about 12 ms; it reads an ESRI PE WKT without that search, and
+a polar raster opens in under 1 ms. The COG driver cannot write these keys, so
+the processing scripts rewrite the patched COG with the GTiff driver and
+`COPY_SRC_OVERVIEWS`, which keeps the COG layout, the pixels and the overviews.
+QGIS identifies the files as `IAU_2015:30130` and `IAU_2015:30135`. The global
+rasters keep standard keys: read from an ESRI PE WKT, their CRS puts longitude
+first and no longer equals the tile grid's, which changes tiles.
+
 `/cog/info` reports the CRS of a global raster as
 `http://www.opengis.net/def/crs/IAU/2015/30100` and that of a polar raster as a
-`PROJCS[...]` WKT.
+`PROJCS["Moon_2015_-_Sphere_-_Ocentric_North_Polar",...]` WKT (`South_Polar` at
+the south pole), which the app reads as projected.
 
 The app sends the WKT of the global rasters' CRS as `coord_crs` for the
 scanner's batches and the Inspector's points and strips. It holds the renamed

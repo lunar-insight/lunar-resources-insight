@@ -32,11 +32,12 @@ process_pole() {
   local out="plagioclase_kaguya_sp_lemelin2022_${pole}_COG.tif"
   local vrt="plagioclase_${pole}_georef_tmp.vrt"
   local tmp="plagioclase_${pole}_wtpct_tmp.tif"
+  local pe="plagioclase_${pole}_esri_pe_tmp.tif"
 
   echo "Source : ${SRC_DIR}/${name}.tiff.zip"
   echo "Output : $out"
 
-  echo "Step 1/3: Assigning $crs and the bottom-up geotransform..."
+  echo "Step 1/4: Assigning $crs and the bottom-up geotransform..."
   gdal_translate \
     -of VRT \
     -nogcp \
@@ -44,7 +45,7 @@ process_pole() {
     -a_ullr -$EXTENT -$EXTENT $EXTENT $EXTENT \
     "/vsizip/${SRC_DIR}/${name}.tiff.zip/${name}.tiff" "$vrt"
 
-  echo "Step 2/3: Converting weight fraction to wt%..."
+  echo "Step 2/4: Converting weight fraction to wt%..."
   gdal_calc.py \
     -A "$vrt" \
     --outfile="$tmp" \
@@ -53,7 +54,7 @@ process_pole() {
     --hideNoData \
     --overwrite
 
-  echo "Step 3/3: Flipping to north-up and converting to COG..."
+  echo "Step 3/4: Flipping to north-up and converting to COG..."
   gdalwarp \
     -r near \
     -te -$EXTENT -$EXTENT $EXTENT $EXTENT \
@@ -67,6 +68,23 @@ process_pole() {
 
   # GDAL writes CRS names that are slow to open: rename them in place.
   python3 "$(dirname "$0")/../../../../../../scripts/patch-crs-names.py" "$out"
+
+  # GDAL searches PROJ's database for the name of a projected CRS without a code on every
+  # open (about 12 ms). ESRI PE keys store the CRS as a WKT, which GDAL reads without that
+  # search. The COG driver cannot write them; the GTiff driver with COPY_SRC_OVERVIEWS keeps
+  # the COG layout and copies the pixels and overviews unchanged.
+  echo "Step 4/4: Storing the CRS as ESRI PE keys..."
+  gdal_translate \
+    -of GTiff \
+    -co TILED=YES \
+    -co BLOCKXSIZE=512 \
+    -co BLOCKYSIZE=512 \
+    -co COMPRESS=DEFLATE \
+    -co PREDICTOR=3 \
+    -co COPY_SRC_OVERVIEWS=YES \
+    -co GEOTIFF_KEYS_FLAVOR=ESRI_PE \
+    "$out" "$pe"
+  mv "$pe" "$out"
 
   rm "$vrt" "$tmp"
 
