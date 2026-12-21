@@ -5,7 +5,9 @@ Measured 2026-12-21.
 The tiler opens a raster for every tile, point and statistics request. This
 document measures what an open costs, how the CRS name stored in a file changes
 that cost, and the scanner's batched point (`/stac/point`): how the point
-instance reads a batch's assets, and the CRS the app sends as `coord_crs`.
+instance reads a batch's assets, and the CRS the app sends as `coord_crs`. It
+also measures the polar rasters before and after their CRS was stored as ESRI
+PE GeoTIFF keys.
 
 ## Environment
 
@@ -16,7 +18,7 @@ instance reads a batch's assets, and the CRS the app sends as `coord_crs`.
 | Main instance | 4 workers, rio-tiler's default thread pool (40 threads) |
 | Point instance | 1 worker, `RIO_TILER_MAX_THREADS=0` |
 | Raster storage | COGs on a hard drive, bind-mounted read-only from a Windows path into `/data` |
-| CRS names | every raster renamed by `scripts/patch-crs-names.py` (GCS name `Moon (2015) - Sphere - Ocentric`) |
+| CRS names | every raster renamed by `scripts/patch-crs-names.py` (GCS name `Moon (2015) - Sphere - Ocentric`); the 8 polar rasters in ESRI PE keys since the polar entries below |
 | GDAL | `GDAL_DISABLE_READDIR_ON_OPEN=EMPTY_DIR`, as the tiler sets it |
 | Disk | idle before and after each run (0 % busy, queue 0) |
 
@@ -52,6 +54,25 @@ then compared on 8 positions read with every variant.
 `coord-crs-parse.py` times titiler's two steps that parse a request's
 `coord_crs`: the query validation (`validate_crs`) and the dependency
 (`CoordCRSParams`).
+
+`polar-esri-pe.py` reads the 8 polar rasters over HTTP, read-only, and prints
+hashes of the values and median times; a label names the run. Two runs before
+the rewrite and two after are compared:
+
+```
+docker exec -i planetcantile-planetcantile-1 python - files <label> < docs/measurements/raster-open/polar-esri-pe.py
+docker exec -i planetcantile-planetcantile-point-1 python - points <label> < docs/measurements/raster-open/polar-esri-pe.py
+```
+
+`polar-esri-pe-file.py` compares each rewritten file with its previous version
+on the host, with QGIS's Python (`QT_QPA_PLATFORM=offscreen`). QGIS writes a
+`.aux.xml` next to the files it opens, so it runs on copies: the previous
+versions from git (`git show <commit>:<path>`) in one folder, copies of the
+rewritten files in another.
+
+```
+python-qgis-ltr.bat docs/measurements/raster-open/polar-esri-pe-file.py <previous> <rewritten>
+```
 
 ## CRS name on open, 2026-12-21
 
@@ -105,6 +126,44 @@ runs.
 | The app's WKT | 0.009 | 0.008 | 0.015 |
 | `EPSG:4326` | 0.008 | 0.007 to 0.008 | 0.014 to 0.015 |
 
+## Polar rasters in ESRI PE, over HTTP, 2026-12-21
+
+The 8 polar rasters on the mount, before and after the rewrite with ESRI PE
+keys (`polar-esri-pe.py`), two runs each. Per request, the range of the 8 files'
+medians over both runs, in ms; per batch, the median of each run.
+
+| Request | Before | After |
+|---|---|---|
+| Point, the app's WKT | 29 to 40 | 14 to 21 |
+| Point, `IAU:30100` | 49 to 61 | 35 to 45 |
+| Tile, PNG with colormap | 88 to 121 | 69 to 97 |
+| Tile, `.npy` | 87 to 116 | 68 to 94 |
+| Local-shape statistics | 74 to 133 | 57 to 90 |
+| Whole-file statistics | 252 to 351 | 187 to 327 |
+| `/cog/info` | 126 to 152 | 110 to 130 |
+| Batch, 6 coarse + 4 north polar (62 to 85 N) | 178, 187 | 114, 120 |
+| Batch, 6 coarse + 4 south polar (62 to 85 S) | 182, 196 | 117, 131 |
+
+All values are identical in the four runs: `/cog/info` apart from `crs`,
+points with both `coord_crs` forms, PNG and `.npy` tiles, whole-file and
+local-shape statistics, batched values.
+
+## Polar rasters in ESRI PE, the files, 2026-12-21
+
+The 8 rewritten files against their previous version (`polar-esri-pe-file.py`,
+QGIS 3.44 with GDAL 3.12.2 and PROJ 9.8.0).
+
+- Base and the 3 overviews pixel-identical; size, geotransform, nodata, data
+  type, blocks and metadata equal.
+- `IMAGE_STRUCTURE` loses `OVERVIEW_RESAMPLING=AVERAGE`, which only records how
+  the overviews were made. `LAYOUT=COG` is kept and GDAL's COG validator (full
+  check) reports no error or warning.
+- The CRS is the same (`IsSame`). GDAL names it
+  `Moon_2015_-_Sphere_-_Ocentric_North_Polar` (or `South_Polar`); its best
+  match is `IAU_2015:30130` (or `30135`) at 90 %, as before. QGIS identifies the
+  files as `IAU_2015:30130` and `IAU_2015:30135`, as before.
+- Each file is 352 to 354 bytes larger.
+
 ## Findings
 
 1. **The former GCS name costs about 11 ms per open.** GDAL finds it in the
@@ -125,10 +184,19 @@ runs.
    from it to a polar raster's CRS costs about 9 ms more per polar asset. The
    WKT parses in 0.015 ms. Over HTTP, 6 coarse assets take 72 ms instead of
    91 ms, and 6 coarse with 4 polar assets 188 ms instead of 244 ms.
-6. **Values do not depend on any of these.** Names, thread mode and
-   `coord_crs` form give identical points and tiles.
-7. **Current state** (stored names, `threads=0`, WKT), over HTTP: 6 coarse
-   assets 72 ms, 12 mixed 150 to 193 ms, 6 coarse with 4 polar 187 to 189 ms.
+6. **ESRI PE keys remove the polar rasters' remaining open cost.** With the
+   stored name a polar raster still opens in 17 ms against 4 ms for a global
+   one: GDAL searches the PROJ database for a projected CRS without a code,
+   whatever its names. It reads an ESRI PE WKT without that search. Over HTTP,
+   a polar point takes 14 to 21 ms instead of 29 to 40 ms, a polar tile 10 to
+   20 ms less, and 6 coarse with 4 polar assets 114 to 131 ms instead of 178 to
+   196 ms. The pixels and the CRS are unchanged, and QGIS identifies the files
+   as before.
+7. **Values do not depend on any of these.** Names, ESRI PE keys, thread mode
+   and `coord_crs` form give identical points, tiles and statistics.
+8. **Current state** (stored names, polar rasters in ESRI PE, `threads=0`,
+   WKT), over HTTP: 6 coarse assets 72 ms, 12 mixed 150 to 193 ms, 6 coarse
+   with 4 polar 114 to 131 ms.
 
 ## Harness limitations
 
@@ -146,3 +214,9 @@ runs.
   positions.
 - One host, one hard drive. Timings of large files are not usable while
   another program reads the drive.
+- The polar "before" runs read the previous files, which are no longer on the
+  mount. Repeating them needs those files from git put back into `/data`. The
+  same holds for the polar rows measured before the rewrite ("CRS name on
+  open", the batches with polar assets): on a polar raster in ESRI PE,
+  `crs-names.py` writes the former name into the GeoTIFF keys, but GDAL reads
+  the CRS from the ESRI PE WKT, and both copies open in about 0.5 ms.
