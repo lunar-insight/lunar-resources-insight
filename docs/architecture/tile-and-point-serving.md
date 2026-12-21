@@ -129,7 +129,7 @@ setting.
 The main instance reads one raster per request and keeps the default.
 
 The setting is part of the point instance's definition, under "Defining the
-point instance".
+point instance". The measurements are in `docs/measurements/raster-open/`.
 
 ## CRS names in the rasters
 
@@ -156,6 +156,16 @@ one is under `public/stac`.
 `/cog/info` reports the CRS of a global raster as
 `http://www.opengis.net/def/crs/IAU/2015/30100` and that of a polar raster as a
 `PROJCS[...]` WKT.
+
+The app sends the WKT of the global rasters' CRS as `coord_crs` for the
+scanner's batches and the Inspector's points and strips. It holds the renamed
+name, so the tiler parses it without a database lookup; a code such as
+`IAU:30100` costs a lookup on every request, and another on every move of a
+point to a polar raster's CRS. The WKT compares equal to the global rasters'
+CRS, so their points and shapes are read without a transform, and values are
+the same as with the code.
+
+The measurements are in `docs/measurements/raster-open/`.
 
 ## Caching
 
@@ -250,3 +260,4 @@ truth for values and are expected to diverge from any figure quoted here.
 | tiler instances, worker counts, the point instance's `RIO_TILER_MAX_THREADS` | planetcantile repository, `docker-compose.override.yml` (not tracked; the point instance's definition is under "Defining the point instance") |
 | tiler application and GDAL settings | planetcantile repository, `src/planetcantile/app.py` |
 | client dispatch, retry, outcome mapping | `src/services/PointValueService.ts` |
+| `coord_crs` of points and strips | `src/geoConfigExporter.ts` (`MOON_GEOGRAPHIC_CRS`) |
