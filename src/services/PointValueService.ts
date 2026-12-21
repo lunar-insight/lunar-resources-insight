@@ -2,6 +2,7 @@ import React, { useState, useCallback, useRef, useEffect } from 'react'
 import {
   getBatchedPointValueUrl,
   layersConfig,
+  MOON_GEOGRAPHIC_CRS,
   pointIndexAssetKey,
   pointIndexAssetsUrl,
 } from '../geoConfigExporter';
@@ -501,7 +502,7 @@ export class PointValueService {
   private async fetchAssetValues(
     assetKeys: string[], lon: number, lat: number, signal: AbortSignal
   ): Promise<Map<string, number | null>> {
-    const url = getBatchedPointValueUrl(assetKeys, lon, lat, { coord_crs: 'IAU:30100' });
+    const url = getBatchedPointValueUrl(assetKeys, lon, lat, { coord_crs: MOON_GEOGRAPHIC_CRS });
 
     let lastError: unknown = null;
 

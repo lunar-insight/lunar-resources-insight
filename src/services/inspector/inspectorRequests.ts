@@ -4,6 +4,7 @@ import {
   fetchLayerBounds,
   getBatchedPointValueUrl,
   isProjectedCrs,
+  MOON_GEOGRAPHIC_CRS,
   pointIndexAssetKey,
   pointIndexAssetsUrl,
   tilerEndpoints,
@@ -138,7 +139,7 @@ export async function fetchPointValues(
   }
 
   const keys = unique.map(pointIndexAssetKey);
-  const url = getBatchedPointValueUrl(keys, position.lon, position.lat, { coord_crs: 'IAU:30100' });
+  const url = getBatchedPointValueUrl(keys, position.lon, position.lat, { coord_crs: MOON_GEOGRAPHIC_CRS });
 
   const data = await withRetry(async () => {
     const response = await fetch(url, { signal });
@@ -175,7 +176,6 @@ function readHistogram(value: unknown): Histogram | undefined {
   return { counts, edges };
 }
 
-const MOON_CRS = 'IAU_2015:30100';
 /**
  * A shape on a geographic file at least this many pixels wide is read from its
  * native pixels in strips. Its capped read would use an overview from a few km
@@ -252,7 +252,7 @@ async function fetchStripStatistics(
   const requests = Array.from({ length: Math.ceil(strips.length / perRequest) }, (_, i) =>
     strips.slice(i * perRequest, (i + 1) * perRequest));
   const query = {
-    coord_crs: MOON_CRS,
+    coord_crs: MOON_GEOGRAPHIC_CRS,
     max_size: String(Math.max(STRIP_ROWS, STRIP_COLUMNS) + 2),
     cover_scale: shape.boxPixels < FINE_COVER_BELOW_PIXELS ? '10' : '1',
     histogram_bins: String(STRIP_HISTOGRAM_BINS),

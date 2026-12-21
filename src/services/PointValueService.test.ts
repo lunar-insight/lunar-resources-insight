@@ -7,6 +7,7 @@ vi.mock('../geoConfigExporter', () => ({
   },
   pointIndexAssetKey: (filename: string) => filename.replace(/\.[^.]*$/, ''),
   pointIndexAssetsUrl: 'http://example.test/point-index/assets.json',
+  MOON_GEOGRAPHIC_CRS: 'GEOGCS["Moon"]',
   getBatchedPointValueUrl: vi.fn(() => 'http://example.test/stac/point'),
 }))
 
@@ -150,6 +151,15 @@ describe('PointValueService: one reading at a time', () => {
     await vi.advanceTimersByTimeAsync(0)
     expect(updates).toEqual([{ values: { layer_a: 7.6 }, unavailableLayerIds: [], isPaused: false }])
     expect(requestedPoints()).toEqual([[10, 10], [20, 20]])
+  })
+
+  it('sends the global rasters\' CRS as the coordinates\' CRS', () => {
+    activeService()
+    controlledFetch()
+
+    move(10, 10)
+
+    expect(vi.mocked(getBatchedPointValueUrl).mock.calls[0][3]).toEqual({ coord_crs: 'GEOGCS["Moon"]' })
   })
 
   it('reads only the latest position of the moves made while waiting', async () => {

@@ -12,6 +12,20 @@ export const tilerEndpoints = {
   colorMap: `${mapServerUrl}/colorMaps/{colormap}`
 };
 
+/**
+ * The CRS of the global rasters, sent as `coord_crs`. The tiler parses a WKT
+ * without a PROJ database lookup; a code such as IAU:30100 costs one on every
+ * request (about 9 ms), and another on every move to a polar raster's CRS.
+ * It compares equal to the global rasters' CRS, so their points and shapes
+ * are read without a transform.
+ */
+export const MOON_GEOGRAPHIC_CRS =
+  'GEOGCS["Moon (2015) - Sphere - Ocentric",' +
+  'DATUM["Moon (2015) - Sphere",SPHEROID["Moon (2015) - Sphere",1737400,0]],' +
+  'PRIMEM["Reference Meridian",0],' +
+  'UNIT["degree",0.0174532925199433,AUTHORITY["EPSG","9122"]],' +
+  'AXIS["Latitude",NORTH],AXIS["Longitude",EAST]]';
+
 // The point index, a STAC item holding every raster as an asset, read by the
 // tiler from its own mount. scripts/generate-point-index.mjs writes it.
 export const pointIndexItemPath = `${workspacePath}/index/point-index.json`;
