@@ -76,8 +76,8 @@ directory. The main instance keeps running.
 ## Small rasters read in the app
 
 The app holds the values of the 58 small rasters and reads them itself, so a scan
-of those layers sends no request. The tiler reads the 20 others, which are the
-polar maps and the large Kaguya maps.
+of those layers sends no request. The tiler reads the 20 others: the 8 polar
+maps, the 11 large Kaguya maps and the LRO WAC global mosaic.
 
 The point index generator writes one value file per small raster, `values/<asset
 key>.f32.gz` beside the index: float32 little-endian, row by row from the
