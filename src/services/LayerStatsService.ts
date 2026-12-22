@@ -1,4 +1,6 @@
-import { layersConfig, fetchCogStatistics, CogStatistics, LayerConfig } from '../geoConfigExporter';
+import {
+  layersConfig, fetchCogStatistics, fetchStoredStatistics, CogBandStatistics, CogStatistics, LayerConfig,
+} from '../geoConfigExporter';
 
 export interface LayerStats {
   min: number;
@@ -80,6 +82,24 @@ export function classifyGeochemicalStats(stats: LayerStats, value: number): Geoc
   return 'highly-depleted';
 }
 
+function toLayerStats(band: CogBandStatistics): LayerStats {
+  return {
+    min: band.min,
+    max: band.max,
+    mean: band.mean,
+    stddev: band.std,
+    median: band.median,
+    histogram: band.histogram,
+    percentile_2: band.percentile_2,
+    percentile_15: band.percentile_15,
+    percentile_85: band.percentile_85,
+    percentile_95: band.percentile_95,
+    percentile_98: band.percentile_98,
+    validPercent: band.valid_percent,
+    loaded: true,
+  };
+}
+
 // The file a layer reads by default: its first variant, which is its finest.
 export function defaultFileOf(config: LayerConfig): string {
   return config.variants?.[0]?.filename ?? config.filename;
@@ -91,13 +111,16 @@ export async function initializeLayerStats() {
 }
 
 /**
- * Whole Moon statistics, stored by file. Each layer's default file is fetched at
- * start, other variants on first use. The map and the scanner read the file a
+ * Whole Moon statistics, stored by file. Each layer's default file is loaded at
+ * start, other variants on first use, from the stored statistics. The tiler is
+ * asked only for a file they do not hold. The map and the scanner read the file a
  * layer shows (`getLayerStats`), the Inspector reads files directly.
  */
 export class LayerStatsService {
   private statsByFile = new Map<string, LayerStats>();
   private requests = new Map<string, Promise<LayerStats>>();
+  // Null once they failed to load.
+  private storedStatistics: Promise<Record<string, CogStatistics> | null> | null = null;
   // Files shown on the map, set on a variant switch. A layer absent here shows its default file.
   private activeFiles = new Map<string, string>();
   private pendingActiveFiles = new Map<string, string>();
@@ -128,6 +151,19 @@ export class LayerStatsService {
     await Promise.allSettled([...files].map(filename => this.ensureFileStats(filename)));
   }
 
+  private async loadFileStats(filename: string): Promise<LayerStats> {
+    this.storedStatistics ??= fetchStoredStatistics().catch((error): null => {
+      console.warn('No stored statistics, the tiler is asked for every file:', error);
+      return null;
+    });
+    const stored = await this.storedStatistics;
+    const band = stored?.[filename]?.b1;
+    if (band) return toLayerStats(band);
+
+    if (stored) console.warn(`${filename} has no stored statistics, the tiler is asked for them`);
+    return this.fetchWithRetry(filename);
+  }
+
   // One retry after a delay, so a tiler restart or a dropped connection does not mark the file missing.
   private async fetchWithRetry(filename: string): Promise<LayerStats> {
     for (let attempt = 1; attempt <= 2; attempt++) {
@@ -136,21 +172,7 @@ export class LayerStatsService {
         const b1Stats = response.b1;
         if (!b1Stats) throw new Error(`No b1 stats found for ${filename}`);
 
-        return {
-          min: b1Stats.min,
-          max: b1Stats.max,
-          mean: b1Stats.mean,
-          stddev: b1Stats.std,
-          median: b1Stats.median,
-          histogram: b1Stats.histogram ? [b1Stats.histogram[0], b1Stats.histogram[1]] : undefined,
-          percentile_2: b1Stats.percentile_2,
-          percentile_15: b1Stats.percentile_15,
-          percentile_85: b1Stats.percentile_85,
-          percentile_95: b1Stats.percentile_95,
-          percentile_98: b1Stats.percentile_98,
-          validPercent: b1Stats.valid_percent,
-          loaded: true
-        };
+        return toLayerStats(b1Stats);
       } catch (error) {
         if (attempt === 2) {
           console.error(`Failed to load stats for ${filename}:`, error);
@@ -162,14 +184,14 @@ export class LayerStatsService {
     return NOT_LOADED;
   }
 
-  /** Loaded statistics are kept; a file being fetched shares its request. */
+  /** Loaded statistics are kept; a file being loaded shares its request. */
   ensureFileStats(filename: string): Promise<LayerStats> {
     const stored = this.statsByFile.get(filename);
     if (stored?.loaded) return Promise.resolve(stored);
 
     let request = this.requests.get(filename);
     if (!request) {
-      request = this.fetchWithRetry(filename).then(stats => {
+      request = this.loadFileStats(filename).then(stats => {
         this.statsByFile.set(filename, stats);
         this.requests.delete(filename);
         this.notify();

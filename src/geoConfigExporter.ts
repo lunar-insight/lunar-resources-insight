@@ -38,6 +38,15 @@ export function pointIndexValuesUrl(assetKey: string): string {
   return `${mapServerUrl}/point-index/values/${encodeURIComponent(assetKey)}.f32.gz`;
 }
 
+// The whole file statistics of every raster, served from that directory too.
+// scripts/generate-statistics.mjs writes it.
+export const storedStatisticsUrl = `${mapServerUrl}/point-index/statistics.json`;
+
+const STORED_STATISTICS_TIMEOUT_MS = 5000;
+
+// Same request as scripts/read-raster-statistics.py, so both give the same statistics.
+const STATISTICS_QUERY = 'bidx=1&p=2&p=15&p=85&p=95&p=98';
+
 if (mapServerUrl === undefined) {
   throw new Error('VITE_SERVER_URL is not defined in environment variables.');
 }
@@ -218,10 +227,20 @@ export async function fetchLayerBounds(filename: string, stacPath?: string): Pro
   return [-180, -90, 180, 90];
 }
 
+/** The tiler's statistics stored for each raster, by filename. Rejects when the file is missing or slow to answer. */
+export async function fetchStoredStatistics(): Promise<Record<string, CogStatistics>> {
+  const response = await fetch(storedStatisticsUrl, { signal: AbortSignal.timeout(STORED_STATISTICS_TIMEOUT_MS) });
+  if (!response.ok) throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+
+  const { files } = await response.json();
+  if (!files) throw new Error(`No files in ${storedStatisticsUrl}`);
+  return files;
+}
+
 export async function fetchCogStatistics(filename: string): Promise<CogStatistics> {
   const fileUrl = `${workspacePath}/${filename}`;
   const encodedFileUrl = safeEncodeURI(fileUrl);
-  const url = `${tilerEndpoints.statistics}?url=${encodedFileUrl}&bidx=1&p=2&p=15&p=85&p=95&p=98`;
+  const url = `${tilerEndpoints.statistics}?url=${encodedFileUrl}&${STATISTICS_QUERY}`;
 
   try {
     const response = await fetch(url);

@@ -17,6 +17,7 @@ browser ──▶ nginx proxy (port 5173)
               ├── /cog/…       ──▶ planetcantile         tiles, info, statistics
               ├── /colorMaps/  ──▶ planetcantile
               ├── /point-index/assets.json               read-only file mount
+              ├── /point-index/statistics.json           read-only file mount
               ├── /point-index/values/…                  read-only file mount
               └── /            ──▶ vite dev server
 ```
@@ -105,6 +106,30 @@ browser revalidates them on each page: an unchanged file costs a 304.
 
 The latency with and without the value files is in
 `docs/measurements/scanner-latency/`.
+
+## Whole file statistics
+
+The color range of a map, the scanner's classes and the Inspector's percentile scale
+come from the statistics of the whole raster. The tiler computes them on a reduced
+image of at most 1024 pixels per side.
+
+`scripts/generate-statistics.mjs` stores its answer for every raster in
+`statistics.json`, beside the point index, unchanged and keyed by the filename
+`src/layersConfig.ts` uses. It asks the main instance through `docker exec`, since the
+development proxy can hold an answer that is a day old, and restarts nothing. The app
+reads that file once per page, before its first statistics are needed, and the browser
+revalidates it on each page: an unchanged file costs a 304.
+
+The app asks the tiler for a raster the file does not hold, and for every raster when
+the file is missing or takes more than 5s. A console warning says so.
+
+**The script runs again after a raster is added or its values change,** and after a
+tiler upgrade. A raster replaced under the same filename otherwise keeps its previous
+statistics, so its colors and classes follow the previous range. `--check` asks the
+tiler for every raster again, lists those whose statistics are missing, different or no
+longer needed, and exits 1 if there is one.
+
+The effect on the start of the page is in `docs/measurements/page-start/`.
 
 ## One request per scan
 
@@ -220,9 +245,9 @@ and the styling parameters, so a URI always denotes the same image. The proxy
 cache is size-capped and evicts least recently used entries, and concurrent
 requests for one tile collapse into a single upstream call.
 
-Whole file statistics, which the client requests for every layer at start, share
-that cache. Their URI names the file and the requested percentiles, so it also
-denotes one answer, and many clients starting at once cost one read per file.
+Whole file statistics requested from the tiler, for a raster `statistics.json` does
+not hold, share that cache. Their URI names the file and the requested percentiles, so
+it also denotes one answer.
 Statistics over a drawn shape are POST requests, which the proxy never caches.
 
 Point queries are deliberately not cached. Each carries a distinct coordinate,
@@ -303,6 +328,8 @@ truth for values and are expected to diverge from any figure quoted here.
 | point index generation and the config cross-check | `scripts/generate-point-index.mjs` |
 | value files: which rasters, format, stale check | `scripts/read-raster-values.py`, `scripts/point-values.mjs` |
 | values read in the app | `src/services/pointGrids.ts` |
+| whole file statistics: generation and check | `scripts/generate-statistics.mjs`, `scripts/read-raster-statistics.py` |
+| whole file statistics in the app | `src/services/LayerStatsService.ts` |
 | layer to filename and variant mapping | `src/layersConfig.ts` |
 | tiler instances, worker counts, the point instance's `RIO_TILER_MAX_THREADS` | planetcantile repository, `docker-compose.override.yml` (not tracked; the point instance's definition is under "Defining the point instance") |
 | tiler application and GDAL settings | planetcantile repository, `src/planetcantile/app.py` |

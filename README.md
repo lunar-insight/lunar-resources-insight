@@ -81,7 +81,8 @@ TERRAIN_PORT=3001
 TERRAIN_PATH=<path to the terrain directory>
 
 # Host path to the raster directory, the same value as DATA_PATH in planetcantile's .env.
-# Read by the point index generator and mounted read-only into the proxy.
+# Read by the point index and statistics scripts. Its index/ folder is mounted read-only
+# into the proxy.
 DATA_PATH=<path to the raster directory>
 ```
 
@@ -150,6 +151,24 @@ Run it after adding, removing or renaming a raster, and after changing the value
 of one: the scanner reads the small rasters from their value files. With `--check`
 the script writes nothing, lists the value files whose raster changed or could not
 be read, and exits 1 if there is one.
+
+### Layer statistics
+
+The app reads the statistics that set the color ranges and the classes from one file,
+which holds the tiler's answer for every raster:
+
+```sh
+node --env-file=.env --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/generate-statistics.mjs
+```
+
+It writes `<DATA_PATH>/index/statistics.json`, which is not committed. The planetcantile
+containers must be running; none is restarted.
+
+Run it after adding a raster, after changing the values of one, and after upgrading
+planetcantile. Without an entry in the file the app asks the tiler, but a raster
+replaced under the same name keeps its previous colors and classes until the script
+runs. With `--check` the script writes nothing, lists the rasters whose statistics
+differ from the tiler's, and exits 1 if there is one.
 
 ## Development
 

@@ -116,3 +116,35 @@ describe('pointIndexValuesUrl', () => {
     expect(pointIndexValuesUrl('a b#1')).toBe('/point-index/values/a%20b%231.f32.gz')
   })
 })
+
+describe('fetchStoredStatistics', () => {
+  it('returns the statistics by filename, with a time limit on the request', async () => {
+    const { fetchStoredStatistics } = await import('./geoConfigExporter')
+    const files = { 'a_COG.tif': { b1: { min: 0 } } }
+    fetchMock.mockResolvedValue(answer({ files }))
+
+    await expect(fetchStoredStatistics()).resolves.toEqual(files)
+    expect(fetchMock).toHaveBeenCalledWith('/point-index/statistics.json', { signal: expect.any(AbortSignal) })
+  })
+
+  it('rejects when the file is missing or holds no statistics', async () => {
+    const { fetchStoredStatistics } = await import('./geoConfigExporter')
+    fetchMock.mockResolvedValueOnce({ ok: false, status: 404, statusText: 'Not Found' }).mockResolvedValueOnce(answer({}))
+
+    await expect(fetchStoredStatistics()).rejects.toThrow('HTTP 404: Not Found')
+    await expect(fetchStoredStatistics()).rejects.toThrow('No files in /point-index/statistics.json')
+  })
+})
+
+describe('fetchCogStatistics', () => {
+  it('asks the tiler for the first band and the percentiles of the classes', async () => {
+    const { fetchCogStatistics } = await import('./geoConfigExporter')
+    vi.spyOn(console, 'log').mockImplementation(() => {})
+    fetchMock.mockResolvedValue(answer({ b1: { min: 0 } }))
+
+    await expect(fetchCogStatistics('iron/a_COG.tif')).resolves.toEqual({ b1: { min: 0 } })
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/cog/statistics?url=%2Fdata%2Firon%2Fa_COG.tif&bidx=1&p=2&p=15&p=85&p=95&p=98',
+    )
+  })
+})
