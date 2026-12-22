@@ -142,13 +142,34 @@ export function buildCogTileUrl(filename: string, options: {
 }
 
 
-// TODO check if saved cache on app start
-export async function fetchCogInfo(filename: string): Promise<{
+export interface CogInfo {
   bounds: number[];
   crs?: string;
   width: number;
   height: number;
-}> {
+}
+
+const infoByFile = new Map<string, Promise<CogInfo>>();
+
+/** A file's bounds, CRS and size, requested once per file. A failed request is forgotten. */
+export function fetchCogInfo(filename: string): Promise<CogInfo> {
+  let request = infoByFile.get(filename);
+  if (!request) {
+    request = requestCogInfo(filename).catch(error => {
+      infoByFile.delete(filename);
+      throw error;
+    });
+    infoByFile.set(filename, request);
+  }
+  return request;
+}
+
+/** Test hook: forgets the stored file information. */
+export function resetCogInfoCache(): void {
+  infoByFile.clear();
+}
+
+async function requestCogInfo(filename: string): Promise<CogInfo> {
   const fileUrl = `${workspacePath}/${filename}`;
   const encodedFileUrl = safeEncodeURI(fileUrl);
   const url = `${tilerEndpoints.info}?url=${encodedFileUrl}`;

@@ -2,12 +2,12 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import * as Cesium from 'cesium'
 import type { Feature } from 'components/navigation/FeaturesSection/types'
+import { fetchLayerBounds } from 'geoConfigExporter'
 import type { LayersConfig } from 'types/layers'
 import { buildInspectorLines } from './inspectorLayers'
 import { defaultDependencies, InspectorStore, MIN_AREA_KM2, type InspectorDependencies } from './InspectorStore'
 import {
   fetchClippedRange,
-  fetchFileBounds,
   fetchPointValues,
   fetchResolutionKm,
   fetchShapeStatistics,
@@ -86,7 +86,7 @@ describe('defaultDependencies', () => {
     const deps = defaultDependencies()
     expect(deps).toMatchObject({
       lines: inspectorLines,
-      fetchBounds: fetchFileBounds,
+      fetchBounds: fetchLayerBounds,
       fetchResolution: fetchResolutionKm,
       fetchClip: fetchClippedRange,
       fetchPointValues,

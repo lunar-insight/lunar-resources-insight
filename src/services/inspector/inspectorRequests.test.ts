@@ -18,7 +18,6 @@ vi.mock('services/StacService', () => ({ stacService: stac }))
 
 import {
   fetchClippedRange,
-  fetchFileBounds,
   fetchFilePixelKm,
   fetchPicture,
   fetchPointValues,
@@ -541,22 +540,6 @@ describe('fetchShapeStatistics', () => {
       await new Promise(resolve => setTimeout(resolve, 0))
       expect(onProgress.mock.calls).toEqual([[0, 3], [1, 3]])
     })
-  })
-})
-
-describe('fetchFileBounds', () => {
-  it('reads bounds once per file', async () => {
-    fetchMock.mockResolvedValue(json({ bounds: [-180, -50, 180, 50], crs: 'GEOGCS["Moon"]' }))
-    expect(await fetchFileBounds('mi.tif')).toEqual([-180, -50, 180, 50])
-    expect(await fetchFileBounds('mi.tif')).toEqual([-180, -50, 180, 50])
-    expect(fetchMock).toHaveBeenCalledTimes(1)
-  })
-
-  it('forgets a failed read', async () => {
-    vi.spyOn(console, 'error').mockImplementation(() => {})
-    fetchMock.mockResolvedValueOnce(json({}, 500)).mockResolvedValueOnce(json({ bounds: [0, 0, 1, 1] }))
-    await expect(fetchFileBounds('x.tif')).rejects.toThrow()
-    expect(await fetchFileBounds('x.tif')).toEqual([0, 0, 1, 1])
   })
 })
 

@@ -1,14 +1,15 @@
 import * as Cesium from 'cesium';
 import {
   fetchCogInfo,
-  fetchLayerBounds,
   getBatchedPointValueUrl,
   isProjectedCrs,
   MOON_GEOGRAPHIC_CRS,
   pointIndexAssetKey,
   pointIndexAssetsUrl,
+  resetCogInfoCache,
   tilerEndpoints,
   workspacePath,
+  type CogInfo,
 } from 'geoConfigExporter';
 import { stacService } from 'services/StacService';
 import { TerrainService } from 'services/TerrainService';
@@ -48,21 +49,6 @@ async function withRetry<T>(request: () => Promise<T>, signal?: AbortSignal): Pr
     await wait(RETRY_DELAY_MS);
     return request();
   }
-}
-
-const boundsByFile = new Map<string, Promise<number[]>>();
-
-/** Dataset bounds [west, south, east, north] in degrees, read once per file. */
-export function fetchFileBounds(filename: string, stac?: string): Promise<number[]> {
-  let request = boundsByFile.get(filename);
-  if (!request) {
-    request = fetchLayerBounds(filename, stac).catch(error => {
-      boundsByFile.delete(filename);
-      throw error;
-    });
-    boundsByFile.set(filename, request);
-  }
-  return request;
 }
 
 /** Native resolution of a file's catalog item, `lri:resolution_km`. */
@@ -230,7 +216,7 @@ async function postStatistics(
   }, signal);
 }
 
-function fileGrid({ bounds, width, height }: Awaited<ReturnType<typeof fetchCogInfo>>): FileGrid {
+function fileGrid({ bounds, width, height }: CogInfo): FileGrid {
   const [west, south, east, north] = bounds;
   return { west, north, pixelWidth: (east - west) / width, pixelHeight: (north - south) / height, width, height };
 }
@@ -305,7 +291,7 @@ export async function fetchShapeStatistics(
   onProgress?: (read: number, total: number) => void,
 ): Promise<FeatureStatistics | null> {
   if (!ringHoldsPole(ring) && !ringCrossesItself(ring)) {
-    const info = await schedule(() => fetchFileInfo(filename), { fileInfo: true }).catch((error): null => {
+    const info = await schedule(() => fetchCogInfo(filename), { fileInfo: true }).catch((error): null => {
       if (error instanceof CanceledError) throw error;
       return null;
     });
@@ -375,24 +361,9 @@ export async function sampleElevation(positions: LonLat[], outline: LonLat[] = [
 
 const KM_PER_DEGREE = (Math.PI * MOON_RADIUS_M) / 180 / 1000;
 
-const infoByFile = new Map<string, ReturnType<typeof fetchCogInfo>>();
-
-/** A file's bounds, CRS and size, read once per file. */
-function fetchFileInfo(filename: string): ReturnType<typeof fetchCogInfo> {
-  let request = infoByFile.get(filename);
-  if (!request) {
-    request = fetchCogInfo(filename).catch(error => {
-      infoByFile.delete(filename);
-      throw error;
-    });
-    infoByFile.set(filename, request);
-  }
-  return request;
-}
-
 /** Width of a file's pixel in km. A projected file gives its bounds in meters. */
 export async function fetchFilePixelKm(filename: string): Promise<number> {
-  const { bounds, crs, width } = await fetchFileInfo(filename);
+  const { bounds, crs, width } = await fetchCogInfo(filename);
   const pixel = (bounds[2] - bounds[0]) / width;
   return isProjectedCrs(crs) ? pixel / 1000 : pixel * KM_PER_DEGREE;
 }
@@ -453,9 +424,8 @@ export async function fetchPicture(
   return { gray, alpha };
 }
 
-/** Test hook: forgets the stored bounds, file pixels and asset list. */
+/** Test hook: forgets the stored file information and asset list. */
 export function resetInspectorRequestCaches(): void {
-  boundsByFile.clear();
-  infoByFile.clear();
+  resetCogInfoCache();
   assetKeysRequest = null;
 }

@@ -11,20 +11,78 @@ const GEOGRAPHIC_WKT = 'GEOGCS["Moon (2015) - Sphere / Ocentric",AUTHORITY["IAU"
 const GEOGRAPHIC_URI = 'http://www.opengis.net/def/crs/IAU/2015/30100'
 const POLAR_WKT = 'PROJCS["Moon (2015) - Sphere - Ocentric / North Polar",AUTHORITY["IAU","30130"]]'
 
+const fetchMock = vi.fn()
+
+const answer = (body: object) => ({ ok: true, json: async () => body })
+
 function mockInfo(body: object) {
-  vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => body }))
+  fetchMock.mockResolvedValue(answer(body))
 }
 
+let fetchCogInfo: typeof import('./geoConfigExporter').fetchCogInfo
 let fetchLayerBounds: typeof import('./geoConfigExporter').fetchLayerBounds
+let resetCogInfoCache: typeof import('./geoConfigExporter').resetCogInfoCache
 
 beforeAll(async () => {
   vi.stubEnv('VITE_SERVER_URL', '')
   vi.stubEnv('VITE_WORKSPACE_PATH', '/data')
-  ;({ fetchLayerBounds } = await import('./geoConfigExporter'))
+  ;({ fetchCogInfo, fetchLayerBounds, resetCogInfoCache } = await import('./geoConfigExporter'))
 })
 
 beforeEach(() => {
   fetchStacItem.mockReset()
+  fetchMock.mockReset()
+  vi.stubGlobal('fetch', fetchMock)
+  resetCogInfoCache()
+})
+
+describe('fetchCogInfo', () => {
+  const INFO = { bounds: [-180, -50, 180, 50], crs: GEOGRAPHIC_URI, width: 3600, height: 1000 }
+
+  it('returns the bounds, CRS and size the tiler reports', async () => {
+    mockInfo({ ...INFO, dtype: 'float32' })
+
+    await expect(fetchCogInfo('chemical_elements/a_COG.tif')).resolves.toEqual(INFO)
+    expect(fetchMock).toHaveBeenCalledWith('/cog/info?url=%2Fdata%2Fchemical_elements%2Fa_COG.tif')
+  })
+
+  it('returns global bounds when the tiler reports none', async () => {
+    mockInfo({ width: 10, height: 5 })
+
+    await expect(fetchCogInfo('a_COG.tif')).resolves.toMatchObject({ bounds: [-180, -90, 180, 90], width: 10 })
+  })
+
+  it('sends one request for calls at the same time and for later ones', async () => {
+    mockInfo(INFO)
+
+    await Promise.all([fetchCogInfo('a_COG.tif'), fetchCogInfo('a_COG.tif')])
+    await fetchCogInfo('a_COG.tif')
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('shares its request with fetchLayerBounds', async () => {
+    mockInfo(INFO)
+
+    await expect(fetchLayerBounds('a_COG.tif')).resolves.toEqual(INFO.bounds)
+    await expect(fetchCogInfo('a_COG.tif')).resolves.toEqual(INFO)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps each file apart', async () => {
+    fetchMock.mockResolvedValueOnce(answer(INFO)).mockResolvedValueOnce(answer({ ...INFO, width: 7200 }))
+
+    await expect(fetchCogInfo('a_COG.tif')).resolves.toMatchObject({ width: 3600 })
+    await expect(fetchCogInfo('b_COG.tif')).resolves.toMatchObject({ width: 7200 })
+  })
+
+  it('asks again after a failure', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    fetchMock.mockResolvedValueOnce({ ok: false, statusText: 'Bad Gateway' }).mockResolvedValueOnce(answer(INFO))
+
+    await expect(fetchCogInfo('a_COG.tif')).rejects.toThrow('Bad Gateway')
+    await expect(fetchCogInfo('a_COG.tif')).resolves.toEqual(INFO)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
 })
 
 describe('fetchLayerBounds', () => {
