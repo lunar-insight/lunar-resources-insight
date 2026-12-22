@@ -134,9 +134,9 @@ item path with no expiry. The item filename is therefore fixed, and the script
 restarts the point instance to clear the parsed copy.
 
 One item can hold every raster because the tiler lists an item's assets without
-copying them, which keeps the item's size out of the cost of a request. That
-reader is in the planetcantile repository, and the measurements are in
-`docs/measurements/point-index/`.
+copying them, which keeps the item's size out of the cost of a request. rio-tiler
+does this from 9.4.3 on, so the point instance requires that version or later.
+The measurements are in `docs/measurements/point-index/`.
 
 The asset keys are served separately as `/point-index/assets.json`, from a
 read-only mount of the same directory. The client reads that list once and drops
