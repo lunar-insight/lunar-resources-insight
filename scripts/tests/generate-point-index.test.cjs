@@ -9,6 +9,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const zlib = require('zlib');
+const { pathToFileURL } = require('url');
+const { tiff: largeTiff } = require('./tiff-fixture.cjs');
 
 const script = path.join(__dirname, '..', 'generate-point-index.mjs');
 const reader = path.join(__dirname, '..', 'read-raster-values.py');
@@ -89,7 +91,7 @@ test('reads the values in the point instance, then restarts it', () => {
     ['restart', 'planetcantile-planetcantile-point-1'],
   ]);
   assert.equal(calls[1].input, fs.readFileSync(reader, 'utf8'));
-  assert.deepEqual(assetList(), { assets: ['iron5d', 'thorium5d'], grids: { iron5d: GRID } });
+  assert.deepEqual(assetList(), { assets: ['iron5d', 'thorium5d'], grids: { iron5d: GRID }, pointService: [] });
   assert.ok(fs.existsSync(path.join(dataPath, 'index', 'values', 'iron5d.f32.gz')));
   assert.match(stdout, /Value files {5}1\n/);
   assert.match(stdout, /restarted planetcantile-planetcantile-point-1/);
@@ -103,7 +105,7 @@ for (const [name, answers, failure, restart] of [
   test(`writes the index without value files when ${name}`, () => {
     const { status, stdout, stderr } = run(answers);
     assert.equal(status, 0, stderr);
-    assert.deepEqual(assetList(), { assets: ['iron5d', 'thorium5d'], grids: {} });
+    assert.deepEqual(assetList(), { assets: ['iron5d', 'thorium5d'], grids: {}, pointService: [] });
     assert.ok(stdout.includes(`every raster: ${failure}\n`), stdout);
     assert.ok(stdout.includes(`Point instance  ${restart}`), stdout);
 
@@ -112,6 +114,22 @@ for (const [name, answers, failure, restart] of [
     assert.match(check.stdout, /every value file: no readable value-sources\.json/);
   });
 }
+
+test('names the rasters the point service reads, and why it leaves one to the tiler', async () => {
+  const { CRS_KEYS } = await import(pathToFileURL(path.join(__dirname, '..', '..', 'point-service', 'raster.mjs')).href);
+  fs.writeFileSync(path.join(dataPath, 'large_COG.tif'), largeTiff({ crs: CRS_KEYS.get(0) }));
+  const skipped = `${JSON.stringify({ skipped: 'too many cells' })}\n`;
+  const { status, stdout, stderr } = run({ ...RUNNING, exec: RUNNING.exec.replace(/\n/, `\n${skipped}`) });
+  assert.equal(status, 0, stderr);
+  // Without a value file: the large raster, and thorium5d, whose layout the service refuses.
+  assert.deepEqual(assetList(), { assets: ['iron5d', 'large', 'thorium5d'], grids: { iron5d: GRID }, pointService: ['large'] });
+  assert.match(stdout, /Point service {3}1\n/);
+  assert.match(stdout, /app asks the tiler for them\n {2}thorium5d\.tif: layout tiles 0x0.*\n\n/);
+
+  // The service reads the large raster whether or not the point instance runs.
+  run({ ps: '' });
+  assert.deepEqual(assetList(), { assets: ['iron5d', 'large', 'thorium5d'], grids: {}, pointService: ['large'] });
+});
 
 test('the reader compares rasters with the CRS the app sends', () => {
   // Both files hold the WKT as single-quoted pieces, up to the first line that ends without one.

@@ -117,6 +117,14 @@ describe('pointIndexValuesUrl', () => {
   })
 })
 
+describe('getPointServiceUrl', () => {
+  it('names the position and every asset', async () => {
+    const { getPointServiceUrl } = await import('./geoConfigExporter')
+
+    expect(getPointServiceUrl(['tio2_kaguya', 'a b'], -12.5, 1e-7)).toBe('/points/-12.5,1e-7?assets=tio2_kaguya&assets=a%20b')
+  })
+})
+
 describe('fetchStoredStatistics', () => {
   it('returns the statistics by filename, with a time limit on the request', async () => {
     const { fetchStoredStatistics } = await import('./geoConfigExporter')

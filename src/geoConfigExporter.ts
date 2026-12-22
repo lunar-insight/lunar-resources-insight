@@ -5,6 +5,7 @@ export const tilerEndpoints = {
   tiles: `${mapServerUrl}/cog/tiles/MoonGeographicSphere/{z}/{x}/{y}`,
   tilejson: `${mapServerUrl}/cog/MoonGeographicSphere/tilejson.json`,
   stacPoint: `${mapServerUrl}/stac/point/{lon},{lat}`,
+  points: `${mapServerUrl}/points/{lon},{lat}`,
   info: `${mapServerUrl}/cog/info`,
   statistics: `${mapServerUrl}/cog/statistics`,
   bbox: `${mapServerUrl}/cog/bbox`,
@@ -333,6 +334,15 @@ export function getBatchedPointValueUrl(assetKeys: string[], lon: number, lat: n
   return url;
 }
 
+/**
+ * Builds the URL for reading several rasters at one coordinate from the point service
+ * (point-service/), which holds the polar and large rasters. Always in the global
+ * rasters' CRS.
+ */
+export function getPointServiceUrl(assetKeys: string[], lon: number, lat: number): string {
+  const url = tilerEndpoints.points.replace('{lon}', lon.toString()).replace('{lat}', lat.toString());
+  return `${url}?${assetKeys.map(key => `assets=${encodeURIComponent(key)}`).join('&')}`;
+}
 
 export function buildCustomColormapUrl(filename: string, colors: string[], values: number[]) {
   // Format expected by TiTiler: colormap=[(0, 0, 0), (255, 255, 255), etc]

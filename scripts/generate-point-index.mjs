@@ -2,8 +2,9 @@
 // and the values of the small rasters, which the app reads itself.
 //
 //   <data>/index/point-index.json    one STAC item, one asset per single-band raster
-//   <data>/index/assets.json         the asset keys that item holds, and the grid of
-//                                    each raster that has a value file
+//   <data>/index/assets.json         the asset keys that item holds, the grid of each
+//                                    raster that has a value file, and the rasters the
+//                                    point service reads
 //   <data>/index/values/             one value file per small raster
 //   <data>/index/value-sources.json  the state of the rasters those files come from
 //
@@ -14,7 +15,7 @@
 // if there is one, and writes nothing.
 //
 // The point tiler instance reads the values, so it must be running. Without it the
-// index is written without value files, and the app asks the tiler for every layer.
+// index is written without value files, and the app asks the tiler for those rasters.
 //
 // The data directory is the only input, so an href always names a file that
 // exists. layersConfig.ts is a cross-check, reported at the end.
@@ -23,6 +24,7 @@ import { open, mkdir, readdir, readFile } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { Raster } from '../point-service/raster.mjs';
 import { staleValueFiles, writeAtomic, writeValueFiles } from './point-values.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -163,6 +165,22 @@ function buildItem(assets) {
       [...assets.entries()].map(([key, href]) => [key, { href, type: GEOTIFF_MEDIA_TYPE }])
     ),
   };
+}
+
+// The rasters without a value file, split by whether the point service can read them. It
+// opens them with the same code.
+async function pointServiceRasters(dataPath, rasters) {
+  const readable = [];
+  const refused = [];
+  for (const [key, relative] of rasters) {
+    try {
+      await (await Raster.open(path.join(dataPath, relative))).close();
+      readable.push(key);
+    } catch (error) {
+      refused.push(`${relative}: ${error.message}`);
+    }
+  }
+  return { readable, refused };
 }
 
 // Containers of the running point instance, or null when Docker does not answer.
@@ -322,21 +340,27 @@ const { grids, failures, unused } = await writeValueFiles(indexDir, dataPath, ow
   readRasters(instances, readerScript, relatives.map(relative => `${MOUNT_PREFIX}/${relative}`))
 );
 
+const { readable: pointService, refused } = await pointServiceRasters(
+  dataPath, [...owners].filter(([key]) => !(key in grids))
+);
+
 const itemPath = path.join(indexDir, ITEM_FILE);
 const assetsPath = path.join(indexDir, ASSETS_FILE);
 await writeAtomic(itemPath, JSON.stringify(buildItem(assets), null, 1));
-await writeAtomic(assetsPath, JSON.stringify({ assets: [...assets.keys()], grids }));
+await writeAtomic(assetsPath, JSON.stringify({ assets: [...assets.keys()], grids, pointService }));
 
 console.log(`Data directory  ${dataPath}`);
 console.log(`Rasters indexed ${assets.size}`);
 console.log(`Item            ${itemPath}`);
 console.log(`Asset list      ${assetsPath}`);
 console.log(`Value files     ${Object.keys(grids).length}`);
+console.log(`Point service   ${pointService.length}`);
 console.log(`Point instance  ${restartPointInstance(instances)}`);
 
 report('Rasters that did not open, excluded from the index', unreadable);
 report('Multi-band rasters, excluded from the index', multiBand);
-report('Values not read, the app asks the tiler for them', failures);
+report('Values not read, no value file written', failures);
+report('Rasters neither the app nor the point service reads, the app asks the tiler for them', refused);
 report('Value files no raster uses, to delete by hand', unused);
 
 const { layersConfig } = await import(pathToFileURL(path.join(repoRoot, 'src', 'layersConfig.ts')).href);

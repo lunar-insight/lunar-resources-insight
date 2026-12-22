@@ -3,6 +3,8 @@ networks:
     internal: true
   terrain-net:
     internal: true
+  point-service-net:
+    internal: true
   proxy-out:
   planetcantile-net:
     external: true
@@ -111,6 +113,26 @@ services:
     networks: [terrain-net]
     command: node terrain-server.js
 
+  # Reads the values of the polar and large rasters for the scanner. A change in
+  # point-service/ needs `docker compose restart point-service`.
+  point-service:
+    image: node:26.15.0-alpine@sha256:86e5f875d14818ce8131f24a3e8936c20694140045b8f03b645e60534852424e
+    working_dir: /app
+    volumes:
+      - ./point-service:/app:ro
+      - ${DATA_PATH}:/data:ro
+    environment:
+      - PARALLEL_READS=1             # a hard drive; more on an SSD (need to test how many)
+    user: "node"
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    read_only: true
+    pids_limit: 128
+    mem_limit: 512m
+    networks: [point-service-net]
+    restart: on-failure
+    command: node server.mjs
+
   proxy:
     build:
       context: .
@@ -133,11 +155,11 @@ services:
     ports:
       - "127.0.0.1:5173:5173"
       - "127.0.0.1:${TERRAIN_PORT}:${TERRAIN_PORT}"
-    networks: [frontend, terrain-net, proxy-out, planetcantile-net]
+    networks: [frontend, terrain-net, point-service-net, proxy-out, planetcantile-net]
     # nginx exits when a tiler host does not resolve yet, as when both projects start
     # together; Docker retries until the tiler is up.
     restart: on-failure
     cap_drop: [ALL]
     cap_add: [CHOWN, SETUID, SETGID]
     security_opt: [no-new-privileges:true]
-    depends_on: [dev, terrain]
+    depends_on: [dev, terrain, point-service]

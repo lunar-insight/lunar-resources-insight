@@ -23,12 +23,14 @@ the planetcantile containers, which belongs to that repository.
    |     dev      Vite         read-only source mounts, internal network only
    |     test     Vitest       read-only source mounts, no network
    |     terrain  tile server  read-only terrain mount, internal network only
+   |     point-service         read-only code and raster mounts, internal network only
    |     proxy    nginx        the only service with published ports and outbound access
    |
    +-- docker build
    |     npm ci (no install scripts) -> signature check -> audit
    |     production image only, without network:
    |       hardening check -> tests -> build -> bundle host check
+   |     point service image: its code, copied from that checked build
    |
    +-- scripts/open-app.sh --> Firefox profile whose pages reach only localhost
 
@@ -74,8 +76,10 @@ malicious packages.
 `dev` and `test` share one block of restrictions in `docker-compose.yml`: unprivileged
 user, no capabilities, no privilege escalation, read-only root filesystem, process and
 memory limits. They mount only the files they read, read-only. `dev` reaches the proxy
-over an internal network; `test` has no network interface. Temporary check pages go in
-`src/scratch/`, which is mounted with the rest of `src`.
+over an internal network; `test` has no network interface. `point-service` uses Node
+built-ins only and runs no package, under the same restrictions. It reads the rasters
+from a read-only mount, and shares its internal network only with the proxy. Temporary
+check pages go in `src/scratch/`, which is mounted with the rest of `src`.
 
 ### Host node_modules
 
@@ -91,6 +95,10 @@ invalid registry signature or an advisory of high severity. The production build
 runs, without network, the hardening check, the full test suite, the bundle build and
 `scripts/check-bundle-hosts.cjs`, which fails on an `http(s)` host in the bundle's code
 that is missing from `scripts/bundle-hosts.txt`. Base images are pinned by digest.
+
+The point service has an image of its own, the stage `point-service` of the production
+`Dockerfile`. It holds the Node base image and the service's code, taken from the build
+stage, so it exists only if every check and test passed.
 
 A cached build reuses an earlier audit result until the package files change, so it
 misses an advisory published since. The production build therefore runs without cache,

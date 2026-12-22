@@ -81,8 +81,8 @@ TERRAIN_PORT=3001
 TERRAIN_PATH=<path to the terrain directory>
 
 # Host path to the raster directory, the same value as DATA_PATH in planetcantile's .env.
-# Read by the point index and statistics scripts. Its index/ folder is mounted read-only
-# into the proxy.
+# Read by the point index and statistics scripts, and mounted read-only into the point
+# service. Its index/ folder is mounted read-only into the proxy.
 DATA_PATH=<path to the raster directory>
 ```
 
@@ -131,9 +131,10 @@ gdal_translate -of COG -co "COMPRESS=DEFLATE" -co "PREDICTOR=2" ^
 
 ### Point index
 
-The scanner reads the small rasters from value files that the app loads, and the
-others in one request, against a STAC item that lists the rasters as assets. The
-item and the value files are generated from the raster directory:
+The scanner reads the small rasters from value files that the app loads, and the polar
+and large ones from the point service (`point-service/`). The value files, the list of
+the service's rasters and the STAC item the tiler reads are generated from the raster
+directory:
 
 ```sh
 node --env-file=.env --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/generate-point-index.mjs
@@ -142,15 +143,31 @@ node --env-file=.env --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/gene
 It writes `<DATA_PATH>/index/point-index.json`, `<DATA_PATH>/index/assets.json` and
 one value file per small raster in `<DATA_PATH>/index/values/`, restarts the point
 tiler instance, and compares the raster directory with `src/layersConfig.ts`. None
-of these files is committed.
+of these files is committed. The point service finds the new list by itself within 5
+seconds. The script prints the rasters the service cannot read: the tiler answers for
+them, more slowly.
 
 The point tiler instance reads the values, so it must be running. Without it the
-script writes no value file, and the app asks the tiler for every layer.
+script writes no value file, and the app asks the tiler for the small rasters.
 
 Run it after adding, removing or renaming a raster, and after changing the values
 of one: the scanner reads the small rasters from their value files. With `--check`
 the script writes nothing, lists the value files whose raster changed or could not
 be read, and exits 1 if there is one.
+
+### Point service check
+
+```sh
+node --env-file=.env scripts/check-point-service.mjs [address]
+```
+
+It compares the values of the point service with the tiler's for every raster the service
+reads, through the running app (`http://localhost:5173` by default), in about a minute.
+It prints the differences and exits 1 if there is one.
+
+Run it after adding or replacing a polar or large raster, after a change in
+`point-service/`, and after upgrading planetcantile. `docker compose logs point-service`
+shows the rasters opened, and the reason for each one it could not read.
 
 ### Layer statistics
 
@@ -174,7 +191,7 @@ differ from the tiler's, and exits 1 if there is one.
 
 npm package code runs only in containers, never on the host. Requires Docker and the planetcantile containers.
 
-Each start of the dev server or the tests first runs `launch-check`: npm audit and the OSV database check the lockfile, and a high or critical advisory or a known malicious package stops the launch (`docker compose logs launch-check` shows why). Without internet it warns and continues. To start despite an advisory that has no fix yet: `docker compose up -d --no-deps dev terrain proxy`.
+Each start of the dev server or the tests first runs `launch-check`: npm audit and the OSV database check the lockfile, and a high or critical advisory or a known malicious package stops the launch (`docker compose logs launch-check` shows why). Without internet it warns and continues. To start despite an advisory that has no fix yet: `docker compose up -d --no-deps dev terrain point-service proxy`.
 
 ```sh
 docker compose up -d --build -V
@@ -190,6 +207,7 @@ docker compose up -d --build -V
 | First start, or after a change to the dependencies or `Dockerfile.dev` | `docker compose up -d --build -V` (`-V` renews the `node_modules` volume) |
 | Restart | `docker compose up -d` |
 | Code changes | None, the page reloads |
+| Changes in `point-service/` | `docker compose restart point-service` |
 | Stop | `docker compose down` |
 
 `scripts/open-app.sh` opens the app in a separate Firefox profile whose pages can reach only localhost.
@@ -242,20 +260,31 @@ Vite bakes environment variables at build time, so `.env.production` must exist 
 
 ```sh
 docker build --no-cache -t lunar-resources-insight .
+docker build --target point-service -t lunar-resources-insight-point-service .
 ```
+
+The second command builds the image of the point service from the checked build of the first.
 
 `--no-cache` makes the audit and the signature check run again; a cached build reuses their earlier result. The build fails on a high advisory, a known malicious package, an invalid signature, a missing or loosened security setting or an nginx location that the asset rule would shadow (`scripts/check-hardening.cjs`), a failing test, or a host in the bundle that is missing from `scripts/bundle-hosts.txt`.
 
 After editing `.npmrc`, a Dockerfile, `docker-compose.yml` or an nginx config, run `node scripts/check-hardening.cjs`. On the host it also checks the dev nginx template, which the build does not see. `node --test "scripts/tests/*.test.cjs"` tests the checks themselves (the build runs it too); run it after changing a check script.
 
-The image proxies `/cog/` and `/colorMaps/` to `planetcantile` and `/stac/point` to `planetcantile-point`, so the container joins their network. That network is internal, so the port is published on the default network first. Terrain tiles are served at `/terrain/` from a read-only mount of the terrain directory:
+The image proxies `/cog/` and `/colorMaps/` to `planetcantile` and `/stac/point` to `planetcantile-point`, so the container joins their network. That network is internal, so the port is published on the default network first. It proxies `/points/` to `point-service`, on an internal network that holds only the two containers. Terrain tiles are served at `/terrain/` from a read-only mount of the terrain directory:
 
 ```sh
+docker network create --internal lunar-point-service-net
+docker run -d --name lunar-resources-insight-point-service --restart unless-stopped \
+  --network lunar-point-service-net --network-alias point-service \
+  --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 128 -m 512m \
+  -e PARALLEL_READS=16 -e UV_THREADPOOL_SIZE=20 \
+  -v <DATA_PATH>:/data:ro lunar-resources-insight-point-service
+
 docker create --name lunar-resources-insight -p 8080:80 \
   -v <DATA_PATH>/index:/srv/point-index:ro \
   -v <TERRAIN_PATH>:/srv/static/terrain:ro lunar-resources-insight
 docker network connect planetcantile_app-net lunar-resources-insight
+docker network connect lunar-point-service-net lunar-resources-insight
 docker start lunar-resources-insight
 ```
 
-`<DATA_PATH>` and `<TERRAIN_PATH>` are the same directories as in `.env`. Open `http://localhost:8080`.
+`<DATA_PATH>` and `<TERRAIN_PATH>` are the same directories as in `.env`. `PARALLEL_READS=16` suits rasters on an SSD; on a hard drive, leave out both `-e` options. The app also runs without the point service, whose layers are then unavailable in the scanner. Open `http://localhost:8080`.

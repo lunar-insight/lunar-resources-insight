@@ -10,6 +10,7 @@ vi.mock('../geoConfigExporter', () => ({
   pointIndexValuesUrl: (assetKey: string) => `http://example.test/point-index/values/${assetKey}`,
   MOON_GEOGRAPHIC_CRS: 'GEOGCS["Moon"]',
   getBatchedPointValueUrl: vi.fn(() => 'http://example.test/stac/point'),
+  getPointServiceUrl: vi.fn((assetKeys: string[]) => `http://example.test/points?${assetKeys}`),
 }))
 
 vi.mock('../components/viewer/ScanIndicator/ScanIndicator', () => ({
@@ -40,7 +41,7 @@ vi.mock('cesium', () => ({
 }))
 
 import { PointValueService, type PointValueCallbackData } from './PointValueService'
-import { getBatchedPointValueUrl } from '../geoConfigExporter'
+import { getBatchedPointValueUrl, getPointServiceUrl } from '../geoConfigExporter'
 
 function makeFakeViewer() {
   return {
@@ -359,7 +360,7 @@ describe('PointValueService: time limit and retry', () => {
     expect(requestedPoints()).toEqual([[10, 10], [20, 20]])
     expect(console.error).toHaveBeenCalledWith(
       'Error fetching lunar point values:',
-      new Error('Failed to fetch point values: no answer within 5000 ms'),
+      new Error('no answer within 5000 ms'),
     )
   })
 
@@ -399,11 +400,14 @@ describe('PointValueService: time limit and retry', () => {
     move(10, 10)
     answers[0](await failedFetch(502))
     await vi.advanceTimersByTimeAsync(100)
+    expect(updates).toEqual([])
     move(20, 20)
-    await vi.advanceTimersByTimeAsync(50)
+    await vi.advanceTimersByTimeAsync(0)
 
+    // The move ends the wait.
     expect(updates).toEqual([unavailable])
     expect(requestedPoints()).toEqual([[10, 10], [20, 20]])
+    await vi.advanceTimersByTimeAsync(500)
     expect(fetchMock).toHaveBeenCalledTimes(2)
   })
 
@@ -688,6 +692,24 @@ describe('PointValueService: one request across the selection', () => {
     await service.fetchPointValues()
 
     expect(updates[0].values).toEqual({ layer_a: 7.6, layer_b: 2.2 })
+  })
+
+  it('reads the asset names from band_names when the tiler gives no descriptions', async () => {
+    const service = new PointValueService() as any
+    service.viewer = makeFakeViewer()
+    service.currentMousePosition = { x: 10, y: 10 }
+    service.selectedLayers = ['layer_a']
+
+    vi.stubGlobal('fetch', vi.fn(() =>
+      Promise.resolve({ ok: true, status: 200, json: async () => ({ values: [7.6], band_names: ['a'] }) })
+    ))
+
+    const updates: PointValueCallbackData[] = []
+    service.onValuesUpdate((data: PointValueCallbackData) => updates.push(data))
+
+    await service.fetchPointValues()
+
+    expect(updates[0].values).toEqual({ layer_a: 7.6 })
   })
 
   it('drops a layer the index does not hold and scans for the rest', async () => {
@@ -1242,5 +1264,192 @@ describe('PointValueService: small layers read in the app', () => {
     await vi.advanceTimersByTimeAsync(0)
 
     expect(updates).toEqual([{ values: { layer_a: 7.5 }, unavailableLayerIds: ['unknown'], isPaused: false }])
+  })
+})
+
+describe('PointValueService: large layers read by the point service', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.mocked(getBatchedPointValueUrl).mockClear()
+    vi.mocked(getPointServiceUrl).mockClear()
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+  })
+
+  const serviceAnswer = (values: Record<string, number | null>, unavailable: string[] = []) =>
+    Promise.resolve({ ok: true, status: 200, json: async () => ({ values, unavailable }) })
+
+  // A started service with both layers selected, of which the point service
+  // reads layer_a and the tiler layer_b. Each answers when the test says so.
+  async function startedService() {
+    const requests: Array<{ to: 'service' | 'tiler'; answer: (value: unknown) => void; signal: AbortSignal }> = []
+    vi.stubGlobal('fetch', vi.fn((url: string, init?: { signal: AbortSignal }) => {
+      if (url.endsWith('assets.json')) {
+        return Promise.resolve({ ok: true, status: 200, json: async () => ({ assets: ['a', 'b'], pointService: ['a'] }) })
+      }
+      return new Promise((resolve, reject) => {
+        requests.push({ to: url.includes('/points') ? 'service' : 'tiler', answer: resolve, signal: init!.signal })
+        init!.signal.addEventListener('abort', () => reject(new Error('AbortError')))
+      })
+    }))
+    const service = new PointValueService() as any
+    service.setViewer({ ...makeFakeViewer(), scene: { ...makeFakeViewer().scene, requestRenderMode: true } })
+    service.setSelectedLayers(['layer_a', 'layer_b'])
+    service.start()
+    await vi.advanceTimersByTimeAsync(0)
+    const updates: PointValueCallbackData[] = []
+    service.onValuesUpdate((data: PointValueCallbackData) => updates.push(data))
+    return { service, updates, requests, sentTo: () => requests.map(({ to }) => to) }
+  }
+
+  it('asks each for its own layers and shows every value once both have answered', async () => {
+    const { updates, requests, sentTo } = await startedService()
+
+    move(10, 20)
+    expect(sentTo()).toEqual(['service', 'tiler'])
+    expect(vi.mocked(getPointServiceUrl).mock.calls).toEqual([[['a'], 10, 20]])
+    expect(vi.mocked(getBatchedPointValueUrl).mock.calls[0].slice(0, 3)).toEqual([['b'], 10, 20])
+
+    requests[0].answer(await serviceAnswer({ a: 7.6 }))
+    await vi.advanceTimersByTimeAsync(50)
+    expect(updates).toEqual([])
+
+    requests[1].answer(await resolvedFetch([2.2], ['b']))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(updates).toEqual([{ values: { layer_a: 7.6, layer_b: 2.2 }, unavailableLayerIds: [], isPaused: false }])
+  })
+
+  it('sends one request for layers of the point service only', async () => {
+    const { service, updates, requests, sentTo } = await startedService()
+    service.setSelectedLayers(['layer_a'])
+
+    move(10, 20)
+    expect(sentTo()).toEqual(['service'])
+    requests[0].answer(await serviceAnswer({ a: null }))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(updates).toEqual([{ values: {}, unavailableLayerIds: [], isPaused: false }])
+  })
+
+  it('asks once more for a layer the point service could not read, then reports it unavailable', async () => {
+    const { updates, requests, sentTo } = await startedService()
+
+    move(10, 20)
+    requests[0].answer(await serviceAnswer({}, ['a']))
+    requests[1].answer(await resolvedFetch([2.2], ['b']))
+    await vi.advanceTimersByTimeAsync(149)
+    expect(sentTo()).toEqual(['service', 'tiler'])
+    await vi.advanceTimersByTimeAsync(1)
+    expect(sentTo()).toEqual(['service', 'tiler', 'service'])
+    expect(updates).toEqual([])
+
+    requests[2].answer(await serviceAnswer({}, ['a']))
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(updates).toEqual([{ values: { layer_b: 2.2 }, unavailableLayerIds: ['layer_a'], isPaused: false }])
+    expect(sentTo()).toHaveLength(3)
+    expect(console.error).not.toHaveBeenCalled()
+  })
+
+  it('shows a layer the point service reads at the second request', async () => {
+    const { updates, requests } = await startedService()
+
+    move(10, 20)
+    requests[0].answer(await serviceAnswer({}, ['a']))
+    requests[1].answer(await resolvedFetch([2.2], ['b']))
+    await vi.advanceTimersByTimeAsync(150)
+    requests[2].answer(await serviceAnswer({ a: 7.6 }))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(updates).toEqual([{ values: { layer_a: 7.6, layer_b: 2.2 }, unavailableLayerIds: [], isPaused: false }])
+  })
+
+  it('does not ask again for an unavailable layer once the cursor has moved', async () => {
+    const { updates, requests, sentTo } = await startedService()
+
+    move(10, 20)
+    move(30, 20)
+    requests[0].answer(await serviceAnswer({}, ['a']))
+    requests[1].answer(await resolvedFetch([2.2], ['b']))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(updates).toEqual([{ values: { layer_b: 2.2 }, unavailableLayerIds: ['layer_a'], isPaused: false }])
+    expect(sentTo().slice(0, 2)).toEqual(['service', 'tiler'])
+  })
+
+  it('shows the other values as soon as the cursor moves while an unavailable layer waits', async () => {
+    const { updates, requests, sentTo } = await startedService()
+
+    move(10, 20)
+    requests[0].answer(await serviceAnswer({}, ['a']))
+    requests[1].answer(await resolvedFetch([2.2], ['b']))
+    await vi.advanceTimersByTimeAsync(100)
+    expect(updates).toEqual([])
+    move(30, 20)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(updates).toEqual([{ values: { layer_b: 2.2 }, unavailableLayerIds: ['layer_a'], isPaused: false }])
+    expect(sentTo()).toEqual(['service', 'tiler', 'service', 'tiler'])
+    expect(vi.mocked(getPointServiceUrl).mock.lastCall).toEqual([['a'], 30, 20])
+  })
+
+  it('keeps the values of the first answer when the second request fails', async () => {
+    const { service, updates, requests } = await startedService()
+    service.pointServiceKeys = new Set(['a', 'b'])
+    service.setSelectedLayers(['layer_a', 'layer_b'])
+
+    move(10, 20)
+    const [first] = requests.slice(-1)
+    first.answer(await serviceAnswer({ b: 2.2 }, ['a']))
+    await vi.advanceTimersByTimeAsync(150)
+    requests.at(-1)!.answer(await failedFetch(502))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(updates).toEqual([{ values: { layer_b: 2.2 }, unavailableLayerIds: ['layer_a'], isPaused: false }])
+  })
+
+  it('keeps the tiler\'s values when the point service fails, and does not ask the tiler for its layers', async () => {
+    const { updates, requests, sentTo } = await startedService()
+
+    move(10, 20)
+    requests[0].answer(await failedFetch(502))
+    requests[1].answer(await resolvedFetch([2.2], ['b']))
+    await vi.advanceTimersByTimeAsync(150)
+    expect(sentTo()).toEqual(['service', 'tiler', 'service'])
+
+    requests[2].answer(await failedFetch(502))
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(updates).toEqual([{ values: { layer_b: 2.2 }, unavailableLayerIds: ['layer_a'], isPaused: false }])
+    expect(sentTo()).toHaveLength(3)
+  })
+
+  it('keeps the point service\'s values when the tiler gives no answer within 5 s', async () => {
+    const { updates, requests } = await startedService()
+
+    move(10, 20)
+    move(30, 20)
+    requests[0].answer(await serviceAnswer({ a: 7.6 }))
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(updates).toEqual([{ values: { layer_a: 7.6 }, unavailableLayerIds: ['layer_b'], isPaused: false }])
+  })
+
+  it('counts an answer without values as a failure', async () => {
+    const { updates, requests } = await startedService()
+
+    move(10, 20)
+    move(30, 20)
+    requests[0].answer({ ok: true, status: 200, json: async () => ({}) })
+    requests[1].answer(await resolvedFetch([2.2], ['b']))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(updates).toEqual([{ values: { layer_b: 2.2 }, unavailableLayerIds: ['layer_a'], isPaused: false }])
+  })
+
+  it('aborts both requests for a new selection, with no error', async () => {
+    const { service, updates, requests } = await startedService()
+
+    move(10, 20)
+    service.setSelectedLayers(['layer_a'])
+    expect(requests.map(({ signal }) => signal.aborted)).toEqual([true, true, false])
+    requests[2].answer(await serviceAnswer({ a: 7.6 }))
+    await vi.advanceTimersByTimeAsync(500)
+    expect(updates).toEqual([{ values: { layer_a: 7.6 }, unavailableLayerIds: [], isPaused: false }])
+    expect(console.error).not.toHaveBeenCalled()
   })
 })

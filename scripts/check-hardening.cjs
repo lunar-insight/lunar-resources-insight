@@ -88,7 +88,9 @@ function block(text, key, indent) {
   }
   return out.join('\n');
 }
-const compose = read('docker-compose.yml') ?? '';
+// Without the comments: a setting commented out is absent, and a comment may name what is
+// forbidden.
+const compose = (read('docker-compose.yml') ?? '').split('\n').map((l) => l.replace(/(^|\s+)#.*$/, '')).join('\n');
 const services = block(compose, 'services', 0) ?? '';
 const anchor = block(compose, 'x-node-app', 0) ?? '';
 const service = (name) => {
@@ -103,13 +105,12 @@ const serviceKey = (name, pattern) => {
   return at(own, 4) || (own.includes('<<: *node-app') && at(anchor, 2));
 };
 const C = 'docker-compose.yml';
-// Comments may name what is forbidden.
-const composeCode = compose.split('\n').map((l) => l.replace(/(^|\s)#.*$/, '')).join('\n');
-check(C, 'no Docker socket mounted', !composeCode.includes('docker.sock'));
-check(C, 'no privileged container', !/privileged:\s*["']?true/.test(composeCode));
+check(C, 'no Docker socket mounted', !compose.includes('docker.sock'));
+check(C, 'no privileged container', !/privileged:\s*["']?true/.test(compose));
 check(C, 'network frontend is internal', /internal: true/.test(block(block(compose, 'networks', 0) ?? '', 'frontend', 2) ?? ''));
 check(C, 'network terrain-net is internal', /internal: true/.test(block(block(compose, 'networks', 0) ?? '', 'terrain-net', 2) ?? ''));
-for (const name of ['launch-check', 'dev', 'test', 'terrain', 'proxy']) {
+check(C, 'network point-service-net is internal', /internal: true/.test(block(block(compose, 'networks', 0) ?? '', 'point-service-net', 2) ?? ''));
+for (const name of ['launch-check', 'dev', 'test', 'terrain', 'point-service', 'proxy']) {
   const s = service(name);
   check(C, `${name}: defined`, s.length > 0);
   // Flow ([ALL]) and block (- ALL) list styles are equivalent.
@@ -119,7 +120,7 @@ for (const name of ['launch-check', 'dev', 'test', 'terrain', 'proxy']) {
   check(C, `${name}: pids_limit`, /pids_limit: \d+/.test(s));
   check(C, `${name}: mem_limit`, /mem_limit: \S+/.test(s));
 }
-for (const name of ['launch-check', 'dev', 'test', 'terrain']) {
+for (const name of ['launch-check', 'dev', 'test', 'terrain', 'point-service']) {
   check(C, `${name}: runs as user node`, /^\s*user:\s*["']?node["']?\s*$/m.test(service(name)));
 }
 for (const name of ['dev', 'test']) {
@@ -135,12 +136,22 @@ for (const name of ['launch-check', 'dev', 'test']) {
 check(C, 'dev: only on the frontend network', /networks: \[frontend\]/.test(service('dev')));
 check(C, 'test: network_mode none', /network_mode: none/.test(service('test')));
 check(C, 'terrain: image pinned by digest', PINNED.test(service('terrain')));
+check(C, 'point-service: image pinned by digest', PINNED.test(service('point-service')));
+check(C, 'point-service: only on the point-service-net network', /^ {4}networks: \[point-service-net\]\s*(#.*)?$/m.test(service('point-service')));
+const pointMounts = (block(service('point-service'), 'volumes', 4) ?? '').split('\n').slice(1).filter((l) => l.trim());
+check(C, 'point-service: every mount read-only', pointMounts.length > 0 && pointMounts.every((l) => /^\s*- \S+:ro\s*$/.test(l)));
+check(C, 'point-service: mounts only its code and the rasters', pointMounts.every((l) => /^\s*- (\.\/point-service|\$\{DATA_PATH\}):/.test(l)));
+// The production image of that service.
+const pointStage = prodDockerfile.split(/^(?=FROM\s)/m).find((s) => /^FROM\s.+\sAS point-service$/m.test(s)) ?? '';
+// Docker applies the last USER line.
+check('Dockerfile', 'point-service: runs as user node', pointStage.match(/^\s*USER\s.*$/gim)?.at(-1).trim() === 'USER node');
+check('Dockerfile', 'point-service: code taken from the checked build', /^COPY --from=builder /m.test(pointStage) && !/^\s*(COPY|ADD)\s+(?!--from=builder\s)/im.test(pointStage));
 check(C, 'proxy: adds only CHOWN, SETUID, SETGID', /cap_add: \[CHOWN, SETUID, SETGID\]/.test(service('proxy')));
 const published = (block(service('proxy'), 'ports', 4) ?? '').split('\n').filter((l) => /^\s*- /.test(l));
 check(C, 'proxy: every published port bound to 127.0.0.1',
   published.length > 0 && published.every((l) => /^\s*- "127\.0\.0\.1:/.test(l)));
 check(C, 'only the proxy publishes ports',
-  ['dev', 'test', 'terrain'].every((name) => !/^ {4}ports:/m.test(block(services, name, 2) ?? '')));
+  ['dev', 'test', 'terrain', 'point-service'].every((name) => !/^ {4}ports:/m.test(block(services, name, 2) ?? '')));
 
 // --- .dockerignore ---
 const dockerignore = (read('.dockerignore') ?? '').split('\n').map((l) => l.trim());

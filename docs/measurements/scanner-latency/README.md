@@ -44,12 +44,13 @@ docker exec -i planetcantile-planetcantile-1 python - < docs/measurements/scanne
 docker exec -i planetcantile-planetcantile-1 python - < docs/measurements/scanner-latency/interval-sweep.py
 ```
 
-The scripts of the 2026-12-22 section run on the host, from the repository root.
-The first one writes a plan for the Firefox driver and gives its commands in its
+The scripts of the two 2026-12-22 sections run on the host, from the repository root.
+The first two write a plan for the Firefox driver and give their commands in their
 header:
 
 ```
 python docs/measurements/scanner-latency/app-readings.py plan.json [large]
+python docs/measurements/scanner-latency/point-service-readings.py plan.json <seed>
 node docs/measurements/scanner-latency/value-files-parity.mjs <DATA_PATH>/index
 ```
 
@@ -409,6 +410,46 @@ The 58 value files take 4.09 MB, the largest 1.4 MB. `value-files-parity.mjs`
 compares them with `/stac/point` at random positions and on cell edges: no
 difference in 6032 readings per run, over two runs with different positions.
 
+## Point service, 2026-12-22
+
+The point service of this repository keeps the 20 polar and large rasters open and
+answers the scanner for them. Measured in the app with `point-service-readings.py`,
+through the proxy, in headless Firefox. Both variants run in turn in one page, at
+different positions, and differ only by where the app sends its request. The rasters are
+on a hard drive (`PARALLEL_READS=1`). `large` is the Shi 2026 Kaguya MI maps, and
+`4 polar` uses positions between 66 and 85 degrees north.
+
+Time from a hold to its values, median of 10 or 11 positions, one figure for each of two
+runs:
+
+| layers | new position, tiler | new position, point service | read before, tiler | read before, point service |
+|---|---|---|---|---|
+| 1 large | 58ms, 57ms | 30ms, 31ms | 41ms, 46ms | 6ms, 9ms |
+| 2 large | 105ms, 118ms | 63ms, 62ms | 66ms, 70ms | 7ms, 6ms |
+| 3 large | 155ms, 158ms | 92ms, 91ms | 92ms, 100ms | 6ms, 10ms |
+| 7 large | 338ms, 358ms | 191ms, 194ms | 196ms, 202ms | 8ms, 7ms |
+| 6 coarse + 7 large | 370ms, 342ms | 196ms, 196ms | 218ms, 201ms | 5ms, 8ms |
+| 4 polar | 79ms, 74ms | 20ms, 21ms | 88ms, 75ms | 12ms, 9ms |
+
+Readings per second while the cursor moves for 3 seconds, each figure over another area
+except the last of the rows for 7 large, which repeats the second area. The 100ms between
+two readings allows 10:
+
+| layers | pass | tiler | point service |
+|---|---|---|---|
+| 1 large | first | 9.8, 9.8 | 9.8, 9.9 |
+| 1 large | same path again | 9.8, 9.8 | 9.8, 9.8 |
+| 7 large | first | 2.9, 3.2, 2.7, 4.1 | 7.2, 4.2, 7.5, 5.6 |
+| 7 large | same path again | 3.7, 3.2, 4.1, 4.3 | 9.9, 4.8, 9.9, 7.7 |
+
+The low figures of the point service, 4.2 to 7.7, come from one area. In the repeat over
+that area its median request takes 4ms, so the page sets the pace there and not the
+service. The tiler's median request takes 224ms to 363ms in the same runs.
+
+No reading failed. The service holds 155 MB after the runs. At the same positions, the
+values and classes of the 20 rasters are identical through both, over 320 values.
+`scripts/check-point-service.mjs` finds no difference with the tiler at 1455 positions.
+
 ## Findings
 
 1. The point endpoint is not the bottleneck. It answers in about 60ms when the
@@ -466,6 +507,9 @@ difference in 6032 readings per run, over two runs with different positions.
    `docs/measurements/point-index/` measures that term, which rio-tiler 9.4.3
    removes.
 
+   The scanner's batches to the tiler hold only the layers that neither the app nor the
+   point service reads. The point service takes its layers in one request too.
+
 8. Raster storage does not account for point query latency. Serving the layers
    from container RAM, the fastest storage available, returns under 10 percent
    against the Windows bind mount. At 51 KB to 125 KB per file the read is
@@ -479,16 +523,22 @@ difference in 6032 readings per run, over two runs with different positions.
    workload that starves point queries.
 
 10. Reading the small rasters in the app removes their share of a scan. Six coarse
-    layers need no request and follow the cursor at the send interval. With
-    polar or large layers selected too, the scan costs what those layers cost:
-    one large layer about 50ms, four polar about 100ms, seven large about 250ms.
-    Seven large layers are the slowest case left, at 3 to 4 readings per second.
-    Findings 5 and 7 hold for the layers the tiler reads.
+    layers need no request and follow the cursor at the send interval. With polar or
+    large layers selected too, the scan costs what those layers cost.
+
+11. Keeping the polar and large rasters open removes most of their cost. On a hard
+    drive, seven large layers take about 190ms at a new position against about 350ms
+    through the tiler, and under 10ms near a position already read against about 200ms.
+    What is left at a new position is the reading and the decompression of one block per
+    layer. With seven large layers, a moving cursor gets 1.3 to 2.8 times as many readings. One
+    large layer already followed the cursor at the send interval through the tiler. With
+    the service, the send interval or the drawing of the page sets the pace once the
+    blocks are read. Finding 5 holds for the layers the tiler still reads.
 
 ## Harness limitation
 
-Except for `app-readings.py`, which runs in the app, the scripts use Node's
-`fetch` or Python's `http.client`, neither of which applies
+Except for `app-readings.py` and `point-service-readings.py`, which run in the app, the
+scripts use Node's `fetch` or Python's `http.client`, neither of which applies
 the browser's limit of six connections per origin. Because the app serves tiles
 and point queries from one origin over HTTP/1.1, the browser adds connection queueing that these
 measurements do not capture. Figures here describe tiler contention only and
