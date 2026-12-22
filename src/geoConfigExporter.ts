@@ -33,6 +33,11 @@ export const pointIndexItemPath = `${workspacePath}/index/point-index.json`;
 // The asset keys that item holds, served by the proxy from the same directory.
 export const pointIndexAssetsUrl = `${mapServerUrl}/point-index/assets.json`;
 
+/** The values of a small raster, a file the same script writes next to that list. */
+export function pointIndexValuesUrl(assetKey: string): string {
+  return `${mapServerUrl}/point-index/values/${encodeURIComponent(assetKey)}.f32.gz`;
+}
+
 if (mapServerUrl === undefined) {
   throw new Error('VITE_SERVER_URL is not defined in environment variables.');
 }

@@ -1,18 +1,29 @@
-// Writes the point index the tiler reads when answering a batched point query.
+// Writes the point index the tiler reads when answering a batched point query,
+// and the values of the small rasters, which the app reads itself.
 //
-//   <data>/index/point-index.json  one STAC item, one asset per single-band raster
-//   <data>/index/assets.json       the asset keys that item holds
+//   <data>/index/point-index.json    one STAC item, one asset per single-band raster
+//   <data>/index/assets.json         the asset keys that item holds, and the grid of
+//                                    each raster that has a value file
+//   <data>/index/values/             one value file per small raster
+//   <data>/index/value-sources.json  the state of the rasters those files come from
 //
-//   DATA_PATH=<host raster directory> node scripts/generate-point-index.mjs
+//   DATA_PATH=<host raster directory> node scripts/generate-point-index.mjs [--check]
 //   node --env-file=.env scripts/generate-point-index.mjs   (reads DATA_PATH from .env)
+//
+// --check lists the value files whose raster changed or could not be read, exits 1
+// if there is one, and writes nothing.
+//
+// The point tiler instance reads the values, so it must be running. Without it the
+// index is written without value files, and the app asks the tiler for every layer.
 //
 // The data directory is the only input, so an href always names a file that
 // exists. layersConfig.ts is a cross-check, reported at the end.
 
-import { open, mkdir, readdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { open, mkdir, readdir, readFile } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { staleValueFiles, writeAtomic, writeValueFiles } from './point-values.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -29,6 +40,9 @@ const RASTER_EXTENSIONS = new Set(['.tif', '.tiff']);
 const GEOTIFF_MEDIA_TYPE = 'image/tiff; application=geotiff';
 
 const POINT_INSTANCE = 'planetcantile-point';
+const READER_SCRIPT = path.join(repoRoot, 'scripts', 'read-raster-values.py');
+// Above the values of every raster together, a few MB.
+const READER_MAX_OUTPUT_BYTES = 512 * 1024 * 1024;
 
 function parseArgs(argv) {
   const dataArg = argv.indexOf('--data');
@@ -37,7 +51,7 @@ function parseArgs(argv) {
     console.error('DATA_PATH must point at the host raster directory, or pass --data <path>.');
     process.exit(1);
   }
-  return { dataPath: path.resolve(dataPath) };
+  return { dataPath: path.resolve(dataPath), check: argv.includes('--check') };
 }
 
 // Same rule as pointIndexAssetKey in src/geoConfigExporter.ts.
@@ -130,13 +144,6 @@ async function readTiffHeader(file) {
   }
 }
 
-// A reader never sees a partly written file, and a restart never loads one.
-async function writeAtomic(file, contents) {
-  const temp = `${file}.tmp`;
-  await writeFile(temp, contents);
-  await rename(temp, file);
-}
-
 function buildItem(assets) {
   return {
     type: 'Feature',
@@ -158,21 +165,42 @@ function buildItem(assets) {
   };
 }
 
-// The tiler holds a parsed item for the life of the worker process, keyed on
-// the item path with no expiry. Rewriting the file under the same name serves
-// the previous asset list until the process ends.
-function restartPointInstance() {
-  let names;
+// Containers of the running point instance, or null when Docker does not answer.
+function pointInstances() {
   try {
-    names = execFileSync(
+    return execFileSync(
       'docker',
       ['ps', '--filter', `name=${POINT_INSTANCE}`, '--format', '{{.Names}}'],
       { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }
     ).split('\n').map(name => name.trim()).filter(Boolean);
   } catch {
-    return `docker unavailable, restart ${POINT_INSTANCE} to clear the parsed item`;
+    return null;
   }
+}
 
+// Output of read-raster-values.py for the given paths inside the tiler's mount. The
+// script goes in through stdin, so nothing is written in the container.
+function readRasters(names, script, paths) {
+  if (names === null) throw new Error('docker unavailable');
+  if (names.length === 0) throw new Error(`${POINT_INSTANCE} is not running`);
+  try {
+    return execFileSync('docker', ['exec', '-i', names[0], 'python', '-', ...paths], {
+      input: script,
+      encoding: 'utf8',
+      stdio: ['pipe', 'pipe', 'inherit'],
+      maxBuffer: READER_MAX_OUTPUT_BYTES,
+    });
+  } catch {
+    // The message of the error repeats every path. The cause is on stderr.
+    throw new Error(`the reader failed in ${names[0]}`);
+  }
+}
+
+// The tiler holds a parsed item for the life of the worker process, keyed on
+// the item path with no expiry. Rewriting the file under the same name serves
+// the previous asset list until the process ends.
+function restartPointInstance(names) {
+  if (names === null) return `docker unavailable, restart ${POINT_INSTANCE} to clear the parsed item`;
   if (names.length === 0) return 'not running, a fresh start reads the new index';
 
   execFileSync('docker', ['restart', ...names], { stdio: ['ignore', 'pipe', 'pipe'] });
@@ -237,7 +265,14 @@ function report(title, lines) {
   else for (const line of lines) console.log(`  ${line}`);
 }
 
-const { dataPath } = parseArgs(process.argv);
+const { dataPath, check } = parseArgs(process.argv);
+const indexDir = path.join(dataPath, INDEX_DIR);
+
+if (check) {
+  const stale = await staleValueFiles(indexDir, dataPath);
+  report('Value files to regenerate', stale);
+  process.exit(stale.length === 0 ? 0 : 1);
+}
 
 const files = await walkRasters(dataPath);
 if (files.length === 0) {
@@ -279,22 +314,30 @@ for (const file of files.sort()) {
   owners.set(key, relative);
 }
 
-const indexDir = path.join(dataPath, INDEX_DIR);
 await mkdir(indexDir, { recursive: true });
+
+const instances = pointInstances();
+const readerScript = await readFile(READER_SCRIPT, 'utf8');
+const { grids, failures, unused } = await writeValueFiles(indexDir, dataPath, owners, relatives =>
+  readRasters(instances, readerScript, relatives.map(relative => `${MOUNT_PREFIX}/${relative}`))
+);
 
 const itemPath = path.join(indexDir, ITEM_FILE);
 const assetsPath = path.join(indexDir, ASSETS_FILE);
 await writeAtomic(itemPath, JSON.stringify(buildItem(assets), null, 1));
-await writeAtomic(assetsPath, JSON.stringify({ assets: [...assets.keys()] }));
+await writeAtomic(assetsPath, JSON.stringify({ assets: [...assets.keys()], grids }));
 
 console.log(`Data directory  ${dataPath}`);
 console.log(`Rasters indexed ${assets.size}`);
 console.log(`Item            ${itemPath}`);
 console.log(`Asset list      ${assetsPath}`);
-console.log(`Point instance  ${restartPointInstance()}`);
+console.log(`Value files     ${Object.keys(grids).length}`);
+console.log(`Point instance  ${restartPointInstance(instances)}`);
 
 report('Rasters that did not open, excluded from the index', unreadable);
 report('Multi-band rasters, excluded from the index', multiBand);
+report('Values not read, the app asks the tiler for them', failures);
+report('Value files no raster uses, to delete by hand', unused);
 
 const { layersConfig } = await import(pathToFileURL(path.join(repoRoot, 'src', 'layersConfig.ts')).href);
 const { unreferenced, absent, stacIssues } = await crossCheck(configEntries(layersConfig), diskPaths);

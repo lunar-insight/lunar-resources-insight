@@ -108,3 +108,11 @@ describe('fetchLayerBounds', () => {
     await expect(fetchLayerBounds('north_COG.tif')).resolves.toEqual([-180, -90, 180, 90])
   })
 })
+
+describe('pointIndexValuesUrl', () => {
+  it('names the value file of an asset under the point index', async () => {
+    const { pointIndexValuesUrl } = await import('./geoConfigExporter')
+    expect(pointIndexValuesUrl('iron5d')).toBe('/point-index/values/iron5d.f32.gz')
+    expect(pointIndexValuesUrl('a b#1')).toBe('/point-index/values/a%20b%231.f32.gz')
+  })
+})

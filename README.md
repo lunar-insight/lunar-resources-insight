@@ -130,17 +130,26 @@ gdal_translate -of COG -co "COMPRESS=DEFLATE" -co "PREDICTOR=2" ^
 
 ### Point index
 
-The scanner reads every selected layer in one request, against a STAC item that
-lists the rasters as assets. The item is generated from the raster directory:
+The scanner reads the small rasters from value files that the app loads, and the
+others in one request, against a STAC item that lists the rasters as assets. The
+item and the value files are generated from the raster directory:
 
 ```sh
 node --env-file=.env --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/generate-point-index.mjs
 ```
 
-It writes `<DATA_PATH>/index/point-index.json` and `<DATA_PATH>/index/assets.json`,
-restarts the point tiler instance, and compares the raster directory with
-`src/layersConfig.ts`. Run it after adding, removing or renaming a raster.
-Neither file is committed.
+It writes `<DATA_PATH>/index/point-index.json`, `<DATA_PATH>/index/assets.json` and
+one value file per small raster in `<DATA_PATH>/index/values/`, restarts the point
+tiler instance, and compares the raster directory with `src/layersConfig.ts`. None
+of these files is committed.
+
+The point tiler instance reads the values, so it must be running. Without it the
+script writes no value file, and the app asks the tiler for every layer.
+
+Run it after adding, removing or renaming a raster, and after changing the values
+of one: the scanner reads the small rasters from their value files. With `--check`
+the script writes nothing, lists the value files whose raster changed or could not
+be read, and exits 1 if there is one.
 
 ## Development
 

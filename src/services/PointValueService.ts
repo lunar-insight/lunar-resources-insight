@@ -9,6 +9,7 @@ import {
 import * as Cesium from 'cesium';
 import { ScanIndicator } from '../components/viewer/ScanIndicator/ScanIndicator';
 import { pickGround } from '../utils/pickGround';
+import { PointGrids } from './pointGrids';
 
 // A 404 names an asset the index does not hold. A retry returns the same.
 class UnknownAssetError extends Error {}
@@ -56,6 +57,8 @@ export class PointValueService {
   // be absent and every selected layer is requested.
   private indexAssetKeys: Set<string> | null = null;
   private indexAssetKeysRequest: Promise<void> | null = null;
+  // Values of the small rasters, read without the tiler once loaded.
+  private pointGrids: PointGrids = new PointGrids();
   // While set, the scanner reads this spot, not the cursor's, whether or
   // not mouse tracking is enabled.
   private heldPosition: { lon: number; lat: number } | null = null;
@@ -71,6 +74,7 @@ export class PointValueService {
 
   setSelectedLayers(layers: string[]) {
     this.selectedLayers = layers;
+    this.loadPointGrids(layers);
     // The new selection has no values yet, so the current point needs sampling
     // again even though it was already resolved for the previous selection.
     this.lastResolvedPosition = null;
@@ -277,6 +281,8 @@ export class PointValueService {
       })
       .then(data => {
         this.indexAssetKeys = new Set<string>(data?.assets ?? []);
+        this.pointGrids.setGrids(data?.grids ?? {});
+        this.loadPointGrids(this.selectedLayers);
       })
       .catch(error => {
         console.warn('Failed to load the point index asset list:', error);
@@ -284,6 +290,15 @@ export class PointValueService {
       });
 
     return this.indexAssetKeysRequest;
+  }
+
+  // Until a layer's values are loaded, and when they fail to, its readings come
+  // from the tiler.
+  private loadPointGrids(layerIds: string[]) {
+    layerIds.forEach(layerId => {
+      const assetKey = this.assetKeyForLayer(layerId);
+      if (assetKey) void this.pointGrids.load(assetKey);
+    });
   }
 
   start() {
@@ -415,6 +430,8 @@ export class PointValueService {
     // the layers it answers for.
     const layersByAsset = new Map<string, string[]>();
     const unavailableLayerIds: string[] = [];
+    const values: {[layerId: string]: number} = {};
+    let isReadInApp = false;
 
     layersWithinBounds.forEach(layerId => {
       const assetKey = this.assetKeyForLayer(layerId);
@@ -422,12 +439,18 @@ export class PointValueService {
         unavailableLayerIds.push(layerId);
         return;
       }
+      const value = this.pointGrids.valueAt(assetKey, position.lon, position.lat);
+      if (value !== undefined) {
+        isReadInApp = true;
+        if (value !== null) values[layerId] = value;
+        return;
+      }
       const layers = layersByAsset.get(assetKey);
       if (layers) layers.push(layerId);
       else layersByAsset.set(assetKey, [layerId]);
     });
 
-    if (layersByAsset.size === 0) {
+    if (layersByAsset.size === 0 && !isReadInApp) {
       this.notifyValuesUpdate({}, false, unavailableLayerIds);
       return;
     }
@@ -436,9 +459,10 @@ export class PointValueService {
     const controller = new AbortController();
     this.inFlightAbort = controller;
 
-    const values: {[layerId: string]: number} = {};
-
     try {
+      // Values read in the app wait for the request, so that every value shown
+      // belongs to one position. Without a request they still arrive after the
+      // caller returns: a change of selection renews its subscription after it.
       const assetValues = await this.fetchAssetValues(
         [...layersByAsset.keys()], position.lon, position.lat, controller.signal
       );
@@ -497,11 +521,12 @@ export class PointValueService {
   /**
    * Reads every asset at one coordinate in one request. Values map back by
    * asset name. An asset with no data at that coordinate returns null in its
-   * own position.
+   * own position. No request is sent when no asset is named.
    */
   private async fetchAssetValues(
     assetKeys: string[], lon: number, lat: number, signal: AbortSignal
   ): Promise<Map<string, number | null>> {
+    if (assetKeys.length === 0) return new Map();
     const url = getBatchedPointValueUrl(assetKeys, lon, lat, { coord_crs: MOON_GEOGRAPHIC_CRS });
 
     let lastError: unknown = null;
@@ -581,6 +606,7 @@ export class PointValueService {
 
   updateActiveFilename(layerId: string, filename: string) {
     this.activeFilenames.set(layerId, filename);
+    if (this.selectedLayers.includes(layerId)) this.loadPointGrids([layerId]);
   }
 
   clearActiveFilename(layerId: string) {

@@ -17,6 +17,7 @@ browser ──▶ nginx proxy (port 5173)
               ├── /cog/…       ──▶ planetcantile         tiles, info, statistics
               ├── /colorMaps/  ──▶ planetcantile
               ├── /point-index/assets.json               read-only file mount
+              ├── /point-index/values/…                  read-only file mount
               └── /            ──▶ vite dev server
 ```
 
@@ -72,13 +73,46 @@ After a change to this definition, recreate that container alone with
 `docker compose up -d --no-deps planetcantile-point` in the planetcantile
 directory. The main instance keeps running.
 
+## Small rasters read in the app
+
+The app holds the values of the 58 small rasters and reads them itself, so a scan
+of those layers sends no request. The tiler reads the 20 others, which are the
+polar maps and the large Kaguya maps.
+
+The point index generator writes one value file per small raster, `values/<asset
+key>.f32.gz` beside the index: float32 little-endian, row by row from the
+north-west corner, gzip. `assets.json` holds the grid of each under `grids`. The
+running point instance reads the rasters for it, through `docker exec`, so the
+values are those the tiler returns. A raster qualifies with one unscaled float32
+band of at most 2.5 million cells, on a north-up grid in the CRS the app sends as
+`coord_crs`, with no mask other than nodata.
+
+The scanner loads a layer's file when the layer is selected, once per page. The
+value at a position is that of the cell holding it, with the grid's edges counted
+as outside, as in the tiler. Until the file is loaded, or if it fails to load,
+the layer stays in the tiler's batch. When a scan also needs a request, every
+value is shown once it answers, so all values belong to one position. The
+Inspector reads every raster from the tiler.
+
+**The generator runs again when the values of a small raster change**, even under
+the same filename. Otherwise the scanner shows the previous values while the
+globe shows the new ones. `--check` lists the value files whose raster has
+another size or modification time, from `value-sources.json`, or could not be
+read in the last run, and exits 1 if there is one. It does not list a new raster.
+
+The proxy serves the files as stored, with `Content-Encoding: gzip`, and the
+browser revalidates them on each page: an unchanged file costs a 304.
+
+The latency with and without the value files is in
+`docs/measurements/scanner-latency/`.
+
 ## One request per scan
 
-A scan reads every selected layer in one `/stac/point` request. The endpoint
-takes one STAC item and a list of asset names, and returns one value per named
-asset. Cost scales with the assets a request names and not with the number of
-requests, so batching makes the request count constant without changing the
-per-layer cost.
+A scan reads the selected layers whose values the app does not hold in one
+`/stac/point` request. The endpoint takes one STAC item and a list of asset names,
+and returns one value per named asset. Cost scales with the assets a request
+names and not with the number of requests, so batching makes the request count
+constant without changing the per-layer cost.
 
 That item is the point index. It is a product of the raster directory, lives
 beside it, and is not committed. It holds one asset per single-band raster,
@@ -267,6 +301,8 @@ truth for values and are expected to diverge from any figure quoted here.
 | routing, header allowlist, tile caching | `nginx.dev.conf.template`, `nginx.conf` |
 | proxy and development services, exposed ports, point index mount, tile cache volume | `docker-compose.yml` |
 | point index generation and the config cross-check | `scripts/generate-point-index.mjs` |
+| value files: which rasters, format, stale check | `scripts/read-raster-values.py`, `scripts/point-values.mjs` |
+| values read in the app | `src/services/pointGrids.ts` |
 | layer to filename and variant mapping | `src/layersConfig.ts` |
 | tiler instances, worker counts, the point instance's `RIO_TILER_MAX_THREADS` | planetcantile repository, `docker-compose.override.yml` (not tracked; the point instance's definition is under "Defining the point instance") |
 | tiler application and GDAL settings | planetcantile repository, `src/planetcantile/app.py` |

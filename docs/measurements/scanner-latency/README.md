@@ -1,6 +1,6 @@
 # Scanner point-value latency
 
-Measured 2026-08-15 and 2026-12-13.
+Measured 2026-08-15, 2026-12-13 and 2026-12-22.
 
 Latency of the chemistry scanner path, from the cursor resting on a point to
 its values reaching the chart. Covers the `/cog/point` endpoint in isolation,
@@ -42,6 +42,15 @@ from the repository root:
 docker exec -i planetcantile-planetcantile-1 python - < docs/measurements/scanner-latency/pacing-latency.py
 docker exec -i planetcantile-planetcantile-1 python - < docs/measurements/scanner-latency/pacing-repeat.py
 docker exec -i planetcantile-planetcantile-1 python - < docs/measurements/scanner-latency/interval-sweep.py
+```
+
+The scripts of the 2026-12-22 section run on the host, from the repository root.
+The first one writes a plan for the Firefox driver and gives its commands in its
+header:
+
+```
+python docs/measurements/scanner-latency/app-readings.py plan.json [large]
+node docs/measurements/scanner-latency/value-files-parity.mjs <DATA_PATH>/index
 ```
 
 ## Endpoint latency, no tile caching
@@ -357,6 +366,49 @@ A request every N ms, none aborted, share answered within the interval:
 While the tile instance renders four tiles at a time, six coarse maps answer
 within the interval 88% of the time at 200ms and 42% at 160ms.
 
+## Small rasters read in the app, 2026-12-22
+
+The app holds the values of the 58 small rasters, from one value file each, and
+requests only the 20 polar and large ones. Measured in the app with
+`app-readings.py`, through the proxy, in headless Firefox. The point instance
+reads the assets of a batch in sequence (`RIO_TILER_MAX_THREADS=0`), and the
+request CRS is sent as WKT. The row `4 polar` uses positions between 62 and 85
+degrees north; `large` is the Shi 2026 Kaguya MI maps, and `12 mixed` holds two
+Kaguya MI maps.
+
+Time from a hold to its values, 20 positions read once beforehand, median of each
+run:
+
+| layers | read by the tiler | small ones read in the app | requests left |
+|---|---|---|---|
+| 6 coarse | 99ms, 110ms | under 1ms | none |
+| 12 mixed | 207ms, 237ms | 74ms to 92ms | 2 layers |
+| 6 coarse + 4 polar | 168ms, 190ms | 86ms to 114ms | 4 layers |
+| 6 coarse + 1 large | 151ms | 49ms, 53ms | 1 layer |
+| 6 coarse + 7 large | 336ms | 244ms, 251ms | 7 layers |
+
+The right column holds three runs for the first three rows, two for the others. A
+file copy read the disk during the 92ms run, whose 90th percentile is 217ms against
+85ms and 98ms in the two others.
+
+Readings per second while the cursor moves for 3 seconds, one figure per pass. The
+100ms between two readings allows 10:
+
+| layers | read by the tiler | small ones read in the app |
+|---|---|---|
+| 6 coarse | 6.4, 6.5 | 9.1 to 9.7 |
+| 12 mixed | 3.7, 2.7 | 8.9 to 9.7 |
+| 6 coarse + 4 polar | 4.1, 4.2 | 8.5 to 8.9 |
+| 6 coarse + 1 large | 5.6, 5.7 | 9.6 to 9.8 |
+| 6 coarse + 7 large | 2.2, 1.8 | 2.9 to 3.7 |
+
+The 875 values of the 100 held positions are identical in both columns, and no
+reading failed in the timed passes.
+
+The 58 value files take 4.09 MB, the largest 1.4 MB. `value-files-parity.mjs`
+compares them with `/stac/point` at random positions and on cell edges: no
+difference in 6032 readings per run, over two runs with different positions.
+
 ## Findings
 
 1. The point endpoint is not the bottleneck. It answers in about 60ms when the
@@ -426,10 +478,18 @@ within the interval 88% of the time at 200ms and 42% at 160ms.
    rendering can occupy, so raising it increases the CPU available to the
    workload that starves point queries.
 
+10. Reading the small rasters in the app removes their share of a scan. Six coarse
+    layers need no request and follow the cursor at the send interval. With
+    polar or large layers selected too, the scan costs what those layers cost:
+    one large layer about 50ms, four polar about 100ms, seven large about 250ms.
+    Seven large layers are the slowest case left, at 3 to 4 readings per second.
+    Findings 5 and 7 hold for the layers the tiler reads.
+
 ## Harness limitation
 
-The scripts use Node's `fetch` or Python's `http.client`, neither of which
-applies the browser's limit of six connections per origin. Because the app serves tiles and point queries from one
-origin over HTTP/1.1, the browser adds connection queueing that these
+Except for `app-readings.py`, which runs in the app, the scripts use Node's
+`fetch` or Python's `http.client`, neither of which applies
+the browser's limit of six connections per origin. Because the app serves tiles
+and point queries from one origin over HTTP/1.1, the browser adds connection queueing that these
 measurements do not capture. Figures here describe tiler contention only and
 understate latency in the running app.

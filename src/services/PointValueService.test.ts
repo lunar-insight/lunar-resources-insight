@@ -7,6 +7,7 @@ vi.mock('../geoConfigExporter', () => ({
   },
   pointIndexAssetKey: (filename: string) => filename.replace(/\.[^.]*$/, ''),
   pointIndexAssetsUrl: 'http://example.test/point-index/assets.json',
+  pointIndexValuesUrl: (assetKey: string) => `http://example.test/point-index/values/${assetKey}`,
   MOON_GEOGRAPHIC_CRS: 'GEOGCS["Moon"]',
   getBatchedPointValueUrl: vi.fn(() => 'http://example.test/stac/point'),
 }))
@@ -1053,5 +1054,193 @@ describe('PointValueService: following the cursor', () => {
     await vi.advanceTimersByTimeAsync(500)
     await fetching
     expect(updates).toEqual([])
+  })
+})
+
+describe('PointValueService: small layers read in the app', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.mocked(getBatchedPointValueUrl).mockClear()
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+  })
+
+  // One cell over x and y from 0 to 40, and none beyond.
+  const GRID = { width: 1, height: 1, west: 0, north: 40, cellWidth: 40, cellHeight: 40, nodata: -9999 }
+  const requestedAssets = () => vi.mocked(getBatchedPointValueUrl).mock.calls.map(([assets]) => assets)
+  const valueFileLoads = () =>
+    vi.mocked(fetch).mock.calls.map(([url]) => String(url)).filter(url => url.includes('/values/'))
+
+  // A started service whose index gives a value file to the assets of `cells`.
+  // A null cell is a file the server does not have. `point` answers the tiler's.
+  async function startedService(
+    selected: string[], cells: Record<string, number | null>, point: () => Promise<unknown> = () => resolvedFetch([2.2], ['b'])
+  ) {
+    vi.stubGlobal('fetch', vi.fn((url: string) => {
+      if (url.endsWith('assets.json')) {
+        const grids = Object.fromEntries(Object.keys(cells).map(key => [key, GRID]))
+        return Promise.resolve({ ok: true, status: 200, json: async () => ({ assets: ['a', 'b', 'a_variant'], grids }) })
+      }
+      if (url.includes('/values/')) {
+        const cell = cells[url.slice(url.lastIndexOf('/') + 1)]
+        return Promise.resolve(cell === null
+          ? { ok: false, status: 404, statusText: 'Not Found' }
+          : { ok: true, status: 200, arrayBuffer: async () => new Float32Array([cell]).buffer })
+      }
+      return point()
+    }))
+    const service = new PointValueService() as any
+    service.setViewer({ ...makeFakeViewer(), scene: { ...makeFakeViewer().scene, requestRenderMode: true } })
+    service.setSelectedLayers(selected)
+    service.start()
+    await vi.advanceTimersByTimeAsync(0)
+    const updates: PointValueCallbackData[] = []
+    service.onValuesUpdate((data: PointValueCallbackData) => updates.push(data))
+    return { service, updates }
+  }
+
+  it('sends no request when it holds every selected layer', async () => {
+    const { updates } = await startedService(['layer_a', 'layer_b'], { a: 7.5, b: 2.5 })
+
+    move(10, 10)
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(updates).toEqual([{ values: { layer_a: 7.5, layer_b: 2.5 }, unavailableLayerIds: [], isPaused: false }])
+    expect(requestedAssets()).toEqual([])
+  })
+
+  it('reads a point once', async () => {
+    const { updates } = await startedService(['layer_a'], { a: 7.5 })
+
+    move(10, 10)
+    await vi.advanceTimersByTimeAsync(200)
+    move(10, 10)
+    await vi.advanceTimersByTimeAsync(200)
+
+    expect(updates).toHaveLength(1)
+  })
+
+  it('keeps 100 ms between two readings', async () => {
+    const { updates } = await startedService(['layer_a'], { a: 7.5 })
+
+    move(10, 10)
+    await vi.advanceTimersByTimeAsync(10)
+    move(20, 20)
+    await vi.advanceTimersByTimeAsync(89)
+    expect(updates).toHaveLength(1)
+
+    await vi.advanceTimersByTimeAsync(1)
+    expect(updates).toHaveLength(2)
+  })
+
+  it('shows no value on nodata and outside the raster', async () => {
+    const { updates } = await startedService(['layer_a', 'layer_b'], { a: -9999, b: 2.5 })
+
+    move(10, 10)
+    await vi.advanceTimersByTimeAsync(200)
+    move(50, 10)
+    await vi.advanceTimersByTimeAsync(200)
+
+    expect(updates.map(update => update.values)).toEqual([{ layer_b: 2.5 }, {}])
+    expect(updates.map(update => update.unavailableLayerIds)).toEqual([[], []])
+  })
+
+  it('requests only the other layers and shows every value when they answer', async () => {
+    let answerPoint: (value: unknown) => void = () => {}
+    const { updates } = await startedService(['layer_a', 'layer_b'], { a: 7.5 },
+      () => new Promise(resolve => { answerPoint = resolve }))
+
+    move(10, 10)
+    await vi.advanceTimersByTimeAsync(50)
+    expect(requestedAssets()).toEqual([['b']])
+    expect(updates).toEqual([])
+
+    answerPoint(await resolvedFetch([2.2], ['b']))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(updates).toEqual([{ values: { layer_a: 7.5, layer_b: 2.2 }, unavailableLayerIds: [], isPaused: false }])
+  })
+
+  it('shows the values it holds when the request for the others fails', async () => {
+    const { updates } = await startedService(['layer_a', 'layer_b'], { a: 7.5 }, () => failedFetch(404))
+
+    move(10, 10)
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(updates).toEqual([{ values: { layer_a: 7.5 }, unavailableLayerIds: ['layer_b'], isPaused: false }])
+  })
+
+  it('shows the values it holds next to a layer the index does not hold', async () => {
+    const { service, updates } = await startedService(['layer_a', 'layer_b'], { a: 7.5 })
+    service.updateActiveFilename('layer_b', 'absent.tif')
+
+    move(10, 10)
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(updates).toEqual([{ values: { layer_a: 7.5 }, unavailableLayerIds: ['layer_b'], isPaused: false }])
+    expect(requestedAssets()).toEqual([])
+  })
+
+  it('asks the tiler for a layer whose file does not load, and tries the file at the next selection', async () => {
+    const { service, updates } = await startedService(['layer_b'], { b: null })
+    expect(valueFileLoads()).toHaveLength(1)
+
+    move(10, 10)
+    await vi.advanceTimersByTimeAsync(200)
+    move(20, 20)
+    await vi.advanceTimersByTimeAsync(200)
+    expect(updates.map(update => update.values)).toEqual([{ layer_b: 2.2 }, { layer_b: 2.2 }])
+    expect(valueFileLoads()).toHaveLength(1)
+
+    service.setSelectedLayers(['layer_b'])
+    expect(valueFileLoads()).toHaveLength(2)
+  })
+
+  // The scanner's window renews its subscription after it sets the selection.
+  it('delivers the values of a new selection to a callback added right after it', async () => {
+    const { service } = await startedService(['layer_a'], { a: 7.5 })
+    move(10, 10)
+    await vi.advanceTimersByTimeAsync(200)
+
+    service.setSelectedLayers(['layer_a'])
+    const late: PointValueCallbackData[] = []
+    service.onValuesUpdate((data: PointValueCallbackData) => late.push(data))
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(late).toEqual([{ values: { layer_a: 7.5 }, unavailableLayerIds: [], isPaused: false }])
+  })
+
+  it('drops a reading when tracking is disabled right after it', async () => {
+    const { service, updates } = await startedService(['layer_a'], { a: 7.5 })
+
+    move(10, 10)
+    service.disableMouseTracking()
+    await vi.advanceTimersByTimeAsync(200)
+
+    expect(updates).toEqual([{ values: {}, unavailableLayerIds: [], isPaused: true }])
+  })
+
+  it('loads the file of a variant only for a selected layer', async () => {
+    const { service, updates } = await startedService(['layer_a'], { a: 7.5, a_variant: 9.5 })
+    service.updateActiveFilename('layer_b', 'a_variant.tif')
+    expect(valueFileLoads()).toEqual(['http://example.test/point-index/values/a'])
+
+    service.updateActiveFilename('layer_a', 'a_variant.tif')
+    await vi.advanceTimersByTimeAsync(0)
+    move(10, 10)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(updates.map(update => update.values)).toEqual([{ layer_a: 9.5 }])
+  })
+
+  it('ignores a selected layer without a file', async () => {
+    const { updates } = await startedService(['layer_a', 'unknown'], { a: 7.5 })
+
+    move(10, 10)
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(updates).toEqual([{ values: { layer_a: 7.5 }, unavailableLayerIds: ['unknown'], isPaused: false }])
   })
 })
