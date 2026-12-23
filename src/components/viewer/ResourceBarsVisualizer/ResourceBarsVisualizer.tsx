@@ -1,5 +1,8 @@
 import React, { useEffect, useRef, useMemo, useState } from 'react';
 import * as d3 from 'd3';
+// Adds transition() to selections. d3 declares no side effects, so a production
+// build leaves this module out unless it is imported by name.
+import 'd3-transition';
 import { layersConfig, type LayerConfig } from 'geoConfigExporter';
 import {
   ELEMENT_REFERENCE_RANGES,
