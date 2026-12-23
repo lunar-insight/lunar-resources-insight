@@ -50,7 +50,7 @@ export class PointValueService {
   private isLeftButtonDown: boolean = false;
   private lastFetchTime: number = 0;
   // Least time between two readings sent for the cursor.
-  private readonly minSendIntervalMs: number = 100;
+  private readonly minSendIntervalMs: number = 50;
   private pendingFetch: NodeJS.Timeout | null = null;
   // Set while a reading runs. At most one runs at a time: the tiler goes on
   // computing an aborted request, so aborting on every move would queue them.
