@@ -111,6 +111,22 @@ services:
     restart: on-failure
     command: node server.mjs
 
+  # Makes the HTTPS certificate of localhost in dev-certificate/ (git-ignored) when it
+  # is missing or about to expire. Logs: docker compose logs certificate
+  certificate:
+    image: openresty/openresty:1.31.9.1-2-alpine@sha256:604c8c67ac5531f564c4ad282a8c3bb137c5a5ecb6caefb6e4354fae9d96b637
+    volumes:
+      - ./scripts/make-dev-certificate.sh:/make-dev-certificate.sh:ro
+      - ./dev-certificate:/certificate
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    read_only: true
+    pids_limit: 32
+    mem_limit: 128m
+    network_mode: none
+    command: sh /make-dev-certificate.sh /certificate
+
   proxy:
     build:
       context: .
@@ -121,6 +137,7 @@ services:
       # statistics.json and values/ are served from it.
       - ${DATA_PATH}/index:/srv/point-index:ro
       - ${TERRAIN_PATH}:/srv/static/terrain:ro
+      - ./dev-certificate:/etc/nginx/tls:ro
       - tiler-cache:/var/cache/nginx
     # Writable paths: the generated config, the pid file and temp files.
     tmpfs: [/tmp, /etc/nginx/conf.d, /var/run/openresty]
@@ -138,4 +155,10 @@ services:
     cap_drop: [ALL]
     cap_add: [CHOWN, SETUID, SETGID]
     security_opt: [no-new-privileges:true]
-    depends_on: [dev, point-service]
+    depends_on:
+      dev:
+        condition: service_started
+      point-service:
+        condition: service_started
+      certificate:
+        condition: service_completed_successfully

@@ -39,16 +39,27 @@ fi
 port=$3; source=$(absolute "${4:-.}"); name="page-start-$port"
 setting() { sed -n "s/^$1=//p" .env | tr -d '\r'; }
 config="$out/nginx-$port.conf"
+# The proxy image does not start without it.
+[ -f dev-certificate/certificate.pem ] || { echo 'No certificate: docker compose up certificate' >&2; exit 1; }
+marker='location = /timing-mark { return 204; }'
+if grep -q 'listen 443 ssl;' "$source/nginx.conf"; then
+  # An http:// address on the port redirects.
+  inside=443; listen='listen 443 ssl;'
+  marker="error_page 497 =307 https://localhost:$port\$request_uri; $marker"
+else
+  inside=80; listen='listen 80;'
+fi
 {
   echo "log_format timing 'TIMING \$msec \$request_time \$status \$request_method \$request_uri';"
   echo 'access_log /dev/stdout timing;'
-  sed '0,/listen 80;/s//listen 80; location = \/timing-mark { return 204; }/' "$source/nginx.conf"
+  sed "0,/$listen/s||$listen $marker|" "$source/nginx.conf"
 } > "$config"
 docker create --name "$name" --label page-start --network lunar-resources-insight_proxy-out \
   --read-only --tmpfs /tmp --tmpfs /etc/nginx/conf.d --tmpfs /var/run/openresty --tmpfs /var/cache/nginx \
   --cap-drop ALL --cap-add CHOWN --cap-add SETUID --cap-add SETGID --cap-add NET_BIND_SERVICE \
-  --security-opt no-new-privileges -m 512m -p "127.0.0.1:$port:80" \
+  --security-opt no-new-privileges -m 512m -p "127.0.0.1:$port:$inside" \
   -v "$config:/etc/nginx/templates/default.conf.template:ro" \
+  -v "$repo/dev-certificate:/etc/nginx/tls:ro" \
   -v "$out/dist:/usr/share/nginx/html:ro" \
   -v "${INDEX_PATH:-$(setting DATA_PATH)/index}:/srv/point-index:ro" \
   -v "$(setting TERRAIN_PATH):/srv/static/terrain:ro" lunar-resources-insight-proxy:latest

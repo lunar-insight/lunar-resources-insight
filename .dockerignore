@@ -9,4 +9,6 @@ CLAUDE.md
 docs
 mockups
 nginx.dev.conf.template
+dev-certificate
+**/*.pem
 !.env.production

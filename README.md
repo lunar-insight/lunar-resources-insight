@@ -159,7 +159,8 @@ node --env-file=.env scripts/check-point-service.mjs [address]
 ```
 
 It compares the values of the point service with the tiler's for every raster the service
-reads, through the running app (`http://localhost:5173` by default), in about a minute.
+reads, through the running app (`https://localhost:5173` by default), in about a minute.
+A second argument names another certificate to trust than the development one.
 It prints the differences and exits 1 if there is one.
 
 Run it after adding or replacing a polar or large raster, after a change in
@@ -188,7 +189,7 @@ differ from the tiler's, and exits 1 if there is one.
 
 npm package code runs only in containers, never on the host. Requires Docker and the planetcantile containers.
 
-Each start of the dev server or the tests first runs `launch-check`: npm audit and the OSV database check the lockfile, and a high or critical advisory or a known malicious package stops the launch (`docker compose logs launch-check` shows why). Without internet it warns and continues. To start despite an advisory that has no fix yet: `docker compose up -d --no-deps dev point-service proxy`.
+Each start of the dev server or the tests first runs `launch-check`: npm audit and the OSV database check the lockfile, and a high or critical advisory or a known malicious package stops the launch (`docker compose logs launch-check` shows why). Without internet it warns and continues. To start despite an advisory that has no fix yet: `docker compose up certificate`, then `docker compose up -d --no-deps dev point-service proxy`.
 
 ```sh
 docker compose up -d --build -V
@@ -196,7 +197,7 @@ docker compose up -d --build -V
 
 | Service | URL |
 |---------|-----|
-| App | http://localhost:5173 |
+| App | https://localhost:5173 |
 
 | Situation | Command |
 |-----------|---------|
@@ -207,6 +208,14 @@ docker compose up -d --build -V
 | Stop | `docker compose down` |
 
 `scripts/open-app.sh` opens the app in a separate Firefox profile whose pages can reach only localhost.
+
+### Development certificate
+
+The app is served over HTTPS and HTTP/2, as in production. The `certificate` service makes a certificate for `localhost` in `dev-certificate/`, which git and the image build ignore. It is self-signed, valid for a year, and is not to be installed in the system. Firefox warns about it on the first visit: "Advanced", then "Accept the Risk and Continue". The profile keeps the answer.
+
+`docker compose up -d` makes a new certificate when it is missing or has less than 30 days left. After that, run `docker compose restart proxy` and accept it again in Firefox. To replace it earlier, delete `dev-certificate/` first.
+
+An `http://localhost:5173` address redirects to HTTPS. When the page does not open at all, `docker compose logs proxy` says why.
 
 `scripts/sync-node-modules.sh` copies `node_modules` from the dev image to the host for editor types. Run it after `docker compose build dev`. Nothing in that copy runs on the host.
 
@@ -275,7 +284,9 @@ docker run -d --name lunar-resources-insight-point-service --restart unless-stop
   -e PARALLEL_READS=16 -e UV_THREADPOOL_SIZE=20 \
   -v <DATA_PATH>:/data:ro lunar-resources-insight-point-service
 
-docker create --name lunar-resources-insight -p 8080:80 \
+docker create --name lunar-resources-insight -p 80:80 -p 443:443 \
+  -v <CERTIFICATE>:/etc/nginx/tls/certificate.pem:ro \
+  -v <KEY>:/etc/nginx/tls/key.pem:ro \
   -v <DATA_PATH>/index:/srv/point-index:ro \
   -v <TERRAIN_PATH>:/srv/static/terrain:ro lunar-resources-insight
 docker network connect planetcantile_app-net lunar-resources-insight
@@ -283,4 +294,8 @@ docker network connect lunar-point-service-net lunar-resources-insight
 docker start lunar-resources-insight
 ```
 
-`<DATA_PATH>` and `<TERRAIN_PATH>` are the same directories as in `.env`. `PARALLEL_READS=16` suits rasters on an SSD; on a hard drive, leave out both `-e` options. The app also runs without the point service, whose layers are then unavailable in the scanner. Open `http://localhost:8080`.
+`<DATA_PATH>` and `<TERRAIN_PATH>` are the same directories as in `.env`. `PARALLEL_READS=16` suits rasters on an SSD; on a hard drive, leave out both `-e` options. The app also runs without the point service, whose layers are then unavailable in the scanner.
+
+`<CERTIFICATE>` is the PEM file of the certificate followed by its intermediate certificates, and `<KEY>` its private key. nginx serves the app on port 443 over HTTPS and HTTP/2, and redirects port 80 to it. Without the two files it stops, and `docker logs lunar-resources-insight` names the missing one. After a renewal, `docker restart lunar-resources-insight` loads the new files.
+
+To try the image on a development machine, replace both `-p` options with `-p 127.0.0.1:8443:443` and both certificate mounts with `-v <repository>/dev-certificate:/etc/nginx/tls:ro`, then open `https://localhost:8443`.

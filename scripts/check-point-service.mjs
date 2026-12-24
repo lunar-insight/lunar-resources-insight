@@ -3,15 +3,19 @@
 // cells, the corners of the blocks, and both sides of the raster's outer edge. Takes
 // about a minute.
 //
-//   DATA_PATH=<host raster directory> node scripts/check-point-service.mjs [address]
+//   DATA_PATH=<host raster directory> node scripts/check-point-service.mjs [address] [certificate]
 //   node --env-file=.env scripts/check-point-service.mjs   (reads DATA_PATH from .env)
 //
-// The address is the app's, http://localhost:5173 by default. Both are asked through
-// its proxy. Writes nothing. Exits 1 when a value differs or a raster gives no answer.
+// The address is the app's, https://localhost:5173 by default. Both are asked through
+// its proxy. The certificate is a PEM file to trust besides the public authorities, the
+// development one by default. Writes nothing. Exits 1 when a value differs or a raster
+// gives no answer.
 
 import { readFile } from 'node:fs/promises';
 import http from 'node:http';
+import https from 'node:https';
 import path from 'node:path';
+import { rootCertificates } from 'node:tls';
 import { fileURLToPath } from 'node:url';
 import { BLOCK_SIDE, Raster } from '../point-service/raster.mjs';
 
@@ -61,9 +65,14 @@ function positionsIn(raster) {
     .filter(([lon, lat]) => Math.abs(lon) <= 180 && Math.abs(lat) <= 90);
 }
 
+async function agentFor(address, certificate) {
+  if (!address.startsWith('https:')) return new http.Agent({ keepAlive: true });
+  return new https.Agent({ keepAlive: true, ca: [...rootCertificates, await readFile(certificate, 'utf8')] });
+}
+
 function get(agent, url) {
   return new Promise((resolve, reject) => {
-    http.get(url, { agent }, response => {
+    (url.startsWith('https:') ? https : http).get(url, { agent }, response => {
       const chunks = [];
       response.on('data', chunk => chunks.push(chunk));
       response.on('end', () => resolve({ status: response.statusCode, body: Buffer.concat(chunks).toString() }));
@@ -79,11 +88,11 @@ async function appCrs() {
 }
 
 async function main() {
-  const address = process.argv[2] ?? 'http://localhost:5173';
+  const [address = 'https://localhost:5173', certificate = path.join(repoRoot, 'dev-certificate', 'certificate.pem')] = process.argv.slice(2);
   const { DATA_PATH } = process.env;
   if (!DATA_PATH) throw new Error('DATA_PATH must point at the host raster directory.');
 
-  const agent = new http.Agent({ keepAlive: true });
+  const agent = await agentFor(address, certificate);
   const crs = encodeURIComponent(await appCrs());
   const list = await get(agent, `${address}/point-index/assets.json`);
   if (list.status !== 200) throw new Error(`${address}/point-index/assets.json: HTTP ${list.status}`);

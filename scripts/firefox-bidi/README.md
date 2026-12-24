@@ -20,7 +20,7 @@ The script starts Firefox from `FIREFOX_PATH` when it is set, otherwise from
 systems. Each run uses a new temporary profile and deletes it at the end, so an
 open Firefox is not affected. The profile gets the prefs in `locked.user.js`:
 pages cannot reach any address other than localhost, and navigating elsewhere
-fails. Errors the page logs or throws, including CSP violations, are printed as
+fails. The session accepts the development certificate. Errors the page logs or throws, including CSP violations, are printed as
 `page error:` lines. The script exits with code 1 when a step fails or a wait
 times out.
 
@@ -30,7 +30,7 @@ times out.
 {
   "pages": [
     {
-      "url": "http://localhost:5173/",
+      "url": "https://localhost:5173/",
       "width": 1400,
       "height": 900,
       "waitFor": "[...document.querySelectorAll('button')].some(b => b.textContent.trim() === 'shapesFeatures')",
@@ -106,6 +106,6 @@ depends on them. They run on the production build too.
 
 Add a temporary `.html` page and `.tsx` module in `src/scratch/`, which git
 ignores. The development server serves `src`, so the page opens at
-`http://localhost:5173/src/scratch/<name>.html`. Have the page set a global flag
+`https://localhost:5173/src/scratch/<name>.html`. Have the page set a global flag
 once it has rendered, such as `window.ready = true`, and use it as `waitFor`.
 Delete both files after the check.

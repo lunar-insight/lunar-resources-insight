@@ -1,7 +1,7 @@
 // Fails when a security setting of the repository is missing or loosened: npm
 // settings, container restrictions, pinned base images, build checks, the scripts
-// that run containers or Firefox, the CSP and headers, and which nginx location takes
-// the tiler's and other served paths. Runs in the production
+// that run containers or Firefox, HTTPS and its certificate, the CSP and headers, and
+// which nginx location takes the tiler's and other served paths. Runs in the production
 // build; run it on the host after editing the files in FILES. A local pre-edit hook
 // also runs it on each proposed edit of those files. Node built-ins only.
 //   node scripts/check-hardening.cjs [repository root] [--list]
@@ -10,10 +10,11 @@ const fs = require('fs');
 const path = require('path');
 
 const FILES = [
-  '.npmrc', '.dockerignore', 'Dockerfile', 'Dockerfile.dev', 'Dockerfile.proxy',
+  '.npmrc', '.dockerignore', '.gitignore', 'Dockerfile', 'Dockerfile.dev', 'Dockerfile.proxy',
   'docker-compose.yml', 'nginx.conf', 'nginx.dev.conf.template', '.vscode/settings.json',
   'scripts/deps.sh', 'scripts/sync-node-modules.sh', 'scripts/osv-scan.sh', 'scripts/open-app.sh',
   'scripts/firefox-bidi/locked.user.js', 'scripts/firefox-bidi/drive.mjs',
+  'scripts/make-dev-certificate.sh',
 ];
 
 const args = process.argv.slice(2);
@@ -109,7 +110,7 @@ check(C, 'no Docker socket mounted', !compose.includes('docker.sock'));
 check(C, 'no privileged container', !/privileged:\s*["']?true/.test(compose));
 check(C, 'network frontend is internal', /internal: true/.test(block(block(compose, 'networks', 0) ?? '', 'frontend', 2) ?? ''));
 check(C, 'network point-service-net is internal', /internal: true/.test(block(block(compose, 'networks', 0) ?? '', 'point-service-net', 2) ?? ''));
-for (const name of ['launch-check', 'dev', 'test', 'point-service', 'proxy']) {
+for (const name of ['launch-check', 'dev', 'test', 'point-service', 'certificate', 'proxy']) {
   const s = service(name);
   check(C, `${name}: defined`, s.length > 0);
   // Flow ([ALL]) and block (- ALL) list styles are equivalent.
@@ -144,20 +145,36 @@ const pointStage = prodDockerfile.split(/^(?=FROM\s)/m).find((s) => /^FROM\s.+\s
 // Docker applies the last USER line.
 check('Dockerfile', 'point-service: runs as user node', pointStage.match(/^\s*USER\s.*$/gim)?.at(-1).trim() === 'USER node');
 check('Dockerfile', 'point-service: code taken from the checked build', /^COPY --from=builder /m.test(pointStage) && !/^\s*(COPY|ADD)\s+(?!--from=builder\s)/im.test(pointStage));
+check(C, 'certificate: image pinned by digest', PINNED.test(service('certificate')));
+check(C, 'certificate: network_mode none', /^ {4}network_mode: none\s*$/m.test(service('certificate')));
+const certificateMounts = (block(service('certificate'), 'volumes', 4) ?? '').split('\n').slice(1).filter((l) => l.trim());
+check(C, 'certificate: mounts only its script, read-only, and the certificate folder',
+  certificateMounts.length === 2
+  && certificateMounts.every((l) => /^\s*- (\.\/scripts\/make-dev-certificate\.sh:\S+:ro|\.\/dev-certificate:[^:\s]+)\s*$/.test(l)));
 const proxyMounts = (block(service('proxy'), 'volumes', 4) ?? '').split('\n').slice(1).filter((l) => l.trim());
 check(C, 'proxy: every mount read-only, except the tile cache',
   proxyMounts.length > 0 && proxyMounts.every((l) => /^\s*- (\S+:ro|tiler-cache:\S+)\s*$/.test(l)));
+check(C, 'proxy: certificate mounted read-only', proxyMounts.some((l) => /^\s*- \.\/dev-certificate:\/etc\/nginx\/tls:ro\s*$/.test(l)));
 check(C, 'proxy: adds only CHOWN, SETUID, SETGID', /cap_add: \[CHOWN, SETUID, SETGID\]/.test(service('proxy')));
 const published = (block(service('proxy'), 'ports', 4) ?? '').split('\n').filter((l) => /^\s*- /.test(l));
 check(C, 'proxy: every published port bound to 127.0.0.1',
   published.length > 0 && published.every((l) => /^\s*- "127\.0\.0\.1:/.test(l)));
 check(C, 'only the proxy publishes ports',
-  ['dev', 'test', 'point-service'].every((name) => !/^ {4}ports:/m.test(block(services, name, 2) ?? '')));
+  ['dev', 'test', 'point-service', 'certificate'].every((name) => !/^ {4}ports:/m.test(block(services, name, 2) ?? '')));
 
-// --- .dockerignore ---
-const dockerignore = (read('.dockerignore') ?? '').split('\n').map((l) => l.trim());
-for (const entry of ['.env', '.env.*', '.git', 'node_modules', '.claude', 'CLAUDE.md']) {
+// --- .dockerignore and .gitignore ---
+const ignored = (file) => (read(file) ?? '').split('\n').map((l) => l.trim());
+const dockerignore = ignored('.dockerignore');
+for (const entry of ['.env', '.env.*', '.git', 'node_modules', '.claude', 'CLAUDE.md', 'dev-certificate', '**/*.pem']) {
   check('.dockerignore', `excludes ${entry} from the build context`, dockerignore.includes(entry));
+}
+const gitignore = ignored('.gitignore');
+for (const entry of ['.env', 'dev-certificate/', '*.pem']) {
+  check('.gitignore', `keeps ${entry} out of git`, gitignore.includes(entry));
+}
+// A later "!" line would bring a key back.
+for (const [file, lines] of [['.dockerignore', dockerignore], ['.gitignore', gitignore]]) {
+  check(file, 'no exception for a certificate or a key', !lines.some((l) => /^!.*(pem|key|certificate|\*)/i.test(l)));
 }
 
 // --- editor settings ---
@@ -192,6 +209,12 @@ check('scripts/open-app.sh', 'profile gets locked.user.js as user.js', /cp "\$DI
 check('scripts/open-app.sh', 'separate Firefox instance (--no-remote)', openApp.includes('--no-remote'));
 const drive = read('scripts/firefox-bidi/drive.mjs') ?? '';
 check('scripts/firefox-bidi/drive.mjs', 'profile gets locked.user.js as user.js', /copyFileSync\(fileURLToPath\(new URL\('locked\.user\.js'/.test(drive));
+const makeCertificate = read('scripts/make-dev-certificate.sh') ?? '';
+// Every value the script gives a setting, since OpenSSL applies the last one.
+const certificateSetting = (key) => [...makeCertificate.matchAll(new RegExp(`^\\s*${key}\\s*=\\s*(.*?)\\s*$`, 'gm'))].map((m) => m[1]).join('|');
+check('scripts/make-dev-certificate.sh', 'no certificate setting on the command line', !makeCertificate.includes('-addext'));
+check('scripts/make-dev-certificate.sh', 'the certificate is not an authority', certificateSetting('basicConstraints') === 'critical, CA:FALSE');
+check('scripts/make-dev-certificate.sh', 'the certificate is for localhost only', certificateSetting('subjectAltName') === 'DNS:localhost');
 const userJs = read('scripts/firefox-bidi/locked.user.js') ?? '';
 const pref = (name, value) => new RegExp(`^user_pref\\("${name.replace(/\./g, '\\.')}", ${value}\\);$`, 'm').test(userJs);
 for (const [name, value] of [
@@ -304,6 +327,20 @@ function nginxRoutingRules(file, text) {
     }
   }
 }
+// The page's server speaks HTTPS and HTTP/2 with the mounted certificate. Any other
+// server only redirects to HTTPS.
+function nginxTlsRules(file, text, port) {
+  const servers = nginxBlocks(text).children.filter((c) => c.head === 'server');
+  const listens = (server) => server.statements.filter((s) => s.startsWith('listen '));
+  const pages = servers.filter((s) => s.children.length > 0);
+  const each = (test) => pages.length > 0 && pages.every(test);
+  check(file, `the page is served on port ${port} over HTTPS only`, each((s) => listens(s).length > 0 && listens(s).every((l) => l === `listen ${port} ssl`)));
+  check(file, 'HTTP/2 on', each((s) => s.statements.includes('http2 on')));
+  check(file, 'certificate and key from the read-only mount', each((s) =>
+    s.statements.includes('ssl_certificate /etc/nginx/tls/certificate.pem') && s.statements.includes('ssl_certificate_key /etc/nginx/tls/key.pem')));
+  check(file, 'a server without HTTPS only redirects to it', servers.filter((s) => !pages.includes(s))
+    .every((s) => s.statements.includes('return 301 https://$host$request_uri')));
+}
 const cspDirectives = (value) => Object.fromEntries(value.split(';').map((d) => d.trim()).filter(Boolean).map((d) => {
   const [name, ...sources] = d.split(/\s+/);
   return [name.toLowerCase(), sources];
@@ -315,8 +352,9 @@ const everyCsp = (csps, directive, allowed) => csps.length > 0 && csps.every((c)
 const N = 'nginx.conf';
 const prodHeaders = nginxHeaderRules(N, read(N) ?? '');
 nginxRoutingRules(N, read(N) ?? '');
+nginxTlsRules(N, read(N) ?? '', 443);
 const prodCsps = prodHeaders.filter((h) => h.name === 'content-security-policy').map((h) => cspDirectives(h.value));
-const pageLocation = locationsOf(nginxBlocks(read(N) ?? '').children.find((c) => c.head === 'server') ?? { children: [] })
+const pageLocation = nginxBlocks(read(N) ?? '').children.filter((c) => c.head === 'server').flatMap(locationsOf)
   .find((l) => l.head === 'location /');
 check(N, 'location / (the page) sends the CSP', pageLocation && headersOf(pageLocation).some((h) => h.name === 'content-security-policy'));
 check(N, "default-src 'self'", everyCsp(prodCsps, 'default-src', ["'self'"]));
@@ -338,9 +376,13 @@ const devNginx = read(D);
 if (devNginx === null) {
   console.log(`skipped ${D} (not present; outside the build context)`);
 } else {
-  const devCsps = nginxHeaderRules(D, devNginx).filter((h) => h.name === 'content-security-policy').map((h) => cspDirectives(h.value));
+  const devHeaders = nginxHeaderRules(D, devNginx);
+  const devCsps = devHeaders.filter((h) => h.name === 'content-security-policy').map((h) => cspDirectives(h.value));
   nginxRoutingRules(D, devNginx);
-  check(D, 'connect-src only same origin and the HMR socket', everyCsp(devCsps, 'connect-src', ["'self'", 'ws://localhost:5173']));
+  nginxTlsRules(D, devNginx, 5173);
+  // The browser would apply it to every port of localhost.
+  check(D, 'no Strict-Transport-Security on localhost', !devHeaders.some((h) => h.name === 'strict-transport-security'));
+  check(D, "connect-src 'self'", everyCsp(devCsps, 'connect-src', ["'self'"]));
   check(D, "object-src 'none'", everyCsp(devCsps, 'object-src', ["'none'"]));
   check(D, "form-action 'none'", everyCsp(devCsps, 'form-action', ["'none'"]));
   check(D, "frame-ancestors 'none'", everyCsp(devCsps, 'frame-ancestors', ["'none'"]));

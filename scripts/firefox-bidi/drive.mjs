@@ -104,7 +104,8 @@ try {
     else request.resolve(message.result);
   };
 
-  await send('session.new', { capabilities: {} });
+  // Accepts the development certificate. The locked prefs keep pages on localhost.
+  await send('session.new', { capabilities: { alwaysMatch: { acceptInsecureCerts: true } } });
   await send('session.subscribe', { events: ['log.entryAdded'] });
   // Pages open in a new tab. The session's first tab is the browser's own
   // interface, which scripts cannot reach.

@@ -33,5 +33,5 @@ COPY nginx.conf /etc/nginx/conf.d/default.conf
 RUN chown -R nobody:nobody /usr/share/nginx/html && \
     chmod -R 755 /usr/share/nginx/html
 
-EXPOSE 80
+EXPOSE 80 443
 CMD ["openresty", "-g", "daemon off;"]

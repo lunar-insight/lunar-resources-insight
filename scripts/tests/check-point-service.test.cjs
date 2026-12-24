@@ -6,9 +6,11 @@ const assert = require('node:assert/strict');
 const { spawn } = require('child_process');
 const fs = require('fs');
 const http = require('http');
+const https = require('https');
 const os = require('os');
 const path = require('path');
 const { pathToFileURL } = require('url');
+const { makeCertificate, skip } = require('./certificate-fixture.cjs');
 const { tiff } = require('./tiff-fixture.cjs');
 
 const script = path.join(__dirname, '..', 'check-point-service.mjs');
@@ -120,4 +122,24 @@ test('says what is missing', async () => {
   const { status, output } = await run();
   assert.deepEqual([status, output.includes('assets.json: HTTP 404')], [1, true]);
   assert.match((await run({ DATA_PATH: work }, ['http://127.0.0.1:1'])).output, /ECONNREFUSED/);
+});
+
+test('asks over HTTPS with a certificate it is told to trust, and no other', { skip }, async () => {
+  const [ownFolder, otherFolder] = ['own', 'other'].map(name => path.join(work, name));
+  const own = makeCertificate(ownFolder);
+  makeCertificate(otherFolder);
+  const secure = https.createServer(own, (...exchange) => server.emit('request', ...exchange));
+  await new Promise(resolve => { secure.listen(0, '127.0.0.1', resolve); });
+  const askWith = folder => run({ DATA_PATH: work }, [`https://localhost:${secure.address().port}`, path.join(folder, 'certificate.pem')]);
+  try {
+    const { status, output } = await askWith(ownFolder);
+    assert.deepEqual([status, output.includes('3 rasters, 0 differences')], [0, true], output);
+    const refused = await askWith(otherFolder);
+    assert.deepEqual([refused.status, refused.output.includes('self-signed certificate')], [1, true], refused.output);
+    const missing = await askWith(work);
+    assert.deepEqual([missing.status, missing.output.includes('ENOENT')], [1, true], missing.output);
+  } finally {
+    secure.closeAllConnections();
+    await new Promise(resolve => { secure.close(resolve); });
+  }
 });

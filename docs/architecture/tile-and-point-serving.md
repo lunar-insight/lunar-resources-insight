@@ -11,7 +11,7 @@ Everything reaches the browser through one origin, so the app makes no
 cross-origin requests and needs no CORS handling.
 
 ```
-browser ──▶ nginx proxy (port 5173)
+browser ──▶ nginx proxy (port 5173, HTTPS and HTTP/2)
               ├── /points/     ──▶ point-service         scanner values of the polar and large rasters
               ├── /stac/point  ──▶ planetcantile-point   point queries, batched
               ├── /cog/point   ──▶ planetcantile-point   point queries, one raster
@@ -22,6 +22,12 @@ browser ──▶ nginx proxy (port 5173)
               ├── /point-index/values/…                  read-only file mount
               └── /            ──▶ vite dev server
 ```
+
+Both proxies serve HTTP/2, which browsers use only over HTTPS. The browser sends all its
+requests over one connection, so a scanner reading leaves at once while map tiles load.
+Over HTTP/1.1 it opens 6 connections, and a reading waits for the up to 18 tile requests
+Cesium sends at a time. The certificate is described in
+`build-and-dependency-security.md`.
 
 nginx selects by longest matching prefix, so the point routes win over the
 general `/cog/` route, and `/stac/point` wins over the app's own catalog

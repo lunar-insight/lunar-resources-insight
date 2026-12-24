@@ -2,6 +2,8 @@
 # Opens the app in a separate Firefox profile whose pages cannot reach any address
 # other than localhost (prefs in scripts/firefox-bidi/locked.user.js). The profile
 # lives outside the repository and does not affect the everyday Firefox profile.
+# Firefox warns about the development certificate once: "Advanced", then "Accept the
+# Risk and Continue". The profile keeps the answer until the certificate is renewed.
 #   scripts/open-app.sh [url] [extra Firefox arguments]
 set -euo pipefail
 export MSYS_NO_PATHCONV=1
@@ -12,7 +14,7 @@ if [ -n "${FIREFOX_PATH:-}" ]; then FIREFOX="$FIREFOX_PATH"
 elif [ -x "/c/Program Files/Mozilla Firefox/firefox.exe" ]; then FIREFOX="/c/Program Files/Mozilla Firefox/firefox.exe"
 else FIREFOX=firefox
 fi
-URL="${1:-http://localhost:5173/}"
+URL="${1:-https://localhost:5173/}"
 shift || true
 
 mkdir -p "$PROFILE"
