@@ -95,10 +95,10 @@ const loosened = [
   ['bundle host check removed', 'Dockerfile', (s) => s.replace('RUN --network=none node scripts/check-bundle-hosts.cjs dist\n', ''), 'check-bundle-hosts.cjs dist'],
   // docker-compose.yml
   ['dev and test lose the read-only root', 'docker-compose.yml', (s) => s.replace('  read_only: true\n  tmpfs: [/tmp]\n  pids_limit: 512', '  tmpfs: [/tmp]\n  pids_limit: 512'), 'dev: read_only root filesystem'],
-  ['proxy loses the read-only root', 'docker-compose.yml', (s) => s.replace('    read_only: true\n    pids_limit: 128\n    mem_limit: 512m\n    environment', '    pids_limit: 128\n    mem_limit: 512m\n    environment'), 'proxy: read_only root filesystem'],
+  ['proxy loses the read-only root', 'docker-compose.yml', (s) => s.replace('    read_only: true\n    pids_limit: 128\n    mem_limit: 512m\n    # Bound', '    pids_limit: 128\n    mem_limit: 512m\n    # Bound'), 'proxy: read_only root filesystem'],
   ['dev and test keep their capabilities', 'docker-compose.yml', (s) => s.replace('  cap_drop: [ALL]\n  security_opt', '  security_opt'), 'dev: cap_drop [ALL]'],
   ['privilege escalation allowed', 'docker-compose.yml', (s) => s.replace('no-new-privileges:true', 'no-new-privileges:false'), 'dev: no-new-privileges'],
-  ['a privileged container', 'docker-compose.yml', (s) => s.replace('    networks: [terrain-net]\n', '    networks: [terrain-net]\n    privileged: true\n'), 'no privileged container'],
+  ['a privileged container', 'docker-compose.yml', (s) => s.replace('    networks: [point-service-net]\n', '    networks: [point-service-net]\n    privileged: true\n'), 'no privileged container'],
   ['Docker socket mounted', 'docker-compose.yml', (s) => s.replace('      - tiler-cache:/var/cache/nginx', '      - tiler-cache:/var/cache/nginx\n      - /var/run/docker.sock:/var/run/docker.sock'), 'no Docker socket mounted'],
   ['test gets a network', 'docker-compose.yml', (s) => s.replace('    network_mode: none\n', ''), 'test: network_mode none'],
   ['dev mount writable', 'docker-compose.yml', (s) => s.replace('- ./src:/app/src:ro\n      - ./public', '- ./src:/app/src\n      - ./public'), 'dev: every bind mount of the repository read-only'],
@@ -109,7 +109,9 @@ const loosened = [
   ['port open to the network', 'docker-compose.yml', (s) => s.replace('"127.0.0.1:5173:5173"', '"5173:5173"'), 'proxy: every published port bound to 127.0.0.1'],
   ['dev publishes a port', 'docker-compose.yml', (s) => s.replace('    mem_limit: 2g\n', '    mem_limit: 2g\n    ports: ["9229:9229"]\n'), 'only the proxy publishes ports'],
   ['proxy gains a capability', 'docker-compose.yml', (s) => s.replace('cap_add: [CHOWN, SETUID, SETGID]', 'cap_add: [CHOWN, SETUID, SETGID, NET_ADMIN]'), 'proxy: adds only CHOWN, SETUID, SETGID'],
-  ['terrain image unpinned', 'docker-compose.yml', (s) => s.replace(/image: node:[\d.]+-alpine@sha256:[0-9a-f]+/, 'image: node:26-alpine'), 'terrain: image pinned by digest'],
+  ['terrain files writable by the proxy', 'docker-compose.yml', (s) => s.replace('${TERRAIN_PATH}:/srv/static/terrain:ro', '${TERRAIN_PATH}:/srv/static/terrain'), 'proxy: every mount read-only, except the tile cache'],
+  ['terrain files writable by the proxy, in quotes', 'docker-compose.yml', (s) => s.replace('${TERRAIN_PATH}:/srv/static/terrain:ro', '"${TERRAIN_PATH}:/srv/static/terrain"'), 'proxy: every mount read-only, except the tile cache'],
+  ['terrain files writable by the proxy, in the long form', 'docker-compose.yml', (s) => s.replace('${TERRAIN_PATH}:/srv/static/terrain:ro', 'type: bind\n        source: ${TERRAIN_PATH}\n        target: /srv/static/terrain'), 'proxy: every mount read-only, except the tile cache'],
   ['frontend network gets internet', 'docker-compose.yml', (s) => s.replace('  frontend:\n    internal: true\n', '  frontend:\n'), 'network frontend is internal'],
   // The point service. Its block is changed alone, since other services hold the same lines.
   ...[
@@ -171,7 +173,8 @@ const loosened = [
   ['a new proxied location without ^~', 'nginx.conf', (s) => s.replace(SPA, `    location /api/ {\n        proxy_pass http://planetcantile:8000/api/;\n    }\n\n${SPA}`), 'location /api/: ^~ or ='],
   ['a new location serving another directory without ^~', 'nginx.conf', (s) => s.replace(SPA, `    location /exports/ {\n        root /srv/static;\n    }\n\n${SPA}`), 'location /exports/: ^~ or ='],
   // development nginx
-  ['dev CSP allows any websocket', 'nginx.dev.conf.template', (s) => s.replace('ws://localhost:5173', 'ws:'), 'connect-src only same origin, the HMR socket and the terrain port'],
+  ['dev CSP allows any websocket', 'nginx.dev.conf.template', (s) => s.replace('ws://localhost:5173', 'ws:'), 'connect-src only same origin and the HMR socket'],
+  ['dev CSP connects to another port', 'nginx.dev.conf.template', (s) => s.replace("connect-src 'self'", "connect-src 'self' http://localhost:3001"), 'connect-src only same origin and the HMR socket'],
   ['dev server version shown', 'nginx.dev.conf.template', (s) => s.replace('    server_tokens off;\n', ''), 'server 5173: server_tokens off'],
   ['dev page loses nosniff', 'nginx.dev.conf.template', (s) => s.replace(/(frame-ancestors 'none';" always;\n)\s*add_header X-Content-Type-Options "nosniff" always;\n/, '$1'), 'server 5173, location /: repeats nosniff'],
 ];
@@ -189,7 +192,7 @@ const equivalent = [
   ['an earlier duplicate overridden by a later correct value', '.npmrc', (s) => `ignore-scripts=false\n${s}`],
   ['a comment naming the Docker socket and privileged mode', 'docker-compose.yml', (s) => `# Never mount /var/run/docker.sock; never set privileged: true.\n${s}`],
   ['cap_drop as a block list', 'docker-compose.yml', (s) => s.replace('    cap_drop: [ALL]\n', '    cap_drop:\n      - ALL\n')],
-  ['security_opt as a block list', 'docker-compose.yml', (s) => s.replace('    security_opt: [no-new-privileges:true]\n    read_only: true\n    tmpfs: [/tmp]\n    pids_limit: 128', '    security_opt:\n      - no-new-privileges:true\n    read_only: true\n    tmpfs: [/tmp]\n    pids_limit: 128')],
+  ['security_opt as a block list', 'docker-compose.yml', (s) => s.replace('    security_opt: [no-new-privileges:true]\n    read_only: true\n    pids_limit: 128', '    security_opt:\n      - no-new-privileges:true\n    read_only: true\n    pids_limit: 128')],
   ['user without quotes', 'docker-compose.yml', (s) => s.replace('    user: "node"\n', '    user: node\n')],
   ['a build stage based on an earlier stage', 'Dockerfile', (s) => `${s}\nFROM builder AS inspect\n`],
   ['a commented-out weaker CSP in nginx', 'nginx.conf', (s) => s.replace(SPA, `    # add_header Content-Security-Policy "script-src 'unsafe-eval'";\n${SPA}`)],

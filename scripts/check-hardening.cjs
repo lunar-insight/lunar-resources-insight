@@ -108,9 +108,8 @@ const C = 'docker-compose.yml';
 check(C, 'no Docker socket mounted', !compose.includes('docker.sock'));
 check(C, 'no privileged container', !/privileged:\s*["']?true/.test(compose));
 check(C, 'network frontend is internal', /internal: true/.test(block(block(compose, 'networks', 0) ?? '', 'frontend', 2) ?? ''));
-check(C, 'network terrain-net is internal', /internal: true/.test(block(block(compose, 'networks', 0) ?? '', 'terrain-net', 2) ?? ''));
 check(C, 'network point-service-net is internal', /internal: true/.test(block(block(compose, 'networks', 0) ?? '', 'point-service-net', 2) ?? ''));
-for (const name of ['launch-check', 'dev', 'test', 'terrain', 'point-service', 'proxy']) {
+for (const name of ['launch-check', 'dev', 'test', 'point-service', 'proxy']) {
   const s = service(name);
   check(C, `${name}: defined`, s.length > 0);
   // Flow ([ALL]) and block (- ALL) list styles are equivalent.
@@ -120,7 +119,7 @@ for (const name of ['launch-check', 'dev', 'test', 'terrain', 'point-service', '
   check(C, `${name}: pids_limit`, /pids_limit: \d+/.test(s));
   check(C, `${name}: mem_limit`, /mem_limit: \S+/.test(s));
 }
-for (const name of ['launch-check', 'dev', 'test', 'terrain', 'point-service']) {
+for (const name of ['launch-check', 'dev', 'test', 'point-service']) {
   check(C, `${name}: runs as user node`, /^\s*user:\s*["']?node["']?\s*$/m.test(service(name)));
 }
 for (const name of ['dev', 'test']) {
@@ -135,7 +134,6 @@ for (const name of ['launch-check', 'dev', 'test']) {
 }
 check(C, 'dev: only on the frontend network', /networks: \[frontend\]/.test(service('dev')));
 check(C, 'test: network_mode none', /network_mode: none/.test(service('test')));
-check(C, 'terrain: image pinned by digest', PINNED.test(service('terrain')));
 check(C, 'point-service: image pinned by digest', PINNED.test(service('point-service')));
 check(C, 'point-service: only on the point-service-net network', /^ {4}networks: \[point-service-net\]\s*(#.*)?$/m.test(service('point-service')));
 const pointMounts = (block(service('point-service'), 'volumes', 4) ?? '').split('\n').slice(1).filter((l) => l.trim());
@@ -146,12 +144,15 @@ const pointStage = prodDockerfile.split(/^(?=FROM\s)/m).find((s) => /^FROM\s.+\s
 // Docker applies the last USER line.
 check('Dockerfile', 'point-service: runs as user node', pointStage.match(/^\s*USER\s.*$/gim)?.at(-1).trim() === 'USER node');
 check('Dockerfile', 'point-service: code taken from the checked build', /^COPY --from=builder /m.test(pointStage) && !/^\s*(COPY|ADD)\s+(?!--from=builder\s)/im.test(pointStage));
+const proxyMounts = (block(service('proxy'), 'volumes', 4) ?? '').split('\n').slice(1).filter((l) => l.trim());
+check(C, 'proxy: every mount read-only, except the tile cache',
+  proxyMounts.length > 0 && proxyMounts.every((l) => /^\s*- (\S+:ro|tiler-cache:\S+)\s*$/.test(l)));
 check(C, 'proxy: adds only CHOWN, SETUID, SETGID', /cap_add: \[CHOWN, SETUID, SETGID\]/.test(service('proxy')));
 const published = (block(service('proxy'), 'ports', 4) ?? '').split('\n').filter((l) => /^\s*- /.test(l));
 check(C, 'proxy: every published port bound to 127.0.0.1',
   published.length > 0 && published.every((l) => /^\s*- "127\.0\.0\.1:/.test(l)));
 check(C, 'only the proxy publishes ports',
-  ['dev', 'test', 'terrain', 'point-service'].every((name) => !/^ {4}ports:/m.test(block(services, name, 2) ?? '')));
+  ['dev', 'test', 'point-service'].every((name) => !/^ {4}ports:/m.test(block(services, name, 2) ?? '')));
 
 // --- .dockerignore ---
 const dockerignore = (read('.dockerignore') ?? '').split('\n').map((l) => l.trim());
@@ -339,8 +340,7 @@ if (devNginx === null) {
 } else {
   const devCsps = nginxHeaderRules(D, devNginx).filter((h) => h.name === 'content-security-policy').map((h) => cspDirectives(h.value));
   nginxRoutingRules(D, devNginx);
-  check(D, 'connect-src only same origin, the HMR socket and the terrain port',
-    everyCsp(devCsps, 'connect-src', ["'self'", 'ws://localhost:5173', 'http://localhost:${TERRAIN_PORT}']));
+  check(D, 'connect-src only same origin and the HMR socket', everyCsp(devCsps, 'connect-src', ["'self'", 'ws://localhost:5173']));
   check(D, "object-src 'none'", everyCsp(devCsps, 'object-src', ["'none'"]));
   check(D, "form-action 'none'", everyCsp(devCsps, 'form-action', ["'none'"]));
   check(D, "frame-ancestors 'none'", everyCsp(devCsps, 'frame-ancestors', ["'none'"]));

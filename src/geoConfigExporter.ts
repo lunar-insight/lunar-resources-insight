@@ -13,6 +13,9 @@ export const tilerEndpoints = {
   colorMap: `${mapServerUrl}/colorMaps/{colormap}`
 };
 
+// The relief tiles, served by the proxy on the app's own address.
+export const terrainUrl = import.meta.env.VITE_TERRAIN_URL || '/terrain';
+
 /**
  * The CRS of the global rasters, sent as `coord_crs`. The tiler parses a WKT
  * without a PROJ database lookup; a code such as IAU:30100 costs one on every

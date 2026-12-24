@@ -6,7 +6,7 @@ import { pointValueService } from 'services/PointValueService';
 import BottomRightControls from '../BottomRightControls/BottomRightControls';
 import TopRightControls from '../TopRightControls/TopRightControls';
 import { TerrainService } from 'services/TerrainService';
-import { layersConfig, buildCogTileUrl } from 'geoConfigExporter';
+import { layersConfig, buildCogTileUrl, terrainUrl } from 'geoConfigExporter';
 
 // Skybox images
 import positiveX from 'assets/images/skybox/px.jpg';
@@ -165,7 +165,6 @@ const CesiumComponent: React.FC<CesiumComponentProps> = ({ className }) => {
       const initTerrain = async () => {
         try {
           // Quantized mesh terrain
-          const terrainUrl = import.meta.env.VITE_TERRAIN_URL || 'http://localhost:3001';
           const terrainProvider = await TerrainService.initializeLocalTerrain(terrainUrl);
         
           // Check if component if still mounted before updating state

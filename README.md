@@ -71,13 +71,10 @@ VITE_SERVER_URL=
 # Always /data. The actual host directory is set via DATA_PATH in planetcantile's .env file.
 VITE_WORKSPACE_PATH=/data
 
-# Port the terrain server listens on. Must match TERRAIN_PORT below.
-VITE_TERRAIN_URL=http://localhost:3001
+# Terrain served by the nginx dev proxy on the same origin.
+VITE_TERRAIN_URL=/terrain
 
-# Port used by both the terrain container and the nginx proxy (docker compose).
-TERRAIN_PORT=3001
-
-# Host path to the Cesium terrain tiles directory, mounted read-only into the terrain container.
+# Host path to the Cesium terrain tiles directory, mounted read-only into the proxy.
 TERRAIN_PATH=<path to the terrain directory>
 
 # Host path to the raster directory, the same value as DATA_PATH in planetcantile's .env.
@@ -191,7 +188,7 @@ differ from the tiler's, and exits 1 if there is one.
 
 npm package code runs only in containers, never on the host. Requires Docker and the planetcantile containers.
 
-Each start of the dev server or the tests first runs `launch-check`: npm audit and the OSV database check the lockfile, and a high or critical advisory or a known malicious package stops the launch (`docker compose logs launch-check` shows why). Without internet it warns and continues. To start despite an advisory that has no fix yet: `docker compose up -d --no-deps dev terrain point-service proxy`.
+Each start of the dev server or the tests first runs `launch-check`: npm audit and the OSV database check the lockfile, and a high or critical advisory or a known malicious package stops the launch (`docker compose logs launch-check` shows why). Without internet it warns and continues. To start despite an advisory that has no fix yet: `docker compose up -d --no-deps dev point-service proxy`.
 
 ```sh
 docker compose up -d --build -V
@@ -200,7 +197,6 @@ docker compose up -d --build -V
 | Service | URL |
 |---------|-----|
 | App | http://localhost:5173 |
-| Terrain | http://localhost:3001 |
 
 | Situation | Command |
 |-----------|---------|

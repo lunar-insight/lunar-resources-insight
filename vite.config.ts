@@ -148,7 +148,7 @@ export default defineConfig(({ mode }) => ({
     env: {
       VITE_SERVER_URL: '',
       VITE_WORKSPACE_PATH: '/data',
-      VITE_TERRAIN_URL: 'http://localhost:3001',
+      VITE_TERRAIN_URL: '/terrain',
     },
   },
 }))

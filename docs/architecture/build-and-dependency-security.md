@@ -22,7 +22,6 @@ the planetcantile containers, which belongs to that repository.
    |     launch-check  audit and OSV on the lockfile; dev and test start only if it passes
    |     dev      Vite         read-only source mounts, internal network only
    |     test     Vitest       read-only source mounts, no network
-   |     terrain  tile server  read-only terrain mount, internal network only
    |     point-service         read-only code and raster mounts, internal network only
    |     proxy    nginx        the only service with published ports and outbound access
    |
@@ -143,7 +142,7 @@ that policy:
   Cesium's navigation help, are not used; `HelpButton` provides the help.
 - `index.html` has no inline script. The loading screen script is
   `public/loading-screen.js`.
-- Terrain is served by the production nginx from the same origin.
+- Terrain is served by nginx from the same origin, in development too.
 
 `'wasm-unsafe-eval'` allows compiling WebAssembly, which Cesium's mesh decoder checks for
 on load; it does not allow evaluating JavaScript. `worker-src 'self'` covers Cesium's
@@ -176,7 +175,7 @@ from that profile.
 | hardening rules | `scripts/check-hardening.cjs` |
 | hosts allowed in the bundle | `scripts/bundle-hosts.txt`, `scripts/check-bundle-hosts.cjs` |
 | production CSP and headers, terrain route | `nginx.conf` |
-| development CSP | `nginx.dev.conf.template` |
+| development CSP, terrain route | `nginx.dev.conf.template` |
 | host node_modules copy | `scripts/sync-node-modules.sh` |
 | editor settings | `.vscode/settings.json` |
 | locked Firefox prefs | `scripts/firefox-bidi/locked.user.js` |

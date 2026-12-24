@@ -84,7 +84,7 @@ function decide(audit, scan) {
   if (blocked) {
     err.push('Launch stopped. Fix the dependencies with scripts/deps.sh (README, Dependencies).');
     // Starting with a malicious package installed runs it, so no bypass is offered then.
-    if (!scan.malicious?.length) err.push('To start anyway: docker compose up -d --no-deps dev terrain point-service proxy');
+    if (!scan.malicious?.length) err.push('To start anyway: docker compose up -d --no-deps dev point-service proxy');
   }
   return { blocked, out, err };
 }

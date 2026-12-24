@@ -1,4 +1,4 @@
-import { vi, describe, it, expect, beforeAll, beforeEach } from 'vitest'
+import { vi, describe, it, expect, beforeAll, beforeEach, afterEach } from 'vitest'
 
 const fetchStacItem = vi.fn()
 
@@ -34,6 +34,24 @@ beforeEach(() => {
   fetchMock.mockReset()
   vi.stubGlobal('fetch', fetchMock)
   resetCogInfoCache()
+})
+
+describe('terrainUrl', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs()
+    vi.stubEnv('VITE_SERVER_URL', '')
+    vi.stubEnv('VITE_WORKSPACE_PATH', '/data')
+  })
+
+  it.each([
+    ['the configured address', '/relief', '/relief'],
+    ['the proxy route when none is configured', '', '/terrain'],
+  ])('is %s', async (_, configured, expected) => {
+    vi.stubEnv('VITE_TERRAIN_URL', configured)
+    vi.resetModules()
+
+    await expect(import('./geoConfigExporter')).resolves.toHaveProperty('terrainUrl', expected)
+  })
 })
 
 describe('fetchCogInfo', () => {
