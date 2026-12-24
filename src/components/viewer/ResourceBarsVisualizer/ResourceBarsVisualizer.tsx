@@ -93,6 +93,9 @@ const CHART_MARGIN_BOTTOM_DEFAULT = 55;
 const CHART_MARGIN_BOTTOM_WITH_PICKER = 71;
 const PICKER_Y_OFFSET = 59;
 
+// Time a bar takes to reach a new value. Readings arrive every 50 ms or more.
+const NEW_VALUE_MOVE_MS = 100;
+
 // Decimals set per dataset in the layer config, 2 when it sets none
 function formatLayerValue(layerName: string, value: number): string {
   return value.toFixed(layersConfig.layers[layerName]?.decimals ?? 2);
@@ -189,6 +192,8 @@ function updateBarsOnly(
   groups.select<SVGTextElement>('.data-value')
     .style('fill', valueTextFill)
     .text(d => formatLayerValue(d.layerName, d.value));
+
+  groups.selectAll('.noise-bar').dispatch('newreading');
 
   groups.each(function(d) {
     const groupId = d.layerName.replace(/[^a-zA-Z0-9]/g, '-');
@@ -383,24 +388,41 @@ function renderBarsPanel(
     d3.select(groupEl).selectAll<SVGRectElement, unknown>('.noise-bar').each(function() {
       const barEl = this;
       const bar = d3.select(this);
+      const jitter = 0.15;
+      let heightShare = 1;
+      let shownPosition: number;
 
-      function animateNoise() {
-        if (!barEl.isConnected) return;
-        const datum = d3.select<SVGGElement, ResourceData>(resourceGroupEl as unknown as SVGGElement).datum();
+      const currentDatum = () =>
+        d3.select<SVGGElement, ResourceData>(resourceGroupEl as unknown as SVGGElement).datum();
+
+      // Replaces the movement under way, whose end is then not called.
+      function moveBar(duration: number, ease: (t: number) => number) {
+        const datum = currentDatum();
+        shownPosition = datum.continuousPosition;
         const maxH = Math.max(
           yScale(0) - yScale(datum.continuousPosition),
           innerHeight * 0.08
         );
-        const jitter = 0.15;
-        const h = maxH * (1 - jitter + Math.random() * jitter);
+        const h = maxH * heightShare;
         bar.transition()
-          .duration(150 + Math.random() * 200)
-          .ease(d3.easeSinInOut)
+          .duration(duration)
+          .ease(ease)
           .attr('fill', getColor(datum))
           .attr('y', yScale(0) - h)
           .attr('height', h)
           .on('end', animateNoise);
       }
+
+      function animateNoise() {
+        if (!barEl.isConnected) return;
+        heightShare = 1 - jitter + Math.random() * jitter;
+        moveBar(150 + Math.random() * 200, d3.easeSinInOut);
+      }
+
+      // An unchanged value leaves the ripple running.
+      bar.on('newreading', () => {
+        if (currentDatum().continuousPosition !== shownPosition) moveBar(NEW_VALUE_MOVE_MS, d3.easeSinOut);
+      });
       animateNoise();
     });
   });
