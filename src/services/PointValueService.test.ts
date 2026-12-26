@@ -178,7 +178,7 @@ describe('PointValueService: one reading at a time', () => {
     expect(requestedPoints()).toEqual([[10, 10], [30, 30]])
   })
 
-  it('keeps 50 ms between two readings sent for the cursor', async () => {
+  it('keeps 100 ms between two readings sent for the cursor', async () => {
     activeService()
     vi.stubGlobal('fetch', vi.fn(() => resolvedFetch([7.6])))
 
@@ -186,7 +186,7 @@ describe('PointValueService: one reading at a time', () => {
     await vi.advanceTimersByTimeAsync(10)
     move(20, 20)
     move(30, 30)
-    await vi.advanceTimersByTimeAsync(39)
+    await vi.advanceTimersByTimeAsync(89)
     expect(requestedPoints()).toEqual([[10, 10]])
 
     await vi.advanceTimersByTimeAsync(1)
@@ -1146,13 +1146,13 @@ describe('PointValueService: small layers read in the app', () => {
     expect(updates).toHaveLength(1)
   })
 
-  it('keeps 50 ms between two readings', async () => {
+  it('keeps 100 ms between two readings', async () => {
     const { updates } = await startedService(['layer_a'], { a: 7.5 })
 
     move(10, 10)
     await vi.advanceTimersByTimeAsync(10)
     move(20, 20)
-    await vi.advanceTimersByTimeAsync(39)
+    await vi.advanceTimersByTimeAsync(89)
     expect(updates).toHaveLength(1)
 
     await vi.advanceTimersByTimeAsync(1)

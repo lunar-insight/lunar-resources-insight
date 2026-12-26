@@ -32,14 +32,17 @@ describe('ResourceBarsVisualizer: bar movement', () => {
     vi.unstubAllGlobals()
   })
 
+  const stripHeights = (container: HTMLElement) =>
+    [...container.querySelectorAll('.noise-bar')].map(strip => Number(strip.getAttribute('height')))
+
   const expectHeights = (container: HTMLElement, expected: number) => {
-    const heights = [...container.querySelectorAll('.noise-bar')].map(bar => Number(bar.getAttribute('height')))
+    const heights = stripHeights(container)
     expect(heights).toHaveLength(5)
     heights.forEach(height => expect(height).toBeCloseTo(expected, 3))
   }
 
-  it('moves to a new value at once, not after the ripple under way', () => {
-    // The ripple is at its slowest, 350 ms, and at full height.
+  it('ends the movement under way before it takes a new value', () => {
+    // Each movement is at its slowest, 350 ms, and at full height.
     vi.spyOn(Math, 'random').mockReturnValue(1)
     const { container, rerender } = render(<ResourceBarsVisualizer values={{ calcium_primary: MAX_VALUE }} />)
     vi.advanceTimersByTime(420)
@@ -47,19 +50,30 @@ describe('ResourceBarsVisualizer: bar movement', () => {
 
     rerender(<ResourceBarsVisualizer values={{ calcium_primary: MAX_VALUE / 2 }} />)
     vi.advanceTimersByTime(150)
+    expectHeights(container, FULL_HEIGHT)
+
+    vi.advanceTimersByTime(650)
     expectHeights(container, FULL_HEIGHT / 2)
   })
 
-  it('keeps the ripple running while readings bring the same value', () => {
-    const random = vi.spyOn(Math, 'random').mockReturnValue(1)
-    const { container, rerender } = render(<ResourceBarsVisualizer values={{ calcium_primary: MAX_VALUE }} />)
-    vi.advanceTimersByTime(420)
+  it('moves the strips of a bar out of step', () => {
+    // Alternates the shortest and the longest movement, all at the same height.
+    let call = 0
+    vi.spyOn(Math, 'random').mockImplementation(() => [1, 0, 1, 1][call++ % 4])
+    const { container } = render(<ResourceBarsVisualizer values={{ calcium_primary: MAX_VALUE }} />)
+    vi.advanceTimersByTime(120)
 
-    random.mockReturnValue(0)
-    for (let reading = 0; reading < 40; reading++) {
-      rerender(<ResourceBarsVisualizer values={{ calcium_primary: MAX_VALUE }} />)
-      vi.advanceTimersByTime(20)
-    }
-    expectHeights(container, FULL_HEIGHT * 0.85)
+    expect(new Set(stripHeights(container)).size).toBeGreaterThan(1)
+  })
+
+  it('stops moving once removed from the page', () => {
+    const { container, unmount } = render(<ResourceBarsVisualizer values={{ calcium_primary: MAX_VALUE }} />)
+    const strip = container.querySelector('.noise-bar')!
+    unmount()
+    vi.advanceTimersByTime(1000)
+    const height = strip.getAttribute('height')
+
+    vi.advanceTimersByTime(1000)
+    expect(strip.getAttribute('height')).toBe(height)
   })
 })

@@ -380,7 +380,7 @@ service answers null for that asset.
 The scanner tracks the cursor continuously, so pacing is applied on the client.
 One scan runs at a time, its two requests included. A cursor move during a scan marks
 the cursor as moved, and once the scan answers, the next one goes out at the cursor's latest
-position, at least 50ms after the previous one. Points already sampled are
+position, at least 100ms after the previous one. Points already sampled are
 skipped. A value can therefore trail the cursor by one scan.
 
 A cursor move never aborts a scan. Aborting closes the browser's connection, but
