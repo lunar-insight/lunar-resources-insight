@@ -9,6 +9,7 @@ import {
   COMPOUND_REFERENCE_RANGES,
   MINERAL_REFERENCE_RANGES,
 } from 'constants/elementReferenceRanges';
+import { entryOfLayer, mapsOfEntry } from 'utils/layerEntries';
 import { getElementSymbol, getCompoundSymbol, getMineralSymbol } from 'utils/layerSymbols';
 import { ElementDatasetPicker, type DatasetCandidate } from 'components/ui/ElementDatasetPicker/ElementDatasetPicker';
 import styles from './ResourceBarsVisualizer.module.scss';
@@ -39,29 +40,24 @@ export interface NodataResourceData {
   symbol: string;
   elementName: string;
   units: string;
+  category: BarCategory;
   // True when the layer's request failed, so no reading exists for this point.
   // False when the server reported no data at the point.
   isUnavailable: boolean;
 }
 
-interface SymbolCandidate {
-  layerName: string;
-  value: number;
-  layerConfig: LayerConfig;
-  elementName: string;
-  category: BarCategory;
-}
-
-interface NodataSymbolCandidate {
+// A scanned map, with the value undefined where it has none.
+interface ScannedMap {
   layerName: string;
   layerConfig: LayerConfig;
+  value: number | undefined;
   isUnavailable: boolean;
 }
 
 interface PickerInfo {
   symbol: string;
+  // The map of the bar, which the picker shows as active.
   layerName: string;
-  activeLayerName: string;
   candidates: DatasetCandidate[];
 }
 
@@ -115,6 +111,20 @@ function resolveSymbol(layerName: string, layerConfig: LayerConfig): string {
     default:
       return layerConfig.element ? getElementSymbol(layerConfig.element) : fallback;
   }
+}
+
+function elementNameOf(layerConfig: LayerConfig): string {
+  return barCategoryOf(layerConfig) === 'chemical' ? (layerConfig.element ?? '') : '';
+}
+
+function unitsOf(layerConfig: LayerConfig): string {
+  return ELEMENT_REFERENCE_RANGES[elementNameOf(layerConfig)]?.units ?? 'wt%';
+}
+
+// The default order of Layer Management, the top map of the globe first
+function sortMaps(maps: ScannedMap[]): ScannedMap[] {
+  const order = mapsOfEntry(entryOfLayer(maps[0].layerName, layersConfig), layersConfig);
+  return maps.sort((a, b) => order.indexOf(a.layerName) - order.indexOf(b.layerName));
 }
 
 function scoreInRange(value: number, range: { min: number; max: number }): number {
@@ -665,80 +675,56 @@ export const ResourceBarsVisualizer: React.FC<ResourceBarsVisalizerProps> = ({
     d3.scaleSequential(d3.interpolatePurples).domain([1, 0])
   , []);
 
-  // Every selected layer that currently has a value, grouped by the symbol
-  // it resolves to. A symbol with more than one candidate needs the caller
-  // to pick which one is active, via activeDatasetBySymbol.
-  const symbolGroups = useMemo(() => {
-    const groups = new Map<string, SymbolCandidate[]>();
+  // The scanned maps of each symbol, in an order that depends neither on the
+  // values nor on the cursor. Symbols with a value come first.
+  const mapsBySymbol = useMemo(() => {
+    const groups = new Map<string, ScannedMap[]>();
+    const unavailable = new Set(unavailableLayerIds);
 
-    Object.entries(values).forEach(([layerName, value]) => {
-      const layerEntry = findLayerEntry(layerName);
-      const layerConfig = layerEntry?.[1];
-      if (!layerConfig || layerConfig.units === 'count_rate') return;
-
-      const category = barCategoryOf(layerConfig);
-      const elementName = category === 'chemical' ? (layerConfig.element ?? '') : '';
-      const symbol = resolveSymbol(layerName, layerConfig);
-
-      const list = groups.get(symbol) ?? [];
-      list.push({ layerName, value, layerConfig, elementName, category });
-      groups.set(symbol, list);
-    });
-
-    return groups;
-  }, [values]);
-
-  // Every selected layer that has no value at the current point, grouped by
-  // the symbol it resolves to. A symbol's total candidate count (this plus
-  // symbolGroups) determines whether its picker is shown, so the picker
-  // stays available even while its preferred layer is temporarily nodata.
-  const nodataSymbolGroups = useMemo(() => {
-    const groups = new Map<string, NodataSymbolCandidate[]>();
-
-    const candidates: Array<{ layerName: string; isUnavailable: boolean }> = [
-      ...nodataLayerIds.map(layerName => ({ layerName, isUnavailable: false })),
-      ...unavailableLayerIds.map(layerName => ({ layerName, isUnavailable: true })),
-    ];
-
-    candidates.forEach(({ layerName, isUnavailable }) => {
+    new Set([...Object.keys(values), ...nodataLayerIds, ...unavailableLayerIds]).forEach(layerName => {
       const layerConfig = layersConfig.layers[layerName];
       if (!layerConfig || layerConfig.units === 'count_rate') return;
 
       const symbol = resolveSymbol(layerName, layerConfig);
-      const list = groups.get(symbol) ?? [];
-      list.push({ layerName, layerConfig, isUnavailable });
-      groups.set(symbol, list);
+      const maps = groups.get(symbol) ?? [];
+      maps.push({ layerName, layerConfig, value: values[layerName], isUnavailable: unavailable.has(layerName) });
+      groups.set(symbol, maps);
     });
 
+    groups.forEach(sortMaps);
     return groups;
-  }, [nodataLayerIds, unavailableLayerIds]);
+  }, [values, nodataLayerIds, unavailableLayerIds]);
 
-  const resourceData = useMemo(() => {
-    const result: ResourceData[] = [];
+  // One bar per symbol. It reads the map picked, even without a value here, or
+  // the first map with a value. A pick is ignored while its map is not scanned.
+  const { resourceData, nodataData } = useMemo(() => {
+    const resourceData: ResourceData[] = [];
+    const nodataData: NodataResourceData[] = [];
 
-    symbolGroups.forEach((candidates, symbol) => {
-      const preferredLayerName = activeDataset.get(symbol);
+    mapsBySymbol.forEach((maps, symbol) => {
+      const { layerName, layerConfig, value, isUnavailable } =
+        maps.find(map => map.layerName === activeDataset.get(symbol))
+        ?? maps.find(map => map.value !== undefined)
+        ?? maps[0];
+      const bar = {
+        layerName,
+        symbol,
+        elementName: elementNameOf(layerConfig),
+        units: unitsOf(layerConfig),
+        category: barCategoryOf(layerConfig),
+      };
 
-      // A picked candidate with no current value is excluded here, so the
-      // symbol renders as nodata.
-      if (preferredLayerName && !candidates.some(c => c.layerName === preferredLayerName)) return;
-
-      const active = candidates.find(c => c.layerName === preferredLayerName) ?? candidates[0];
-      const { layerName, value, category, elementName } = active;
-
-      const units = category === 'chemical'
-        ? (ELEMENT_REFERENCE_RANGES[elementName]?.units ?? 'wt%')
-        : 'wt%';
-
+      if (value === undefined) {
+        nodataData.push({ ...bar, isUnavailable });
+        return;
+      }
       const abundanceScore = calculateAbundanceScore(layerName, value);
       const continuousPosition = abundanceScore / 100;
-      const color = colorScale(1 - continuousPosition);
-
-      result.push({ layerName, value, abundanceScore, continuousPosition, color, symbol, elementName, units, category });
+      resourceData.push({ ...bar, value, abundanceScore, continuousPosition, color: colorScale(1 - continuousPosition) });
     });
 
-    return result;
-  }, [symbolGroups, activeDataset, colorScale]);
+    return { resourceData, nodataData };
+  }, [mapsBySymbol, activeDataset, colorScale]);
 
   const countRateData = useMemo((): CountRateData[] => {
     return Object.entries(values).flatMap(([layerName, value]) => {
@@ -756,65 +742,10 @@ export const ResourceBarsVisualizer: React.FC<ResourceBarsVisalizerProps> = ({
   const compoundResourceData = useMemo(() => resourceData.filter(d => d.category === 'compound'), [resourceData]);
   const mineralResourceData = useMemo(() => resourceData.filter(d => d.category === 'mineral'), [resourceData]);
 
-  // One nodata layer per symbol: the picked candidate when it's nodata,
-  // otherwise the first nodata candidate. Keeps the N/A placeholder bar tied
-  // to the same layer the picker highlights as active.
-  const representativeNodataBySymbol = useMemo(() => {
-    const map = new Map<string, NodataSymbolCandidate>();
-    nodataSymbolGroups.forEach((candidates, symbol) => {
-      const preferredLayerName = activeDataset.get(symbol);
-      map.set(symbol, candidates.find(c => c.layerName === preferredLayerName) ?? candidates[0]);
-    });
-    return map;
-  }, [nodataSymbolGroups, activeDataset]);
-
-  const nodataElementWtData = useMemo((): NodataResourceData[] => {
-    const realSymbols = new Set(resourceData.map(d => d.symbol));
-    const result: NodataResourceData[] = [];
-    representativeNodataBySymbol.forEach(({ layerName, layerConfig, isUnavailable }, symbol) => {
-      if (realSymbols.has(symbol) || layerConfig.units === 'count_rate' || barCategoryOf(layerConfig) !== 'chemical') return;
-      const elementName = layerConfig.element ?? '';
-      const range = ELEMENT_REFERENCE_RANGES[elementName];
-      const units = range?.units ?? 'wt%';
-      if (units !== 'wt%') return;
-      result.push({ layerName, symbol, elementName, units, isUnavailable });
-    });
-    return result;
-  }, [representativeNodataBySymbol, resourceData]);
-
-  const nodataElementPpmData = useMemo((): NodataResourceData[] => {
-    const realSymbols = new Set(resourceData.map(d => d.symbol));
-    const result: NodataResourceData[] = [];
-    representativeNodataBySymbol.forEach(({ layerName, layerConfig, isUnavailable }, symbol) => {
-      if (realSymbols.has(symbol) || layerConfig.units === 'count_rate' || barCategoryOf(layerConfig) !== 'chemical') return;
-      const elementName = layerConfig.element ?? '';
-      const range = ELEMENT_REFERENCE_RANGES[elementName];
-      const units = range?.units ?? 'wt%';
-      if (units !== 'ppm') return;
-      result.push({ layerName, symbol, elementName, units, isUnavailable });
-    });
-    return result;
-  }, [representativeNodataBySymbol, resourceData]);
-
-  const nodataCompoundLayerData = useMemo((): NodataResourceData[] => {
-    const realSymbols = new Set(resourceData.map(d => d.symbol));
-    const result: NodataResourceData[] = [];
-    representativeNodataBySymbol.forEach(({ layerName, layerConfig, isUnavailable }, symbol) => {
-      if (realSymbols.has(symbol) || layerConfig.category !== 'compound') return;
-      result.push({ layerName, symbol, elementName: layerConfig.compound ?? '', units: 'wt%', isUnavailable });
-    });
-    return result;
-  }, [representativeNodataBySymbol, resourceData]);
-
-  const nodataMineralLayerData = useMemo((): NodataResourceData[] => {
-    const realSymbols = new Set(resourceData.map(d => d.symbol));
-    const result: NodataResourceData[] = [];
-    representativeNodataBySymbol.forEach(({ layerName, layerConfig, isUnavailable }, symbol) => {
-      if (realSymbols.has(symbol) || layerConfig.category !== 'mineral') return;
-      result.push({ layerName, symbol, elementName: layerConfig.mineral ?? '', units: 'wt%', isUnavailable });
-    });
-    return result;
-  }, [representativeNodataBySymbol, resourceData]);
+  const nodataElementWtData = useMemo(() => nodataData.filter(d => d.units === 'wt%' && d.category === 'chemical'), [nodataData]);
+  const nodataElementPpmData = useMemo(() => nodataData.filter(d => d.units === 'ppm' && d.category === 'chemical'), [nodataData]);
+  const nodataCompoundLayerData = useMemo(() => nodataData.filter(d => d.category === 'compound'), [nodataData]);
+  const nodataMineralLayerData = useMemo(() => nodataData.filter(d => d.category === 'mineral'), [nodataData]);
 
   const nodataCountRateData = useMemo((): NodataResourceData[] => {
     const unavailable = new Set(unavailableLayerIds);
@@ -823,84 +754,44 @@ export const ResourceBarsVisualizer: React.FC<ResourceBarsVisalizerProps> = ({
       if (layerConfig?.units !== 'count_rate') return [];
       const elementName = layerConfig.element ?? '';
       const symbol = elementName ? getElementSymbol(elementName) : layerName.substring(0, 2).toUpperCase();
-      return [{ layerName, symbol, elementName, units: 'count_rate', isUnavailable: unavailable.has(layerName) }];
+      return [{ layerName, symbol, elementName, units: 'count_rate', category: 'chemical' as const, isUnavailable: unavailable.has(layerName) }];
     });
   }, [nodataLayerIds, unavailableLayerIds]);
 
-  const buildCandidateList = (symbol: string, units: string): DatasetCandidate[] => [
-    ...(symbolGroups.get(symbol) ?? []).map(c => ({
-      layerName: c.layerName,
-      label: c.layerConfig.displayName ?? c.layerName,
-      valueLabel: `${formatLayerValue(c.layerName, c.value)} ${units}`,
-    })),
-    ...(nodataSymbolGroups.get(symbol) ?? []).map(c => ({
-      layerName: c.layerName,
-      label: c.layerConfig.displayName ?? c.layerName,
-      valueLabel: c.isUnavailable ? 'Reading unavailable' : 'No data here',
-    })),
-  ];
-
-  // May be a nodata layer: the bar always falls back to a real value, but
-  // the popover still highlights the actual picked candidate.
-  const activeLayerNameFor = (symbol: string): string => {
-    const realCandidates = symbolGroups.get(symbol) ?? [];
-    const nodataCandidates = nodataSymbolGroups.get(symbol) ?? [];
-    const defaultLayerName = realCandidates[0]?.layerName ?? nodataCandidates[0]?.layerName ?? symbol;
-    return activeDataset.get(symbol) ?? defaultLayerName;
+  const valueLabelOf = ({ layerName, value, isUnavailable }: ScannedMap, units: string): string => {
+    if (value !== undefined) return `${formatLayerValue(layerName, value)} ${units}`;
+    return isUnavailable ? 'Reading unavailable' : 'No data here';
   };
 
-  // A picker anchors to whichever bar is actually drawn for its symbol: the
-  // real bar when at least one candidate currently has a value, otherwise
-  // the dashed nodata placeholder (both are part of the same xScale domain).
-  // This keeps the picker available even when every candidate for a symbol
-  // is nodata at the current point, not only when some of them are.
-  const buildPickers = (panelData: ResourceData[], panelNodataData: NodataResourceData[]): PickerInfo[] => {
-    const pickers: PickerInfo[] = [];
-    const handledSymbols = new Set<string>();
-
-    panelData.forEach(d => {
-      handledSymbols.add(d.symbol);
-      const totalCandidates = (symbolGroups.get(d.symbol) ?? []).length + (nodataSymbolGroups.get(d.symbol) ?? []).length;
-      if (totalCandidates < 2) return;
-      pickers.push({
-        symbol: d.symbol,
-        layerName: d.layerName,
-        activeLayerName: activeLayerNameFor(d.symbol),
-        candidates: buildCandidateList(d.symbol, d.units),
-      });
+  // A symbol with several scanned maps has a picker, on its bar or on its
+  // dashed placeholder.
+  const buildPickers = (panelData: ResourceData[], panelNodataData: NodataResourceData[]): PickerInfo[] =>
+    [...panelData, ...panelNodataData].flatMap(({ symbol, layerName, units }) => {
+      const maps = mapsBySymbol.get(symbol)!;
+      if (maps.length < 2) return [];
+      const candidates = maps.map(map => ({
+        layerName: map.layerName,
+        label: map.layerConfig.displayName ?? map.layerName,
+        valueLabel: valueLabelOf(map, units),
+      }));
+      return [{ symbol, layerName, candidates }];
     });
-
-    panelNodataData.forEach(nd => {
-      if (handledSymbols.has(nd.symbol)) return;
-      handledSymbols.add(nd.symbol);
-      const totalCandidates = (symbolGroups.get(nd.symbol) ?? []).length + (nodataSymbolGroups.get(nd.symbol) ?? []).length;
-      if (totalCandidates < 2) return;
-      pickers.push({
-        symbol: nd.symbol,
-        layerName: nd.layerName,
-        activeLayerName: activeLayerNameFor(nd.symbol),
-        candidates: buildCandidateList(nd.symbol, nd.units),
-      });
-    });
-
-    return pickers;
-  };
 
   const elementWtPickers = useMemo(
     () => buildPickers(elementWtData, nodataElementWtData),
-    [elementWtData, nodataElementWtData, symbolGroups, nodataSymbolGroups]
+    [elementWtData, nodataElementWtData, mapsBySymbol]
   );
   const elementPpmPickers = useMemo(
     () => buildPickers(elementPpmData, nodataElementPpmData),
-    [elementPpmData, nodataElementPpmData, symbolGroups, nodataSymbolGroups]
+    [elementPpmData, nodataElementPpmData, mapsBySymbol]
   );
   const compoundPickers = useMemo(
     () => buildPickers(compoundResourceData, nodataCompoundLayerData),
-    [compoundResourceData, nodataCompoundLayerData, symbolGroups, nodataSymbolGroups]
+    [compoundResourceData, nodataCompoundLayerData, mapsBySymbol]
   );
   const mineralPickers = useMemo(
     () => buildPickers(mineralResourceData, nodataMineralLayerData),
-    [mineralResourceData, nodataMineralLayerData, symbolGroups, nodataSymbolGroups]
+    [mineralResourceData, nodataMineralLayerData, mapsBySymbol]
   );
 
   useEffect(() => {
@@ -967,7 +858,7 @@ export const ResourceBarsVisualizer: React.FC<ResourceBarsVisalizerProps> = ({
           key={picker.symbol}
           symbolLabel={picker.symbol}
           candidates={picker.candidates}
-          activeLayerName={picker.activeLayerName}
+          activeLayerName={picker.layerName}
           onSelect={layerName => selectDataset(picker.symbol, layerName)}
           style={{ left: position.x, top: position.y }}
         />

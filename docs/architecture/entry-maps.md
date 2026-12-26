@@ -188,6 +188,10 @@ outer list, runs first:
   by a second press until the user changes it.
 - The scanner windows read the ticked maps of each entry, whether its eye is on
   or off.
+- A scanner bar reads the dataset picked in its list, or the first map with a
+  value at the cursor. The list keeps the order of `mapsOfEntry`, whatever the
+  order in Layer Management. A pick is ignored while its map is not ticked, and
+  applies again once it is. The bars follow the order of Layer Management.
 
 ## Configuration reference
 

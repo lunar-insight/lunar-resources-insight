@@ -147,30 +147,13 @@ const ChemistrySection: React.FC = () => {
         setDerivedIndexHoverValues(null);
         return;
       }
-      if (showElementScanner) {
-        const elementVals = Object.fromEntries(
-          Object.entries(data.values).filter(([id]) => scannedLayerIds.chemical.includes(id))
-        );
-        setHoverValues(elementVals);
-      }
-      if (showCompoundScanner) {
-        const compoundVals = Object.fromEntries(
-          Object.entries(data.values).filter(([id]) => scannedLayerIds.compound.includes(id))
-        );
-        setCompoundHoverValues(compoundVals);
-      }
-      if (showDerivedIndexScanner) {
-        const derivedIndexVals = Object.fromEntries(
-          Object.entries(data.values).filter(([id]) => scannedLayerIds.derivedIndex.includes(id))
-        );
-        setDerivedIndexHoverValues(derivedIndexVals);
-      }
-      if (showMineralScanner) {
-        const mineralVals = Object.fromEntries(
-          Object.entries(data.values).filter(([id]) => scannedLayerIds.mineral.includes(id))
-        );
-        setMineralHoverValues(mineralVals);
-      }
+      // The bars follow the order of the values, here that of Layer Management.
+      const valuesOf = (layerIds: string[]) =>
+        Object.fromEntries(layerIds.filter(id => id in data.values).map(id => [id, data.values[id]]));
+      if (showElementScanner) setHoverValues(valuesOf(scannedLayerIds.chemical));
+      if (showCompoundScanner) setCompoundHoverValues(valuesOf(scannedLayerIds.compound));
+      if (showDerivedIndexScanner) setDerivedIndexHoverValues(valuesOf(scannedLayerIds.derivedIndex));
+      if (showMineralScanner) setMineralHoverValues(valuesOf(scannedLayerIds.mineral));
     });
     return unsubscribe;
   }, [

@@ -154,4 +154,39 @@ describe('ChemistrySection scanners', () => {
     expect(shown('Compound Scanner')).toEqual({ values: [], nodata: [], unavailable: ['feo_lp_grs'] })
     expect(shown('Derived Index Scanner')).toEqual({ values: [], nodata: [], unavailable: ['mg_number'] })
   })
+
+  it.each([
+    { title: 'Element Scanner', open: 'showElementScanner', layer: 'thorium_grs' },
+    { title: 'Compound Scanner', open: 'showCompoundScanner', layer: 'feo_lp_grs' },
+    { title: 'Derived Index Scanner', open: 'showDerivedIndexScanner', layer: 'mg_number' },
+    { title: 'Mineral Scanner', open: 'showMineralScanner', layer: 'olivine_kaguya_mi_lemelin2016' },
+  ])('show the values of the $title when it is open alone', ({ title, open, layer }) => {
+    Object.assign(scanners, {
+      showElementScanner: false, showCompoundScanner: false, showDerivedIndexScanner: false, showMineralScanner: false,
+      [open]: true,
+    })
+    render(<ChemistrySection />)
+    expect(vi.mocked(pointValueService.setSelectedLayers).mock.lastCall![0]).toContain(layer)
+
+    act(() => point.listener!({ values: { [layer]: 1 }, unavailableLayerIds: [] }))
+    expect(shown(title).values).toEqual([layer])
+  })
+
+  it('give the values in the order of Layer Management', () => {
+    const listed = [
+      'iron_lp_grs', 'thorium_grs', 'tio2_kaguya_mi_shi2026', 'feo_lp_grs',
+      'plagioclase_kaguya_mi_lemelin2016', 'olivine_kaguya_mi_lemelin2016',
+    ]
+    layerContext.selectedLayers = listed
+    layerContext.tickedLayers = new Set(listed)
+    render(<ChemistrySection />)
+
+    act(() => point.listener!({
+      values: Object.fromEntries([...listed].reverse().map(id => [id, 1])),
+      unavailableLayerIds: [],
+    }))
+    expect(shown('Element Scanner').values).toEqual(['iron_lp_grs', 'thorium_grs'])
+    expect(shown('Compound Scanner').values).toEqual(['tio2_kaguya_mi_shi2026', 'feo_lp_grs'])
+    expect(shown('Mineral Scanner').values).toEqual(['plagioclase_kaguya_mi_lemelin2016', 'olivine_kaguya_mi_lemelin2016'])
+  })
 })

@@ -1,20 +1,23 @@
+// The maps of an entry are listed from the bottom of the globe to the top, so
+// the last one is the default.
 vi.mock('geoConfigExporter', () => ({
   layersConfig: {
     layers: {
       calcium_primary:       { category: 'chemical', element: 'calcium',   units: 'wt%'        },
-      iron_primary:          { category: 'chemical', element: 'iron',      units: 'wt%'        },
       iron_secondary:        { category: 'chemical', element: 'iron',      units: 'wt%', displayName: 'Iron Abundance · Kaguya XRS' },
+      iron_primary:          { category: 'chemical', element: 'iron',      units: 'wt%'        },
       magnesium_primary:     { category: 'chemical', element: 'magnesium', units: 'wt%'        },
       titanium_primary:      { category: 'chemical', element: 'titanium',  units: 'wt%'        },
       hydrogen_lawrence2022: { category: 'chemical', element: 'hydrogen',  units: 'ppm'        },
-      thorium_grs:           { category: 'chemical', element: 'thorium',   units: 'ppm'        },
       thorium_low:           { category: 'chemical', element: 'thorium',   units: 'ppm'        },
+      thorium_grs:           { category: 'chemical', element: 'thorium',   units: 'ppm'        },
+      unnamed_primary:       { category: 'chemical',                       units: 'wt%'        },
       neutron_primary:       { category: 'chemical', element: 'neutron',   units: 'count_rate', displayName: 'Neutron flux' },
-      feo_primary:           { category: 'compound', compound: 'feo',      units: 'wt%'        },
       feo_secondary:         { category: 'compound', compound: 'feo',      units: 'wt%'        },
+      feo_primary:           { category: 'compound', compound: 'feo',      units: 'wt%'        },
       tio2_primary:          { category: 'compound', compound: 'tio2',     units: 'wt%'        },
-      olivine_mi:            { category: 'mineral',  mineral: 'olivine',   units: 'wt%'        },
       olivine_sp_north:      { category: 'mineral',  mineral: 'olivine',   units: 'wt%', displayName: 'Olivine Abundance · Kaguya SP, North Pole' },
+      olivine_mi:            { category: 'mineral',  mineral: 'olivine',   units: 'wt%'        },
       plagioclase_mi:        { category: 'mineral',  mineral: 'plagioclase', units: 'wt%'      },
     },
   },
@@ -205,6 +208,15 @@ describe('ResourceBarsVisualizer — nodata state', () => {
       expect(screen.getByText('1.2345')).toBeInTheDocument()
       expect(screen.queryByText('—')).not.toBeInTheDocument()
     })
+  })
+
+  it('names a layer without an element after its id', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    render(<ResourceBarsVisualizer values={{ unnamed_primary: 5 }} />)
+    expect(screen.getByText('Major Elements')).toBeInTheDocument()
+    expect(screen.getByText('UN')).toBeInTheDocument()
+    expect(warn).toHaveBeenCalledWith('No element defined for layer: unnamed_primary')
+    warn.mockRestore()
   })
 
   describe('mixed state (partial data)', () => {
@@ -524,6 +536,43 @@ describe('ResourceBarsVisualizer — dataset picker', () => {
 
 })
 
+// ─── Order of the dataset list ──────────────────────────────────────────────
+
+describe('ResourceBarsVisualizer — order of the dataset list', () => {
+  const TOP = 'iron_primary'
+  const BOTTOM = 'Iron Abundance · Kaguya XRS'
+
+  it.each([
+    {
+      name: 'maps added in another order',
+      props: { values: { iron_secondary: 6.9, iron_primary: 7.6 } },
+      rows: [`${TOP}, 7.60 wt%, active`, `${BOTTOM}, 6.90 wt%`],
+    },
+    {
+      name: 'a map without data at the cursor',
+      props: { values: { iron_secondary: 6.9 }, nodataLayerIds: ['iron_primary'] },
+      rows: [`${TOP}, No data here`, `${BOTTOM}, 6.90 wt%, active`],
+    },
+    {
+      name: 'a failed reading',
+      props: { values: { iron_secondary: 6.9 }, unavailableLayerIds: ['iron_primary'] },
+      rows: [`${TOP}, Reading unavailable`, `${BOTTOM}, 6.90 wt%, active`],
+    },
+    {
+      name: 'no map with a value',
+      props: { values: {}, nodataLayerIds: ['iron_secondary'], unavailableLayerIds: ['iron_primary'] },
+      rows: [`${TOP}, Reading unavailable, active`, `${BOTTOM}, No data here`],
+    },
+  ])('stays the same with $name', async ({ props, rows }) => {
+    const user = userEvent.setup()
+    render(<ResourceBarsVisualizer {...props} />)
+    await user.click(screen.getByRole('button', { name: /Fe: choose which dataset/i }))
+
+    const buttons = within(screen.getByRole('dialog')).getAllByRole('button')
+    expect(buttons.map(button => button.getAttribute('aria-label'))).toEqual(rows)
+  })
+})
+
 // ─── Bar passing from one map to another ────────────────────────────────────
 
 describe('ResourceBarsVisualizer — change of map', () => {
@@ -560,6 +609,36 @@ describe('ResourceBarsVisualizer — change of map', () => {
       rerender(<ResourceBarsVisualizer values={{ [first]: 3 }} nodataLayerIds={[second]} />)
       expect(shownValues(container)).toEqual(['3.00'])
     })
+
+    it('reads the top map by default, whatever the order of the values', () => {
+      const { container } = render(<ResourceBarsVisualizer values={{ [second]: 2, [first]: 1 }} />)
+      expect(shownValues(container)).toEqual(['1.00'])
+    })
+
+    it('reads the default map while the one picked is not scanned', () => {
+      const pick = new Map([[symbol, second]])
+      const { container, rerender } = render(
+        <ResourceBarsVisualizer values={{ [first]: 1, [second]: 2 }} activeDatasetBySymbol={pick} />
+      )
+      expect(shownValues(container)).toEqual(['2.00'])
+
+      rerender(<ResourceBarsVisualizer values={{ [first]: 3 }} activeDatasetBySymbol={pick} />)
+      expect(shownValues(container)).toEqual(['3.00'])
+
+      rerender(<ResourceBarsVisualizer values={{ [first]: 5, [second]: 6 }} activeDatasetBySymbol={pick} />)
+      expect(shownValues(container)).toEqual(['6.00'])
+    })
+  })
+
+  it('shows N/A for the default map while the one picked is not scanned', () => {
+    render(
+      <ResourceBarsVisualizer
+        values={{}}
+        nodataLayerIds={['iron_primary']}
+        activeDatasetBySymbol={new Map([['Fe', 'iron_secondary']])}
+      />
+    )
+    expect(screen.getByText('N/A')).toBeInTheDocument()
   })
 
   it('keeps the bars drawn while their maps stay the same', () => {
