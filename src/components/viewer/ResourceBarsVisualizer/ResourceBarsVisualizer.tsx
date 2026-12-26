@@ -171,9 +171,18 @@ interface ScaleRefs {
   innerHeight: number;
 }
 
-function shallowEqualNodataLayers(a: NodataResourceData[], b: NodataResourceData[]): boolean {
-  if (a.length !== b.length) return false;
-  return a.every((item, i) => item.layerName === b[i].layerName && item.isUnavailable === b[i].isUnavailable);
+// Compares with the bars in the page, so a chart that left the page and came
+// back empty counts as different.
+function isDrawn(svgEl: SVGSVGElement, data: ResourceData[], nodataData: NodataResourceData[]): boolean {
+  const svg = d3.select(svgEl);
+  const bars = svg.selectAll<SVGGElement, ResourceData>('.resource-group').data();
+  const nodataBars = svg.selectAll<SVGGElement, NodataResourceData>('.nodata-group').data();
+  return bars.length === data.length
+    && nodataBars.length === nodataData.length
+    && bars.every((bar, i) => bar.layerName === data[i].layerName)
+    && nodataBars.every((bar, i) =>
+      bar.layerName === nodataData[i].layerName && bar.isUnavailable === nodataData[i].isUnavailable
+    );
 }
 
 function updateBarsOnly(
@@ -607,17 +616,9 @@ export const ResourceBarsVisualizer: React.FC<ResourceBarsVisalizerProps> = ({
   const svgCompoundRef = useRef<SVGSVGElement>(null);
   const svgMineralRef = useRef<SVGSVGElement>(null);
   const [width, setWidth] = useState(propWidth);
-  const elementWtScalesRef = useRef<ScaleRefs | null>(null);
-  const elementPpmScalesRef = useRef<ScaleRefs | null>(null);
-  const compoundScalesRef = useRef<ScaleRefs | null>(null);
-  const prevNodataElementWt = useRef<NodataResourceData[]>([]);
-  const prevNodataElementPpm = useRef<NodataResourceData[]>([]);
-  const prevNodataCompound = useRef<NodataResourceData[]>([]);
   const prevHasPickersElementWt = useRef(false);
   const prevHasPickersElementPpm = useRef(false);
   const prevHasPickersCompound = useRef(false);
-  const mineralScalesRef = useRef<ScaleRefs | null>(null);
-  const prevNodataMineral = useRef<NodataResourceData[]>([]);
   const prevHasPickersMineral = useRef(false);
 
   const [internalActiveDataset, setInternalActiveDataset] = useState<Map<string, string>>(new Map());
@@ -905,16 +906,11 @@ export const ResourceBarsVisualizer: React.FC<ResourceBarsVisalizerProps> = ({
   useEffect(() => {
     if (!svgElementWtRef.current || (elementWtData.length === 0 && nodataElementWtData.length === 0)) return;
     const hasPickers = elementWtPickers.length > 0;
-    if (
-      !elementWtScalesRef.current ||
-      !shallowEqualNodataLayers(prevNodataElementWt.current, nodataElementWtData) ||
-      prevHasPickersElementWt.current !== hasPickers
-    ) {
-      prevNodataElementWt.current = nodataElementWtData;
+    if (!isDrawn(svgElementWtRef.current, elementWtData, nodataElementWtData) || prevHasPickersElementWt.current !== hasPickers) {
       prevHasPickersElementWt.current = hasPickers;
       const marginBottom = hasPickers ? CHART_MARGIN_BOTTOM_WITH_PICKER : CHART_MARGIN_BOTTOM_DEFAULT;
-      elementWtScalesRef.current = renderBarsPanel(svgElementWtRef.current, elementWtData, nodataElementWtData, d => d.color, 'var(--text-primary)', marginBottom);
-      setElementWtPositions(computePickerPositions(elementWtPickers, elementWtScalesRef.current));
+      const scales = renderBarsPanel(svgElementWtRef.current, elementWtData, nodataElementWtData, d => d.color, 'var(--text-primary)', marginBottom);
+      setElementWtPositions(computePickerPositions(elementWtPickers, scales));
     } else {
       updateBarsOnly(svgElementWtRef.current, elementWtData, 'var(--text-primary)');
     }
@@ -924,16 +920,11 @@ export const ResourceBarsVisualizer: React.FC<ResourceBarsVisalizerProps> = ({
     if (!svgElementPpmRef.current || (elementPpmData.length === 0 && nodataElementPpmData.length === 0)) return;
     const getColor = (d: ResourceData) => ppmColorScale(1 - d.continuousPosition);
     const hasPickers = elementPpmPickers.length > 0;
-    if (
-      !elementPpmScalesRef.current ||
-      !shallowEqualNodataLayers(prevNodataElementPpm.current, nodataElementPpmData) ||
-      prevHasPickersElementPpm.current !== hasPickers
-    ) {
-      prevNodataElementPpm.current = nodataElementPpmData;
+    if (!isDrawn(svgElementPpmRef.current, elementPpmData, nodataElementPpmData) || prevHasPickersElementPpm.current !== hasPickers) {
       prevHasPickersElementPpm.current = hasPickers;
       const marginBottom = hasPickers ? CHART_MARGIN_BOTTOM_WITH_PICKER : CHART_MARGIN_BOTTOM_DEFAULT;
-      elementPpmScalesRef.current = renderBarsPanel(svgElementPpmRef.current, elementPpmData, nodataElementPpmData, getColor, 'var(--text-primary)', marginBottom);
-      setElementPpmPositions(computePickerPositions(elementPpmPickers, elementPpmScalesRef.current));
+      const scales = renderBarsPanel(svgElementPpmRef.current, elementPpmData, nodataElementPpmData, getColor, 'var(--text-primary)', marginBottom);
+      setElementPpmPositions(computePickerPositions(elementPpmPickers, scales));
     } else {
       updateBarsOnly(svgElementPpmRef.current, elementPpmData, 'var(--text-primary)');
     }
@@ -943,16 +934,11 @@ export const ResourceBarsVisualizer: React.FC<ResourceBarsVisalizerProps> = ({
     if (!svgCompoundRef.current || (compoundResourceData.length === 0 && nodataCompoundLayerData.length === 0)) return;
     const getColor = (d: ResourceData) => compoundColorScale(1 - d.continuousPosition);
     const hasPickers = compoundPickers.length > 0;
-    if (
-      !compoundScalesRef.current ||
-      !shallowEqualNodataLayers(prevNodataCompound.current, nodataCompoundLayerData) ||
-      prevHasPickersCompound.current !== hasPickers
-    ) {
-      prevNodataCompound.current = nodataCompoundLayerData;
+    if (!isDrawn(svgCompoundRef.current, compoundResourceData, nodataCompoundLayerData) || prevHasPickersCompound.current !== hasPickers) {
       prevHasPickersCompound.current = hasPickers;
       const marginBottom = hasPickers ? CHART_MARGIN_BOTTOM_WITH_PICKER : CHART_MARGIN_BOTTOM_DEFAULT;
-      compoundScalesRef.current = renderBarsPanel(svgCompoundRef.current, compoundResourceData, nodataCompoundLayerData, getColor, 'var(--text-primary)', marginBottom);
-      setCompoundPositions(computePickerPositions(compoundPickers, compoundScalesRef.current));
+      const scales = renderBarsPanel(svgCompoundRef.current, compoundResourceData, nodataCompoundLayerData, getColor, 'var(--text-primary)', marginBottom);
+      setCompoundPositions(computePickerPositions(compoundPickers, scales));
     } else {
       updateBarsOnly(svgCompoundRef.current, compoundResourceData, 'var(--text-primary)');
     }
@@ -962,16 +948,11 @@ export const ResourceBarsVisualizer: React.FC<ResourceBarsVisalizerProps> = ({
     if (!svgMineralRef.current || (mineralResourceData.length === 0 && nodataMineralLayerData.length === 0)) return;
     const getColor = (d: ResourceData) => mineralColorScale(1 - d.continuousPosition);
     const hasPickers = mineralPickers.length > 0;
-    if (
-      !mineralScalesRef.current ||
-      !shallowEqualNodataLayers(prevNodataMineral.current, nodataMineralLayerData) ||
-      prevHasPickersMineral.current !== hasPickers
-    ) {
-      prevNodataMineral.current = nodataMineralLayerData;
+    if (!isDrawn(svgMineralRef.current, mineralResourceData, nodataMineralLayerData) || prevHasPickersMineral.current !== hasPickers) {
       prevHasPickersMineral.current = hasPickers;
       const marginBottom = hasPickers ? CHART_MARGIN_BOTTOM_WITH_PICKER : CHART_MARGIN_BOTTOM_DEFAULT;
-      mineralScalesRef.current = renderBarsPanel(svgMineralRef.current, mineralResourceData, nodataMineralLayerData, getColor, 'var(--text-primary)', marginBottom);
-      setMineralPositions(computePickerPositions(mineralPickers, mineralScalesRef.current));
+      const scales = renderBarsPanel(svgMineralRef.current, mineralResourceData, nodataMineralLayerData, getColor, 'var(--text-primary)', marginBottom);
+      setMineralPositions(computePickerPositions(mineralPickers, scales));
     } else {
       updateBarsOnly(svgMineralRef.current, mineralResourceData, 'var(--text-primary)');
     }

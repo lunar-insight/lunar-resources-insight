@@ -8,8 +8,10 @@ vi.mock('geoConfigExporter', () => ({
       titanium_primary:      { category: 'chemical', element: 'titanium',  units: 'wt%'        },
       hydrogen_lawrence2022: { category: 'chemical', element: 'hydrogen',  units: 'ppm'        },
       thorium_grs:           { category: 'chemical', element: 'thorium',   units: 'ppm'        },
+      thorium_low:           { category: 'chemical', element: 'thorium',   units: 'ppm'        },
       neutron_primary:       { category: 'chemical', element: 'neutron',   units: 'count_rate', displayName: 'Neutron flux' },
       feo_primary:           { category: 'compound', compound: 'feo',      units: 'wt%'        },
+      feo_secondary:         { category: 'compound', compound: 'feo',      units: 'wt%'        },
       tio2_primary:          { category: 'compound', compound: 'tio2',     units: 'wt%'        },
       olivine_mi:            { category: 'mineral',  mineral: 'olivine',   units: 'wt%'        },
       olivine_sp_north:      { category: 'mineral',  mineral: 'olivine',   units: 'wt%', displayName: 'Olivine Abundance · Kaguya SP, North Pole' },
@@ -520,6 +522,66 @@ describe('ResourceBarsVisualizer — dataset picker', () => {
     })
   })
 
+})
+
+// ─── Bar passing from one map to another ────────────────────────────────────
+
+describe('ResourceBarsVisualizer — change of map', () => {
+  const shownValues = (container: HTMLElement) =>
+    [...container.querySelectorAll('.data-value')].map(text => text.textContent)
+
+  describe.each([
+    { chart: 'major elements', symbol: 'Fe', first: 'iron_primary', second: 'iron_secondary' },
+    { chart: 'trace elements', symbol: 'Th', first: 'thorium_grs', second: 'thorium_low' },
+    { chart: 'compounds', symbol: 'FeO', first: 'feo_primary', second: 'feo_secondary' },
+    { chart: 'minerals', symbol: 'Ol', first: 'olivine_mi', second: 'olivine_sp_north' },
+  ])('$chart', ({ symbol, first, second }) => {
+    it('follows the dataset picked', async () => {
+      const user = userEvent.setup()
+      const { container, rerender } = render(<ResourceBarsVisualizer values={{ [first]: 1, [second]: 2 }} />)
+      expect(shownValues(container)).toEqual(['1.00'])
+
+      await user.click(screen.getByRole('button', { name: `${symbol}: choose which dataset feeds this bar` }))
+      await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: /2\.00/ }))
+      expect(shownValues(container)).toEqual(['2.00'])
+
+      rerender(<ResourceBarsVisualizer values={{ [first]: 3, [second]: 4 }} />)
+      expect(shownValues(container)).toEqual(['4.00'])
+    })
+
+    it('follows the second map where the first has no data, and back', () => {
+      const { container, rerender } = render(
+        <ResourceBarsVisualizer values={{ [first]: 1 }} nodataLayerIds={[second]} />
+      )
+
+      rerender(<ResourceBarsVisualizer values={{ [second]: 2 }} nodataLayerIds={[first]} />)
+      expect(shownValues(container)).toEqual(['2.00'])
+
+      rerender(<ResourceBarsVisualizer values={{ [first]: 3 }} nodataLayerIds={[second]} />)
+      expect(shownValues(container)).toEqual(['3.00'])
+    })
+  })
+
+  it('keeps the bars drawn while their maps stay the same', () => {
+    const { container, rerender } = render(<ResourceBarsVisualizer values={{ iron_primary: 1 }} />)
+    const bar = container.querySelector('.resource-group')
+
+    rerender(<ResourceBarsVisualizer values={{ iron_primary: 2 }} />)
+    expect(container.querySelector('.resource-group')).toBe(bar)
+    expect(shownValues(container)).toEqual(['2.00'])
+  })
+
+  it('draws a chart again when it comes back with the same bars', () => {
+    const { container, rerender } = render(
+      <ResourceBarsVisualizer values={{ iron_primary: 1 }} nodataLayerIds={['thorium_grs']} />
+    )
+    rerender(<ResourceBarsVisualizer values={{ olivine_mi: 5 }} />)
+    expect(screen.queryByText('Major Elements')).not.toBeInTheDocument()
+
+    rerender(<ResourceBarsVisualizer values={{ iron_primary: 2 }} nodataLayerIds={['thorium_grs']} />)
+    expect(shownValues(container)).toEqual(['2.00'])
+    expect(screen.getByText('N/A')).toBeInTheDocument()
+  })
 })
 
 // ─── Paused (dim) state ─────────────────────────────────────────────────────
