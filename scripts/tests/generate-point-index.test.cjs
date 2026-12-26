@@ -102,9 +102,9 @@ for (const [name, answers, failure, restart] of [
   ['Docker does not answer', {}, 'docker unavailable', 'docker unavailable, restart planetcantile-point'],
   ['the reader fails', { ps: RUNNING.ps, restart: '' }, 'the reader failed in planetcantile-planetcantile-point-1', 'restarted'],
 ]) {
-  test(`writes the index without value files when ${name}`, () => {
+  test(`writes the index without value files and exits 1 when ${name}`, () => {
     const { status, stdout, stderr } = run(answers);
-    assert.equal(status, 0, stderr);
+    assert.equal(status, 1, stderr);
     assert.deepEqual(assetList(), { assets: ['iron5d', 'thorium5d'], grids: {}, pointService: [] });
     assert.ok(stdout.includes(`every raster: ${failure}\n`), stdout);
     assert.ok(stdout.includes(`Point instance  ${restart}`), stdout);
@@ -114,6 +114,14 @@ for (const [name, answers, failure, restart] of [
     assert.match(check.stdout, /every value file: no readable value-sources\.json/);
   });
 }
+
+test('leaves out a raster that does not open, and exits 1', () => {
+  fs.writeFileSync(path.join(dataPath, 'cut.tif'), 'II');
+  const { status, stdout } = run(RUNNING);
+  assert.equal(status, 1);
+  assert.deepEqual(assetList(), { assets: ['iron5d', 'thorium5d'], grids: { iron5d: GRID }, pointService: [] });
+  assert.match(stdout, /did not open, excluded from the index\n {2}cut\.tif: shorter than a TIFF header\n/);
+});
 
 test('names the rasters the point service reads, and why it leaves one to the tiler', async () => {
   const { CRS_KEYS } = await import(pathToFileURL(path.join(__dirname, '..', '..', 'point-service', 'raster.mjs')).href);

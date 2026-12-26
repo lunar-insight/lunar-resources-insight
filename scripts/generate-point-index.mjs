@@ -17,6 +17,9 @@
 // The point tiler instance reads the values, so it must be running. Without it the
 // index is written without value files, and the app asks the tiler for those rasters.
 //
+// Exits 1 when a raster did not open or its values could not be read. The index is
+// written all the same, without that raster or its value file.
+//
 // The data directory is the only input, so an href always names a file that
 // exists. layersConfig.ts is a cross-check, reported at the end.
 
@@ -372,3 +375,5 @@ report(
   absent.map(entry => `${entry.layerId}: ${entry.filename}${entry.expectedAbsent ? ' (expected)' : ''}`)
 );
 report('Catalogue items disagreeing with the layer filename', stacIssues);
+
+process.exitCode = unreadable.length + failures.length === 0 ? 0 : 1;

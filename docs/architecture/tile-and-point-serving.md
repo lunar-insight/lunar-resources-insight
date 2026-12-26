@@ -325,9 +325,26 @@ so the key space is unbounded and entries are never reused. Repeat suppression
 is performed on the client, where the scanner omits a request when the cursor
 resolves to a point it has already sampled.
 
-Cached tiles expire after a bounded period, so a regenerated raster appears
-without an explicit purge. The purge command is recorded in the proxy
-configuration.
+Cached tiles expire after a day, at the proxy and in the browser. Until then, a
+raster replaced under the same filename can show its previous tiles next to its new
+values. `scripts/update-rasters.mjs` deletes the proxy's tiles; the browser's cache is
+cleared by hand.
+
+## After a raster changes
+
+Four things are made from the rasters and do not follow a change by themselves: the
+point index with the value files, the statistics, the cached tiles, and the parsed item
+in the point instance. `scripts/update-rasters.mjs` brings them up to date in this order:
+
+1. The point index and the value files. The generator restarts the point instance.
+2. The statistics.
+3. The proxy's cached tiles.
+4. The comparison of the point service with the tiler, once the point instance answers
+   again and the point service has looked at its list.
+
+It writes nothing unless both tiler instances, the point service and the proxy run: without
+the point instance, the generator writes an index without value files. It stops at the
+first step that fails.
 
 ## Response outcomes
 
@@ -400,6 +417,7 @@ truth for values and are expected to diverge from any figure quoted here.
 |---|---|
 | routing, header allowlist, tile caching | `nginx.dev.conf.template`, `nginx.conf` |
 | proxy and development services, exposed ports, point index mount, tile cache volume | `docker-compose.yml` |
+| update after a raster changes: order, waits, checks | `scripts/update-rasters.mjs` |
 | point index generation and the config cross-check | `scripts/generate-point-index.mjs` |
 | value files: which rasters, format, stale check | `scripts/read-raster-values.py`, `scripts/point-values.mjs` |
 | values read in the app | `src/services/pointGrids.ts` |

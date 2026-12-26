@@ -170,10 +170,11 @@ server {
         proxy_cache_bypass $skip_cache;
         proxy_no_cache     $skip_cache;
         proxy_cache_key    $request_uri;
-        # Held for a day rather than indefinitely so a regenerated COG appears
-        # without a manual purge. Clear early with the worker user, which owns
-        # the cache directory, since the container drops CAP_DAC_OVERRIDE:
-        #   docker exec -u nobody <proxy> rm -rf /var/cache/nginx/tiler/*
+        # Held for a day, so a regenerated COG appears without a manual purge.
+        # scripts/update-rasters.mjs clears it early, as the worker user, which owns
+        # the cache directory, since the container drops CAP_DAC_OVERRIDE. The shell
+        # in the container expands the *:
+        #   docker compose exec -u nobody proxy sh -c 'rm -rf /var/cache/nginx/tiler/*'
         proxy_cache_valid  200 1d;
         proxy_cache_valid  404 1m;
         # Collapses concurrent identical requests into one upstream call.

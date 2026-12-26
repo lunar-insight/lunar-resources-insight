@@ -126,6 +126,25 @@ gdal_translate -of COG -co "COMPRESS=DEFLATE" -co "PREDICTOR=2" ^
 -co "OVERVIEWS=AUTO" geology_moon.tif geology_moon_cog.tif
 ```
 
+### After a raster changes
+
+```sh
+node scripts/update-rasters.mjs
+```
+
+Run it after adding, replacing or removing a raster, and after upgrading planetcantile,
+with the app and the planetcantile containers running. It takes about two minutes. It runs
+the three scripts below in order, deletes the map tiles the development proxy stored, and
+stops at the first step that fails. Read the lists it prints: a new raster that no layer
+references, or that the point service cannot read, is named there and does not stop it.
+
+The browser keeps map tiles for a day. After replacing a raster under the same name, clear
+its cache.
+
+With `--check` it writes nothing, says what is out of date, and exits 1 if there is
+something. The statistics tell whether a raster was added or removed. Stored map tiles are
+not checked.
+
 ### Point index
 
 The scanner reads the small rasters from value files that the app loads, and the polar
@@ -147,8 +166,7 @@ them, more slowly.
 The point tiler instance reads the values, so it must be running. Without it the
 script writes no value file, and the app asks the tiler for the small rasters.
 
-Run it after adding, removing or renaming a raster, and after changing the values
-of one: the scanner reads the small rasters from their value files. With `--check`
+It exits 1 when a raster did not open or its values could not be read. With `--check`
 the script writes nothing, lists the value files whose raster changed or could not
 be read, and exits 1 if there is one.
 
@@ -163,8 +181,7 @@ reads, through the running app (`https://localhost:5173` by default), in about a
 A second argument names another certificate to trust than the development one.
 It prints the differences and exits 1 if there is one.
 
-Run it after adding or replacing a polar or large raster, after a change in
-`point-service/`, and after upgrading planetcantile. `docker compose logs point-service`
+Run it alone after a change in `point-service/`. `docker compose logs point-service`
 shows the rasters opened, and the reason for each one it could not read.
 
 ### Layer statistics
@@ -179,11 +196,10 @@ node --env-file=.env --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/gene
 It writes `<DATA_PATH>/index/statistics.json`, which is not committed. The planetcantile
 containers must be running; none is restarted.
 
-Run it after adding a raster, after changing the values of one, and after upgrading
-planetcantile. Without an entry in the file the app asks the tiler, but a raster
-replaced under the same name keeps its previous colors and classes until the script
-runs. With `--check` the script writes nothing, lists the rasters whose statistics
-differ from the tiler's, and exits 1 if there is one.
+Without an entry in the file the app asks the tiler, but a raster replaced under the
+same name keeps its previous colors and classes until the script runs. With `--check`
+the script writes nothing, lists the rasters whose statistics differ from the tiler's,
+and exits 1 if there is one.
 
 ## Development
 
