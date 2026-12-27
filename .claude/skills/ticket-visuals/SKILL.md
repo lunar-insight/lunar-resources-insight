@@ -50,7 +50,15 @@ Look at every image, and at the check picture of a GIF. Text is readable, nothin
 
 No image goes in `## Tasks`, and they are not grouped at the end.
 
-Each image has an alt text that describes it and one short caption in italics below. The caption starts with "Mockup:", so that nobody takes it for the app, and says when the values are invented. The writing style of `CLAUDE.md` applies.
+Each image has an alt text that describes it and one short caption below, in italics in a quote. The empty line between them is required: without it, GitHub shows the caption's Markdown as plain text.
+
+```markdown
+<img width="960" height="540" alt="<what the image shows>" src="<address given by GitHub>" />
+
+> _Mockup: <caption>._
+```
+
+The caption starts with "Mockup:", so that nobody takes it for the app, and says when the values are invented. The writing style of `CLAUDE.md` applies.
 
 ## 6. Show, then stop
 
