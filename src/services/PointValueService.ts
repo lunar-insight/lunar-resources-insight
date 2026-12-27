@@ -362,18 +362,14 @@ export class PointValueService {
 
   // Set layer bounds for bounds checking
   async setLayerBounds(layerId: string, bounds: number[]): Promise<void> {
-    try {
-      // bounds format: [west, south, east, north] in degrees
-      const rectangle = Cesium.Rectangle.fromDegrees(
-        bounds[0], // west
-        bounds[1], // south  
-        bounds[2], // east
-        bounds[3]  // north
-      );
-      this.layerBounds.set(layerId, rectangle);
-    } catch (error) {
-      console.warn(`Failed to set bounds for layer ${layerId}:`, error);
-    }
+    // bounds format: [west, south, east, north] in degrees
+    const rectangle = Cesium.Rectangle.fromDegrees(
+      bounds[0], // west
+      bounds[1], // south
+      bounds[2], // east
+      bounds[3]  // north
+    );
+    this.layerBounds.set(layerId, rectangle);
   }
 
   // Check if a position is within the bounds of a specific layer
@@ -384,13 +380,8 @@ export class PointValueService {
       return true;
     }
 
-    try {
-      const cartographic = Cesium.Cartographic.fromDegrees(lon, lat);
-      return Cesium.Rectangle.contains(bounds, cartographic);
-    } catch (error) {
-      console.warn(`Error checking bounds for layer ${layerId}:`, error);
-      return true; // Falback to allow request on error
-    }
+    const cartographic = Cesium.Cartographic.fromDegrees(lon, lat);
+    return Cesium.Rectangle.contains(bounds, cartographic);
   }
 
   // The position to read and the selected layers covering it. Where there is
@@ -625,21 +616,6 @@ export class PointValueService {
 
   clearActiveFilename(layerId: string) {
     this.activeFilenames.delete(layerId);
-  }
-
-  // Clean up
-  destroy() {
-    this.stop();
-    this.callbacks = [];
-    this.scanIndicator.destroy();
-    this.layerBounds.clear();
-    this.activeFilenames.clear();
-    this.clearPendingFetch();
-
-    if (this.mouseMoveHandler) {
-      this.mouseMoveHandler.destroy();
-      this.mouseMoveHandler = null;
-    }
   }
 }
 

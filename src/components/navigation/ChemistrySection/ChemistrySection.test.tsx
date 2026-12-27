@@ -1,7 +1,8 @@
-import { act, render, screen } from '@testing-library/react'
+import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Element } from 'constants/periodicTableData'
+import { layersConfig } from 'geoConfigExporter'
 import { pointValueService } from 'services/PointValueService'
 import ChemistrySection from './ChemistrySection'
 
@@ -17,6 +18,7 @@ const scanners = vi.hoisted(() => ({
   showDerivedIndexScanner: false, toggleDerivedIndexScanner: vi.fn(),
   showMineralScanner: false, toggleMineralScanner: vi.fn(),
 }))
+const zIndex = vi.hoisted(() => ({ registerModal: vi.fn(), unregisterModal: vi.fn() }))
 const point = vi.hoisted(() => ({
   listener: undefined as undefined | ((data: { values: Record<string, number>; unavailableLayerIds: string[]; isPaused?: boolean }) => void),
 }))
@@ -24,12 +26,17 @@ const point = vi.hoisted(() => ({
 vi.mock('utils/context/LayerContext', () => ({ useLayerContext: () => layerContext }))
 vi.mock('utils/context/ScannerContext', () => ({ useScannerContext: () => scanners }))
 vi.mock('utils/context/ViewerContext', () => ({ useViewer: () => ({ viewer: undefined as unknown }) }))
-vi.mock('utils/ZIndexProvider', () => ({ useZIndex: () => ({ registerModal: vi.fn(), unregisterModal: vi.fn() }) }))
+vi.mock('utils/ZIndexProvider', () => ({ useZIndex: () => zIndex }))
 vi.mock('components/reference/BoundaryRefProvider', () => ({ useBoundaryRef: () => ({ current: null as HTMLElement | null }) }))
 vi.mock('hooks/useMouseTrackingControl', () => ({ useMouseTrackingControl: vi.fn() }))
 vi.mock('components/layout/DraggableBoxContentContainer/DraggableBoxContentContainer', () => ({
-  DraggableBoxContentContainer: ({ isOpen, title, children }: { isOpen: boolean; title: string; children: React.ReactNode }) =>
-    isOpen ? <section aria-label={title}>{children}</section> : null,
+  DraggableBoxContentContainer: ({ isOpen, onClose, title, children }: {
+    isOpen: boolean
+    onClose: () => void
+    title: string
+    children: React.ReactNode
+  }) =>
+    isOpen ? <section aria-label={title}><button aria-label="Close" onClick={onClose} />{children}</section> : null,
 }))
 vi.mock('services/PointValueService', () => ({
   pointValueService: {
@@ -45,21 +52,40 @@ vi.mock('services/PointValueService', () => ({
 }))
 
 // The layers a scanner shows, by kind.
-type BarsProps = {
+type LayersProps = {
   layerIds: string[]
   values: Record<string, number>; nodataLayerIds: string[]; unavailableLayerIds: string[]; unreadLayerIds: string[]
 }
-const order = vi.hoisted(() => ({ layerIds: [] as string[][] }))
-const bars = vi.hoisted(() => ({ layerIds, values, nodataLayerIds, unavailableLayerIds, unreadLayerIds }: BarsProps) => {
-  order.layerIds.push(layerIds)
-  return JSON.stringify({
+type BarsProps = LayersProps & {
+  activeDatasetBySymbol: Map<string, string>
+  onSelectDataset: (symbol: string, layerName: string) => void
+}
+const layersByState = vi.hoisted(() => ({ values, nodataLayerIds, unavailableLayerIds, unreadLayerIds }: LayersProps) =>
+  JSON.stringify({
     values: Object.keys(values), nodata: nodataLayerIds, unavailable: unavailableLayerIds, unread: unreadLayerIds,
-  })
-})
-vi.mock('components/viewer/ResourceBarsVisualizer/ResourceBarsVisualizer', () => ({ ResourceBarsVisualizer: bars }))
-vi.mock('components/viewer/DerivedIndexVisualizer/DerivedIndexVisualizer', () => ({ DerivedIndexVisualizer: bars }))
+  }))
+// One button per layer, which picks it as the dataset of the bar "Sy".
+vi.mock('components/viewer/ResourceBarsVisualizer/ResourceBarsVisualizer', () => ({
+  ResourceBarsVisualizer: (props: BarsProps) => (
+    <div
+      data-testid="bars"
+      data-props={JSON.stringify({
+        layerIds: props.layerIds, values: props.values, datasets: Object.fromEntries(props.activeDatasetBySymbol),
+      })}
+    >
+      {layersByState(props)}
+      {props.layerIds.map(id => (
+        <button key={id} aria-label={`Pick ${id}`} onClick={() => props.onSelectDataset('Sy', id)} />
+      ))}
+    </div>
+  ),
+}))
+vi.mock('components/viewer/DerivedIndexVisualizer/DerivedIndexVisualizer', () => ({ DerivedIndexVisualizer: layersByState }))
 
-// One button per element, which reports it as pressed.
+vi.mock('../submenu/Compound/Compound', () => ({ default: () => <p>List of compounds</p> }))
+vi.mock('../submenu/DerivedIndices/DerivedIndices', () => ({ default: () => <p>List of derived indices</p> }))
+
+// One button per element, which reports it as pressed, and the list of the selected ones.
 vi.mock('../submenu/PeriodicTable/PeriodicTable', async importOriginal => ({
   ...await importOriginal<object>(),
   default: ({ onElementSelect, selectedElements }: {
@@ -75,6 +101,7 @@ vi.mock('../submenu/PeriodicTable/PeriodicTable', async importOriginal => ({
           {element.name}{selectedElements.some(({ name }) => name === element.name) ? ' (selected)' : ''}
         </button>
       ))}
+      <ul>{selectedElements.map(({ name }) => <li key={name}>{name}</li>)}</ul>
     </>
   ),
 }))
@@ -113,6 +140,44 @@ describe('ChemistrySection element selection', () => {
     expect(warn).toHaveBeenCalledExactlyOnceWith('No layers found for element Neon')
     expect(layerContext.addEntry).not.toHaveBeenCalled()
   })
+
+  describe('with maps that name no element of the table', () => {
+    beforeEach(() => {
+      layersConfig.layers.unnamed_map = { filename: 'unnamed.tif', category: 'chemical' }
+      layersConfig.layers.unknown_map = { filename: 'unknown.tif', category: 'chemical', element: 'unobtainium' }
+    })
+    afterEach(() => {
+      delete layersConfig.layers.unnamed_map
+      delete layersConfig.layers.unknown_map
+    })
+
+    it('selects the elements of the other maps alone', async () => {
+      layerContext.selectedLayers = ['unnamed_map', 'unknown_map', 'thorium_grs']
+      await openTable()
+      expect(screen.getAllByRole('listitem').map(item => item.textContent)).toEqual(['Thorium'])
+    })
+  })
+})
+
+describe('ChemistrySection windows', () => {
+  it.each([
+    { button: 'Periodic Table', title: 'Periodic Table of Elements', id: 'periodic-table-modal', content: 'Thorium' },
+    { button: 'Compound', title: 'Chemical Compounds', id: 'compound-modal', content: 'List of compounds' },
+    { button: 'Derived Indices', title: 'Derived Indices', id: 'derived-indices-modal', content: 'List of derived indices' },
+  ])('open and close from the $button button', async ({ button, title, id, content }) => {
+    render(<ChemistrySection />)
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: button }))
+    const dialog = screen.getByRole('dialog', { name: title })
+    expect(within(dialog).getByText(content)).toBeInTheDocument()
+    expect(zIndex.registerModal).toHaveBeenCalledExactlyOnceWith(id)
+    expect(zIndex.unregisterModal).not.toHaveBeenCalled()
+
+    await userEvent.click(within(dialog).getByRole('button', { name: 'close' }))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(zIndex.unregisterModal).toHaveBeenCalledExactlyOnceWith(id)
+  })
 })
 
 describe('ChemistrySection scanners', () => {
@@ -122,6 +187,13 @@ describe('ChemistrySection scanners', () => {
     'olivine_kaguya_mi_lemelin2016', 'olivine_kaguya_sp_lemelin2022_south_pole',
   ]
   const shown = (title: string) => JSON.parse(screen.getByRole('region', { name: title }).textContent ?? '')
+  // Whether each scanner was asked to open or close
+  const toggles = () => [
+    scanners.toggleElementScanner, scanners.toggleCompoundScanner,
+    scanners.toggleDerivedIndexScanner, scanners.toggleMineralScanner,
+  ].map(toggle => toggle.mock.calls.length > 0)
+  const barsOf = (title: string): { layerIds: string[]; values: Record<string, number>; datasets: Record<string, string> } =>
+    JSON.parse(within(screen.getByRole('region', { name: title })).getByTestId('bars').dataset.props!)
 
   beforeEach(() => {
     layerContext.selectedLayers = [...unticked, ...ticked]
@@ -205,9 +277,41 @@ describe('ChemistrySection scanners', () => {
     layerContext.tickedLayers = new Set(listed)
     render(<ChemistrySection />)
 
-    order.layerIds = []
     act(() => point.listener!({ values: { aluminum_lp_grs: 1 }, unavailableLayerIds: ['aluminum_ch2_class'] }))
-    expect(order.layerIds).toContainEqual(listed)
+    expect(barsOf('Element Scanner').layerIds).toEqual(listed)
+  })
+
+  it.each([
+    { title: 'Element Scanner', toggle: scanners.toggleElementScanner },
+    { title: 'Compound Scanner', toggle: scanners.toggleCompoundScanner },
+    { title: 'Derived Index Scanner', toggle: scanners.toggleDerivedIndexScanner },
+    { title: 'Mineral Scanner', toggle: scanners.toggleMineralScanner },
+  ])('close the $title from its close button', async ({ title, toggle }) => {
+    render(<ChemistrySection />)
+    await userEvent.click(within(screen.getByRole('region', { name: title })).getByRole('button', { name: 'Close' }))
+    expect(toggle).toHaveBeenCalledExactlyOnceWith(false)
+    expect(toggles().filter(called => called)).toHaveLength(1)
+  })
+
+  it.each([
+    { title: 'Element Scanner', toggle: scanners.toggleElementScanner, category: 'chemical' },
+    { title: 'Compound Scanner', toggle: scanners.toggleCompoundScanner, category: 'compound' },
+    { title: 'Derived Index Scanner', toggle: scanners.toggleDerivedIndexScanner, category: 'derived-index' },
+    { title: 'Mineral Scanner', toggle: scanners.toggleMineralScanner, category: 'mineral' },
+  ])('close the $title once its last map leaves Layer Management', ({ toggle, category }) => {
+    const all = layerContext.selectedLayers
+    const others = all.filter(id => layersConfig.layers[id].category !== category)
+    const last = all.find(id => !others.includes(id))!
+    const { rerender } = render(<ChemistrySection />)
+
+    layerContext.selectedLayers = [...others, last]
+    rerender(<ChemistrySection />)
+    expect(toggles()).not.toContain(true)
+
+    layerContext.selectedLayers = others
+    rerender(<ChemistrySection />)
+    expect(toggle).toHaveBeenCalledExactlyOnceWith(false)
+    expect(toggles().filter(called => called)).toHaveLength(1)
   })
 
   describe('after a change of the ticked maps', () => {
@@ -251,6 +355,35 @@ describe('ChemistrySection scanners', () => {
 
       read([])
       expect(shown(title)).toEqual({ values: [], nodata: [second], unavailable: [], unread: [] })
+    })
+
+    it.each(kinds)('the bars of the $title follow a new order while paused, with their values', ({ title, first, second }) => {
+      layerContext.selectedLayers = listed
+      layerContext.tickedLayers = new Set([first, second])
+      const { rerender } = render(<ChemistrySection />)
+      act(() => point.listener!({ values: { [first]: 1, [second]: 2 }, unavailableLayerIds: [] }))
+      pause()
+      expect(barsOf(title)).toMatchObject({ layerIds: [first, second], values: { [first]: 1, [second]: 2 } })
+
+      layerContext.selectedLayers = [...listed].reverse()
+      rerender(<ChemistrySection />)
+      expect(barsOf(title)).toMatchObject({ layerIds: [second, first], values: { [first]: 1, [second]: 2 } })
+    })
+
+    it.each(kinds)('the $title alone takes the dataset picked in it, and keeps it while paused', async ({ title, first, second }) => {
+      renderWith(listed)
+      read(listed)
+      const region = within(screen.getByRole('region', { name: title }))
+      await userEvent.click(region.getByRole('button', { name: `Pick ${second}` }))
+      const datasets = () => kinds.map(kind => [kind.title, barsOf(kind.title).datasets])
+      const expected = (picked: string) => kinds.map(kind => [kind.title, kind.title === title ? { Sy: picked } : {}])
+      expect(datasets()).toEqual(expected(second))
+
+      pause()
+      expect(datasets()).toEqual(expected(second))
+
+      await userEvent.click(region.getByRole('button', { name: `Pick ${first}` }))
+      expect(datasets()).toEqual(expected(first))
     })
 
     it('a derived index is not read until the next reading', () => {

@@ -263,7 +263,7 @@ function renderBarsPanel(
         0.75: '0.75%',
         1: 'HIGH'
       };
-      return labels[d as number] || '';
+      return labels[d as number];
     });
 
   g.append('g')
@@ -423,8 +423,8 @@ function renderBarsPanel(
     .enter()
     .append('line')
     .attr('class', 'element-separator')
-    .attr('x1', d => (xScale(d.layerName) || 0) + xScale.bandwidth() + xScale.padding() * xScale.bandwidth() / 2)
-    .attr('x2', d => (xScale(d.layerName) || 0) + xScale.bandwidth() + xScale.padding() * xScale.bandwidth() / 2)
+    .attr('x1', d => xScale(d.layerName)! + xScale.bandwidth() + xScale.padding() * xScale.bandwidth() / 2)
+    .attr('x2', d => xScale(d.layerName)! + xScale.bandwidth() + xScale.padding() * xScale.bandwidth() / 2)
     .attr('y1', innerHeight + 5)
     .attr('y2', innerHeight + 45)
     .style('stroke', '#fff')
@@ -565,7 +565,7 @@ function renderBarsPanel(
       .attr('stroke-width', 1)
       .attr('stroke-linecap', 'round')
       .style('opacity', 0.75)
-      .attr('d', rollLineGen(genRollPts()) ?? '');
+      .attr('d', rollLineGen(genRollPts()));
 
     function rollMorph() {
       if (!rollGroup.isConnected) return;
@@ -573,7 +573,7 @@ function renderBarsPanel(
         .transition()
         .duration(rollDur + Math.random() * rollDur * 0.25)
         .ease(d3.easeSinInOut)
-        .attr('d', rollLineGen(genRollPts()) ?? '')
+        .attr('d', rollLineGen(genRollPts()))
         .on('end', rollMorph);
     }
     rollMorph();
@@ -641,15 +641,13 @@ export const ResourceBarsVisualizer: React.FC<ResourceBarsVisalizerProps> = ({
   };
 
   useEffect(() => {
-    if (!containerRef.current) return;
-
     const resizeObserver = new ResizeObserver((entries) => {
       for (const entry of entries) {
         setWidth(propWidth || entry.contentRect.width);
       }
     });
 
-    resizeObserver.observe(containerRef.current);
+    resizeObserver.observe(containerRef.current!);
     return () => resizeObserver.disconnect();
   }, [propWidth]);
 

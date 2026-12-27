@@ -21,11 +21,17 @@ vi.mock('geoConfigExporter', () => ({
       olivine_sp_north:      { category: 'mineral',  mineral: 'olivine',   units: 'wt%', displayName: 'Olivine Abundance · Kaguya SP, North Pole' },
       olivine_mi:            { category: 'mineral',  mineral: 'olivine',   units: 'wt%'        },
       plagioclase_mi:        { category: 'mineral',  mineral: 'plagioclase', units: 'wt%'      },
+      al2o3_primary:         { category: 'compound', compound: 'al2o3',    units: 'wt%'        },
+      oxide_unnamed:         { category: 'compound',                       units: 'wt%'        },
+      rock_unnamed:          { category: 'mineral',                        units: 'wt%'        },
+      sodium_primary:        { category: 'chemical', element: 'sodium',    units: 'wt%'        },
+      h2o_primary:           { category: 'compound', compound: 'h2o',      units: 'wt%'        },
+      garnet_primary:        { category: 'mineral',  mineral: 'garnet',    units: 'wt%'        },
     },
   },
 }))
 
-import { render, screen, within } from '@testing-library/react'
+import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { calculateAbundanceScore, ResourceBarsVisualizer } from './ResourceBarsVisualizer'
 
@@ -36,8 +42,14 @@ import { calculateAbundanceScore, ResourceBarsVisualizer } from './ResourceBarsV
 //   feo:       0 – 22.0 wt%   tio2:      0 – 15.0 wt%
 //   minerals:  0 – 100  wt%
 
+// Reports a new width of the visualizer drawn last.
+let resizeTo: (width: number) => void
+
 beforeAll(() => {
   vi.stubGlobal('ResizeObserver', class {
+    constructor(callback: (entries: { contentRect: { width: number } }[]) => void) {
+      resizeTo = width => callback([{ contentRect: { width } }])
+    }
     observe = vi.fn()
     unobserve = vi.fn()
     disconnect = vi.fn()
@@ -115,6 +127,23 @@ describe('calculateAbundanceScore', () => {
 
     it('returns 50 for a layer with no element field', () => {
       expect(calculateAbundanceScore('calcium_primary', 0)).not.toBeUndefined()
+    })
+
+    it.each([
+      { kind: 'a compound', layer: 'h2o_primary' },
+      { kind: 'a mineral', layer: 'garnet_primary' },
+    ])('returns 50 for $kind without a reference range', ({ layer }) => {
+      expect(calculateAbundanceScore(layer, 0)).toBe(50)
+      expect(calculateAbundanceScore(layer, 90)).toBe(50)
+    })
+
+    it('returns 50 for an element without a reference range, and warns', () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      expect(calculateAbundanceScore('sodium_primary', 90)).toBe(50)
+      expect(warn).toHaveBeenCalledExactlyOnceWith(
+        expect.stringContaining('No elemental range defined for element: sodium')
+      )
+      warn.mockRestore()
     })
   })
 
@@ -218,13 +247,48 @@ describe('ResourceBarsVisualizer — nodata state', () => {
     })
   })
 
-  it('names a layer without an element after its id', () => {
+  it.each([
+    { resource: 'an element', layer: 'unnamed_primary', panel: 'Major Elements', symbol: 'UN' },
+    { resource: 'a compound', layer: 'oxide_unnamed', panel: 'Compounds', symbol: 'OX' },
+    { resource: 'a mineral', layer: 'rock_unnamed', panel: 'Minerals', symbol: 'RO' },
+  ])('names a layer without $resource after its id', ({ layer, panel, symbol }) => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
-    render(<ResourceBarsVisualizer values={{ unnamed_primary: 5 }} />)
-    expect(screen.getByText('Major Elements')).toBeInTheDocument()
-    expect(screen.getByText('UN')).toBeInTheDocument()
-    expect(warn).toHaveBeenCalledWith('No element defined for layer: unnamed_primary')
+    render(<ResourceBarsVisualizer values={{ [layer]: 5 }} />)
+    expect(screen.getByText(panel)).toBeInTheDocument()
+    expect(screen.getByText(symbol)).toBeInTheDocument()
+    expect(warn).toHaveBeenCalledWith(`No element defined for layer: ${layer}`)
     warn.mockRestore()
+  })
+
+  describe('size of the symbol', () => {
+    it.each([
+      { symbol: 'Fe', layer: 'iron_primary', size: '12px' },
+      { symbol: 'TiO₂', layer: 'tio2_primary', size: '10px' },
+      { symbol: 'Al₂O₃', layer: 'al2o3_primary', size: '8px' },
+    ])('is $size for $symbol, with and without a value', ({ symbol, layer, size }) => {
+      const { rerender } = render(<ResourceBarsVisualizer values={{ [layer]: 5 }} />)
+      expect(screen.getByText(symbol)).toHaveStyle({ fontSize: size })
+
+      rerender(<ResourceBarsVisualizer values={{}} nodataLayerIds={[layer]} />)
+      expect(screen.getByText('N/A')).toBeInTheDocument()
+      expect(screen.getByText(symbol)).toHaveStyle({ fontSize: size })
+    })
+  })
+
+  describe('width of the chart', () => {
+    it('follows its container', () => {
+      const { container } = render(<ResourceBarsVisualizer values={{ calcium_primary: 7 }} />)
+      act(() => resizeTo(320))
+      expect(container.querySelector('svg')).toHaveAttribute('width', '320')
+      act(() => resizeTo(410))
+      expect(container.querySelector('svg')).toHaveAttribute('width', '410')
+    })
+
+    it('stays the one given', () => {
+      const { container } = render(<ResourceBarsVisualizer values={{ calcium_primary: 7 }} width={270} />)
+      act(() => resizeTo(410))
+      expect(container.querySelector('svg')).toHaveAttribute('width', '270')
+    })
   })
 
   describe('mixed state (partial data)', () => {

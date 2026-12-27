@@ -19,22 +19,25 @@ vi.mock('../components/viewer/ScanIndicator/ScanIndicator', () => ({
     this.hide = vi.fn();
     this.updatePosition = vi.fn();
     this.showAt = vi.fn();
-    this.destroy = vi.fn();
   }),
 }))
 
 // Input actions set by the service, by event type, for tests that fire them.
 const inputActions: Record<string, (event: unknown) => void> = {}
+// The input handlers created, the current one last.
+const inputHandlers: { destroy: ReturnType<typeof vi.fn> }[] = []
 
 vi.mock('cesium', () => ({
   Math: { toDegrees: (rad: number) => rad },
   ScreenSpaceEventHandler: class {
+    destroy = vi.fn()
+    constructor() { inputHandlers.push(this) }
     setInputAction(action: (event: unknown) => void, type: string) { inputActions[type] = action }
-    destroy() {}
   },
   ScreenSpaceEventType: { LEFT_DOWN: 'LEFT_DOWN', LEFT_UP: 'LEFT_UP', MOUSE_MOVE: 'MOUSE_MOVE' },
   Cartographic: { fromDegrees: (lon: number, lat: number) => ({ lon, lat }) },
   Rectangle: {
+    fromDegrees: (west: number, south: number, east: number, north: number) => ({ west, south, east, north }),
     contains: (r: { west: number; south: number; east: number; north: number }, c: { lon: number; lat: number }) =>
       c.lon >= r.west && c.lon <= r.east && c.lat >= r.south && c.lat <= r.north,
   },
@@ -1451,6 +1454,269 @@ describe('PointValueService: large layers read by the point service', () => {
     await vi.advanceTimersByTimeAsync(500)
     expect(updates).toEqual([{ values: { layer_a: 7.6 }, unavailableLayerIds: [], isPaused: false }])
     expect(console.error).not.toHaveBeenCalled()
+  })
+})
+
+describe('PointValueService: use by the app', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.mocked(getBatchedPointValueUrl).mockClear()
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    inputHandlers.length = 0
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+  })
+
+  const VALUES: Record<string, number> = { a: 1.5, b: 2.5, a_variant: 3.5 }
+  const requested = () =>
+    vi.mocked(getBatchedPointValueUrl).mock.calls.map(([assetKeys, lon, lat]) => [assetKeys, lon, lat])
+  const assetListLoads = () =>
+    vi.mocked(fetch).mock.calls.filter(([url]) => String(url).endsWith('assets.json')).length
+  const settle = () => vi.advanceTimersByTimeAsync(500)
+
+  // Answers the asset list, unless it fails, and a value for each asset requested.
+  function stubServer({ assetList = true } = {}) {
+    vi.stubGlobal('fetch', vi.fn((url: string) => {
+      if (url.endsWith('assets.json')) {
+        return assetList
+          ? Promise.resolve({ ok: true, status: 200, json: async () => ({ assets: Object.keys(VALUES) }) })
+          : failedFetch(502)
+      }
+      const [assetKeys] = vi.mocked(getBatchedPointValueUrl).mock.lastCall!
+      return resolvedFetch(assetKeys.map(key => VALUES[key]), assetKeys)
+    }))
+  }
+
+  function newService() {
+    const service = new PointValueService()
+    const updates: PointValueCallbackData[] = []
+    service.onValuesUpdate(data => updates.push(data))
+    return { service, updates, indicator: (service as any).scanIndicator }
+  }
+
+  // A service reading the given layers, on a globe the cursor has not entered.
+  async function startedService(layers: string[]) {
+    stubServer()
+    const context = newService()
+    context.service.setViewer(makeFakeViewer() as any)
+    context.service.start()
+    context.service.setSelectedLayers(layers)
+    await settle()
+    return context
+  }
+
+  describe('subscriptions', () => {
+    it('stop alone, even when ended twice', async () => {
+      const { service, updates } = await startedService(['layer_a'])
+      const removed = vi.fn()
+      const end = service.onValuesUpdate(removed)
+      end()
+      end()
+      move(10, 10)
+      await settle()
+      expect(removed).not.toHaveBeenCalled()
+      expect(updates).toEqual([{ values: { layer_a: 1.5 }, unavailableLayerIds: [], isPaused: false }])
+    })
+
+    it('receive the values when another one throws', async () => {
+      stubServer()
+      const service = new PointValueService()
+      service.setViewer(makeFakeViewer() as any)
+      service.start()
+      service.setSelectedLayers(['layer_a'])
+      const failure = new Error('failed subscriber')
+      service.onValuesUpdate(() => { throw failure })
+      const updates: PointValueCallbackData[] = []
+      service.onValuesUpdate(data => updates.push(data))
+
+      move(10, 10)
+      await settle()
+      expect(updates).toEqual([{ values: { layer_a: 1.5 }, unavailableLayerIds: [], isPaused: false }])
+      expect(console.error).toHaveBeenCalledExactlyOnceWith('Error in values update callback:', failure)
+    })
+  })
+
+  describe('viewer', () => {
+    it('is needed to start', async () => {
+      stubServer()
+      const { service } = newService()
+      service.setViewer(null)
+      service.start()
+      expect(fetch).not.toHaveBeenCalled()
+
+      service.setViewer(makeFakeViewer() as any)
+      service.start()
+      service.setSelectedLayers(['layer_a'])
+      move(10, 10)
+      await settle()
+      expect(requested()).toEqual([[['a'], 10, 10]])
+    })
+
+    it('replaces the one before, whose input is no longer followed', async () => {
+      const { service } = await startedService(['layer_a'])
+      service.setViewer(makeFakeViewer() as any)
+      expect(inputHandlers).toHaveLength(2)
+      expect(inputHandlers[0].destroy).toHaveBeenCalledOnce()
+      expect(inputHandlers[1].destroy).not.toHaveBeenCalled()
+    })
+
+    it('leaves nothing to read once removed', async () => {
+      const { service, indicator } = await startedService(['layer_a'])
+      move(10, 10)
+      await settle()
+      service.setViewer(null)
+      indicator.hide.mockClear()
+      service.setSelectedLayers(['layer_a', 'layer_b'])
+      await settle()
+      expect(requested()).toEqual([[['a'], 10, 10]])
+      expect(indicator.hide).toHaveBeenCalled()
+    })
+  })
+
+  describe('start and stop', () => {
+    it('load the asset list once for two starts', async () => {
+      const { service } = await startedService(['layer_a'])
+      service.start()
+      await settle()
+      expect(assetListLoads()).toBe(1)
+    })
+
+    it('read nothing before the start and after the stop', async () => {
+      stubServer()
+      const { service, indicator } = newService()
+      service.setViewer(makeFakeViewer() as any)
+      service.setSelectedLayers(['layer_a'])
+      move(10, 10)
+      await settle()
+      expect(requested()).toEqual([])
+      expect(indicator.updatePosition).not.toHaveBeenCalled()
+
+      service.start()
+      service.stop()
+      move(20, 20)
+      await settle()
+      expect(requested()).toEqual([])
+      expect(indicator.updatePosition).not.toHaveBeenCalled()
+    })
+
+    it('hide the indicator once for two stops', async () => {
+      const { service, indicator } = await startedService(['layer_a'])
+      service.stop()
+      service.stop()
+      expect(indicator.hide).toHaveBeenCalledOnce()
+    })
+
+    it('read every layer without the asset list, and ask for it again at the next start', async () => {
+      stubServer({ assetList: false })
+      const { service, updates } = newService()
+      service.setViewer(makeFakeViewer() as any)
+      service.start()
+      service.setSelectedLayers(['layer_a', 'layer_b'])
+      await settle()
+      expect(console.warn).toHaveBeenCalledExactlyOnceWith(
+        'Failed to load the point index asset list:', new Error('HTTP 502: Bad Gateway')
+      )
+      move(10, 10)
+      await settle()
+      expect(updates).toEqual([{ values: { layer_a: 1.5, layer_b: 2.5 }, unavailableLayerIds: [], isPaused: false }])
+
+      service.stop()
+      service.start()
+      expect(assetListLoads()).toBe(2)
+    })
+  })
+
+  it('reads nothing while the globe is dragged', async () => {
+    const { indicator } = await startedService(['layer_a'])
+    inputActions.LEFT_DOWN({})
+    expect(indicator.hide).toHaveBeenCalledOnce()
+    move(10, 10)
+    await settle()
+    expect(requested()).toEqual([])
+    expect(indicator.updatePosition).not.toHaveBeenCalled()
+
+    inputActions.LEFT_UP({})
+    move(20, 20)
+    await settle()
+    expect(requested()).toEqual([[['a'], 20, 20]])
+    expect(indicator.updatePosition).toHaveBeenCalledExactlyOnceWith({ x: 20, y: 20 })
+  })
+
+  describe('mouse tracking', () => {
+    const paused = { values: {}, unavailableLayerIds: [] as string[], isPaused: true }
+
+    it('reports one pause when disabled twice', async () => {
+      const { service, updates } = await startedService(['layer_a'])
+      service.disableMouseTracking()
+      service.disableMouseTracking()
+      expect(updates).toEqual([paused])
+    })
+
+    it('does not read the same point again when enabled twice', async () => {
+      const { service } = await startedService(['layer_a'])
+      move(10, 10)
+      await settle()
+      service.enableMouseTracking()
+      await settle()
+      expect(requested()).toEqual([[['a'], 10, 10]])
+    })
+
+    it('reads nothing when it comes back before the cursor entered the globe', async () => {
+      const { service, updates } = await startedService(['layer_a'])
+      service.disableMouseTracking()
+      service.enableMouseTracking()
+      await settle()
+      expect(requested()).toEqual([])
+      expect(updates).toEqual([paused])
+    })
+  })
+
+  it('requests a layer inside its bounds alone', async () => {
+    const { service, updates } = await startedService(['layer_a', 'layer_b'])
+    await service.setLayerBounds('layer_a', [0, 5, 15, 20])
+
+    move(10, 10)
+    await settle()
+    move(10, 3)
+    await settle()
+    move(17, 10)
+    await settle()
+    expect(requested()).toEqual([[['a', 'b'], 10, 10], [['b'], 10, 3], [['b'], 17, 10]])
+    expect(updates.at(-1)).toEqual({ values: { layer_b: 2.5 }, unavailableLayerIds: [], isPaused: false })
+  })
+
+  describe('file of a layer', () => {
+    it('is requested once for two layers, which share its value', async () => {
+      const { service, updates } = await startedService(['layer_a', 'layer_b'])
+      service.updateActiveFilename('layer_b', 'a.tif')
+      move(10, 10)
+      await settle()
+      expect(requested()).toEqual([[['a'], 10, 10]])
+      expect(updates).toEqual([{ values: { layer_a: 1.5, layer_b: 1.5 }, unavailableLayerIds: [], isPaused: false }])
+    })
+
+    it('leaves both layers unavailable when it fails', async () => {
+      const { service, updates } = await startedService(['layer_a', 'layer_b'])
+      service.updateActiveFilename('layer_b', 'a.tif')
+      vi.stubGlobal('fetch', vi.fn(() => failedFetch(404)))
+      move(10, 10)
+      await settle()
+      expect(updates).toEqual([{ values: {}, unavailableLayerIds: ['layer_a', 'layer_b'], isPaused: false }])
+    })
+
+    it('is its default one again once the variant is cleared', async () => {
+      const { service } = await startedService(['layer_a'])
+      service.updateActiveFilename('layer_a', 'a_variant.tif')
+      move(10, 10)
+      await settle()
+      service.clearActiveFilename('layer_a')
+      move(20, 20)
+      await settle()
+      expect(requested()).toEqual([[['a_variant'], 10, 10], [['a'], 20, 20]])
+    })
   })
 })
 

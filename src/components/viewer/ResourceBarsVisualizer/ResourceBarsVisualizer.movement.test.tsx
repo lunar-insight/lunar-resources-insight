@@ -5,6 +5,9 @@ vi.mock('geoConfigExporter', () => ({
   layersConfig: {
     layers: {
       calcium_primary: { category: 'chemical', element: 'calcium', units: 'wt%' },
+      sodium_primary: { category: 'chemical', element: 'sodium', units: 'wt%' },
+      h2o_primary: { category: 'compound', compound: 'h2o', units: 'wt%' },
+      garnet_primary: { category: 'mineral', mineral: 'garnet', units: 'wt%' },
     },
   },
 }))
@@ -53,6 +56,18 @@ describe('ResourceBarsVisualizer: bar movement', () => {
     expectHeights(container, FULL_HEIGHT)
 
     vi.advanceTimersByTime(650)
+    expectHeights(container, FULL_HEIGHT / 2)
+  })
+
+  it.each([
+    { kind: 'an element', layer: 'sodium_primary' },
+    { kind: 'a compound', layer: 'h2o_primary' },
+    { kind: 'a mineral', layer: 'garnet_primary' },
+  ])('fills half the bar of $kind without a reference range', ({ layer }) => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    vi.spyOn(Math, 'random').mockReturnValue(1)
+    const { container } = render(<ResourceBarsVisualizer values={{ [layer]: 90 }} />)
+    vi.advanceTimersByTime(420)
     expectHeights(container, FULL_HEIGHT / 2)
   })
 
