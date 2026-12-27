@@ -20,15 +20,30 @@ import { DerivedIndexVisualizer } from 'components/viewer/DerivedIndexVisualizer
 import { useBoundaryRef } from 'components/reference/BoundaryRefProvider';
 import { useZIndex } from 'utils/ZIndexProvider';
 
+type ScannerKind = 'chemical' | 'compound' | 'derivedIndex' | 'mineral';
+
+// The last reading. It stays while the scan is paused.
+interface ScannerReading {
+  // The layers read for each window that was open and still is
+  layerIds: Partial<Record<ScannerKind, string[]>>;
+  values: { [layerId: string]: number };
+  unavailableLayerIds: string[];
+}
+
+// Ticked maps of a window. The values keep the order of Layer Management, which
+// the bars follow.
+interface ScannedLayers {
+  values: { [layerId: string]: number };
+  nodataLayerIds: string[];
+  unavailableLayerIds: string[];
+  unreadLayerIds: string[];
+}
+
 const ChemistrySection: React.FC = () => {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isCompoundModalOpen, setIsCompoundModalOpen] = useState(false);
   const [isDerivedIndicesModalOpen, setIsDerivedIndicesModalOpen] = useState(false);
-  const [hoverValues, setHoverValues] = useState<{[key: string]: number} | null>(null);
-  const [compoundHoverValues, setCompoundHoverValues] = useState<{[key: string]: number} | null>(null);
-  const [derivedIndexHoverValues, setDerivedIndexHoverValues] = useState<{[key: string]: number} | null>(null);
-  const [mineralHoverValues, setMineralHoverValues] = useState<{[key: string]: number} | null>(null);
-  const [unavailableLayerIds, setUnavailableLayerIds] = useState<string[]>([]);
+  const [reading, setReading] = useState<ScannerReading>({ layerIds: {}, values: {}, unavailableLayerIds: [] });
   const [isPaused, setIsPaused] = useState(false);
 
   // Which layer feeds the bar for a given symbol, when more than one selected
@@ -110,29 +125,25 @@ const ChemistrySection: React.FC = () => {
     pointValueService.setViewer(viewer);
   }, [viewer]);
 
-  // A scan costs per layer, and a closed window displays nothing, so only the
-  // open windows contribute layers.
+  const openScanners = useMemo((): ScannerKind[] => [
+    ...(showElementScanner ? ['chemical' as const] : []),
+    ...(showCompoundScanner ? ['compound' as const] : []),
+    ...(showDerivedIndexScanner ? ['derivedIndex' as const] : []),
+    ...(showMineralScanner ? ['mineral' as const] : []),
+  ], [showElementScanner, showCompoundScanner, showDerivedIndexScanner, showMineralScanner]);
+
+  // A closed window is hidden, where a chart has no size to be drawn at, so it
+  // forgets its reading.
   useEffect(() => {
-    pointValueService.setSelectedLayers([
-      ...(showElementScanner ? scannedLayerIds.chemical : []),
-      ...(showCompoundScanner ? scannedLayerIds.compound : []),
-      ...(showDerivedIndexScanner ? scannedLayerIds.derivedIndex : []),
-      ...(showMineralScanner ? scannedLayerIds.mineral : []),
-    ]);
-  }, [
-    showElementScanner, showCompoundScanner, showDerivedIndexScanner, showMineralScanner,
-    scannedLayerIds,
-  ]);
+    setReading(current => ({
+      ...current,
+      layerIds: Object.fromEntries(Object.entries(current.layerIds).filter(([kind]) => openScanners.includes(kind as ScannerKind))),
+    }));
+  }, [openScanners]);
 
   useEffect(() => {
-    const eitherOpen = showElementScanner || showCompoundScanner || showDerivedIndexScanner || showMineralScanner;
-    if (!eitherOpen) {
+    if (openScanners.length === 0) {
       pointValueService.stop();
-      setHoverValues(null);
-      setCompoundHoverValues(null);
-      setDerivedIndexHoverValues(null);
-      setMineralHoverValues(null);
-      setUnavailableLayerIds([]);
       setIsPaused(false);
       return;
     }
@@ -140,26 +151,22 @@ const ChemistrySection: React.FC = () => {
     pointValueService.start();
     const unsubscribe = pointValueService.onValuesUpdate((data) => {
       setIsPaused(data.isPaused || false);
-      setUnavailableLayerIds(data.unavailableLayerIds);
-      if (data.isPaused) {
-        // Element, compound and mineral bars keep their last real values here and dim
-        // via ResourceBarsVisualizer's isPaused prop.
-        setDerivedIndexHoverValues(null);
-        return;
-      }
-      // The bars follow the order of the values, here that of Layer Management.
-      const valuesOf = (layerIds: string[]) =>
-        Object.fromEntries(layerIds.filter(id => id in data.values).map(id => [id, data.values[id]]));
-      if (showElementScanner) setHoverValues(valuesOf(scannedLayerIds.chemical));
-      if (showCompoundScanner) setCompoundHoverValues(valuesOf(scannedLayerIds.compound));
-      if (showDerivedIndexScanner) setDerivedIndexHoverValues(valuesOf(scannedLayerIds.derivedIndex));
-      if (showMineralScanner) setMineralHoverValues(valuesOf(scannedLayerIds.mineral));
+      if (data.isPaused) return;
+      setReading({
+        layerIds: Object.fromEntries(openScanners.map(kind => [kind, scannedLayerIds[kind]])),
+        values: data.values,
+        unavailableLayerIds: data.unavailableLayerIds,
+      });
     });
     return unsubscribe;
-  }, [
-    showElementScanner, showCompoundScanner, showDerivedIndexScanner, showMineralScanner,
-    scannedLayerIds,
-  ]);
+  }, [openScanners, scannedLayerIds]);
+
+  // A scan costs per layer, and a closed window displays nothing, so only the
+  // open windows contribute layers. The service can answer during this call, so
+  // it follows the subscription.
+  useEffect(() => {
+    pointValueService.setSelectedLayers(openScanners.flatMap(kind => scannedLayerIds[kind]));
+  }, [openScanners, scannedLayerIds]);
 
   // Auto close element scanner when all elements are deselected while scanner is open
   useEffect(() => {
@@ -239,31 +246,24 @@ const ChemistrySection: React.FC = () => {
     else addEntry(entryOfLayer(layerId));
   };
 
-  const renderCompoundBoxContent = () => {
-    if (compoundHoverValues === null) {
-      return <p>Hover over the map to scan resources</p>;
+  // Content of a scanner window: its ticked maps by the state of their last
+  // reading, or a message when it has none to show.
+  const renderScanner = (
+    kind: ScannerKind,
+    listedLayerIds: string[],
+    renderLayers: (layers: ScannedLayers) => React.ReactNode
+  ) => {
+    const layerIds = scannedLayerIds[kind];
+    if (listedLayerIds.length > 0 && layerIds.length === 0) {
+      return (
+        <div>
+          <p>No map ticked</p>
+          <small>Tick a map in Layer Management to scan it</small>
+        </div>
+      );
     }
 
-    const presentIds = new Set(Object.keys(compoundHoverValues));
-    const unavailableIds = new Set(unavailableLayerIds);
-    const nodataLayerIds = scannedLayerIds.compound.filter(id => !presentIds.has(id) && !unavailableIds.has(id));
-    const unavailableIdsForPanel = scannedLayerIds.compound.filter(id => unavailableIds.has(id));
-
-    return (
-      <ResourceBarsVisualizer
-        values={compoundHoverValues}
-        nodataLayerIds={nodataLayerIds}
-        unavailableLayerIds={unavailableIdsForPanel}
-        width={270}
-        activeDatasetBySymbol={activeCompoundDataset}
-        onSelectDataset={selectCompoundDataset}
-        isPaused={isPaused}
-      />
-    );
-  };
-
-  const renderDerivedIndexBoxContent = () => {
-    if (isPaused) {
+    if (kind === 'derivedIndex' && isPaused) {
       return (
         <div>
           <p>⏸️ Scan paused</p>
@@ -272,70 +272,18 @@ const ChemistrySection: React.FC = () => {
       );
     }
 
-    if (derivedIndexHoverValues === null) {
-      return <p>Hover over the map to scan resources</p>;
-    }
+    const readLayerIds = reading.layerIds[kind];
+    if (!readLayerIds) return <p>Hover over the map to scan resources</p>;
 
-    const presentIds = new Set(Object.keys(derivedIndexHoverValues));
-    const unavailableIds = new Set(unavailableLayerIds);
-    const nodataLayerIds = scannedLayerIds.derivedIndex.filter(id => !presentIds.has(id) && !unavailableIds.has(id));
-    const unavailableIdsForPanel = scannedLayerIds.derivedIndex.filter(id => unavailableIds.has(id));
-
-    return (
-      <DerivedIndexVisualizer
-        values={derivedIndexHoverValues}
-        nodataLayerIds={nodataLayerIds}
-        unavailableLayerIds={unavailableIdsForPanel}
-        width={270}
-      />
-    );
-  };
-
-  const renderMineralBoxContent = () => {
-    if (mineralHoverValues === null) {
-      return <p>Hover over the map to scan resources</p>;
-    }
-
-    const presentIds = new Set(Object.keys(mineralHoverValues));
-    const unavailableIds = new Set(unavailableLayerIds);
-    const nodataLayerIds = scannedLayerIds.mineral.filter(id => !presentIds.has(id) && !unavailableIds.has(id));
-    const unavailableIdsForPanel = scannedLayerIds.mineral.filter(id => unavailableIds.has(id));
-
-    return (
-      <ResourceBarsVisualizer
-        values={mineralHoverValues}
-        nodataLayerIds={nodataLayerIds}
-        unavailableLayerIds={unavailableIdsForPanel}
-        width={270}
-        activeDatasetBySymbol={activeMineralDataset}
-        onSelectDataset={selectMineralDataset}
-        isPaused={isPaused}
-      />
-    );
-  };
-
-  const renderValueBoxContent = () => {
-    if (hoverValues === null) {
-      return <p>Hover over the map to scan resources</p>;
-    }
-
-    const presentIds = new Set(Object.keys(hoverValues));
-    const unavailableIds = new Set(unavailableLayerIds);
-    const nodataLayerIds = scannedLayerIds.chemical.filter(id => !presentIds.has(id) && !unavailableIds.has(id));
-    const unavailableIdsForPanel = scannedLayerIds.chemical.filter(id => unavailableIds.has(id));
-
-    return (
-      <ResourceBarsVisualizer
-        values={hoverValues}
-        nodataLayerIds={nodataLayerIds}
-        unavailableLayerIds={unavailableIdsForPanel}
-        width={270}
-        height={250}
-        activeDatasetBySymbol={activeChemicalDataset}
-        onSelectDataset={selectChemicalDataset}
-        isPaused={isPaused}
-      />
-    );
+    const { values, unavailableLayerIds } = reading;
+    const layers: ScannedLayers = { values: {}, nodataLayerIds: [], unavailableLayerIds: [], unreadLayerIds: [] };
+    layerIds.forEach(id => {
+      if (!readLayerIds.includes(id)) layers.unreadLayerIds.push(id);
+      else if (id in values) layers.values[id] = values[id];
+      else if (unavailableLayerIds.includes(id)) layers.unavailableLayerIds.push(id);
+      else layers.nodataLayerIds.push(id);
+    });
+    return renderLayers(layers);
   };
 
   // selectedElements to table for PeriodicTable
@@ -396,7 +344,16 @@ const ChemistrySection: React.FC = () => {
           id="element-concentration-box"
         >
           <div className='map-hover-values-box__content'>
-            {renderValueBoxContent()}
+            {renderScanner('chemical', selectedChemicalLayerIds, layers => (
+              <ResourceBarsVisualizer
+                {...layers}
+                width={270}
+                height={250}
+                activeDatasetBySymbol={activeChemicalDataset}
+                onSelectDataset={selectChemicalDataset}
+                isPaused={isPaused}
+              />
+            ))}
           </div>
         </DraggableBoxContentContainer>
       </Portal>
@@ -412,7 +369,15 @@ const ChemistrySection: React.FC = () => {
           cascadeIndex={1}
         >
           <div className='map-hover-values-box__content'>
-            {renderCompoundBoxContent()}
+            {renderScanner('compound', selectedCompoundLayerIds, layers => (
+              <ResourceBarsVisualizer
+                {...layers}
+                width={270}
+                activeDatasetBySymbol={activeCompoundDataset}
+                onSelectDataset={selectCompoundDataset}
+                isPaused={isPaused}
+              />
+            ))}
           </div>
         </DraggableBoxContentContainer>
       </Portal>
@@ -428,7 +393,9 @@ const ChemistrySection: React.FC = () => {
           cascadeIndex={2}
         >
           <div className='map-hover-values-box__content'>
-            {renderDerivedIndexBoxContent()}
+            {renderScanner('derivedIndex', selectedDerivedIndexLayerIds, layers => (
+              <DerivedIndexVisualizer {...layers} width={270} />
+            ))}
           </div>
         </DraggableBoxContentContainer>
       </Portal>
@@ -444,7 +411,15 @@ const ChemistrySection: React.FC = () => {
           cascadeIndex={3}
         >
           <div className='map-hover-values-box__content'>
-            {renderMineralBoxContent()}
+            {renderScanner('mineral', selectedMineralLayerIds, layers => (
+              <ResourceBarsVisualizer
+                {...layers}
+                width={270}
+                activeDatasetBySymbol={activeMineralDataset}
+                onSelectDataset={selectMineralDataset}
+                isPaused={isPaused}
+              />
+            ))}
           </div>
         </DraggableBoxContentContainer>
       </Portal>

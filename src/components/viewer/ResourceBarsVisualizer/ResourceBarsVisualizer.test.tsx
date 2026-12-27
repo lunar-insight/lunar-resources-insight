@@ -7,6 +7,7 @@ vi.mock('geoConfigExporter', () => ({
       iron_secondary:        { category: 'chemical', element: 'iron',      units: 'wt%', displayName: 'Iron Abundance · Kaguya XRS' },
       iron_primary:          { category: 'chemical', element: 'iron',      units: 'wt%'        },
       magnesium_primary:     { category: 'chemical', element: 'magnesium', units: 'wt%'        },
+      titanium_low:          { category: 'chemical', element: 'titanium',  units: 'wt%'        },
       titanium_primary:      { category: 'chemical', element: 'titanium',  units: 'wt%'        },
       hydrogen_lawrence2022: { category: 'chemical', element: 'hydrogen',  units: 'ppm'        },
       thorium_low:           { category: 'chemical', element: 'thorium',   units: 'ppm'        },
@@ -195,6 +196,12 @@ describe('ResourceBarsVisualizer — nodata state', () => {
   })
 
   describe('count rate rows', () => {
+    it('shows an ellipsis for a layer not read yet', () => {
+      render(<ResourceBarsVisualizer values={{}} unreadLayerIds={['neutron_primary']} />)
+      expect(screen.getByText('…')).toBeInTheDocument()
+      expect(screen.queryByText('—')).not.toBeInTheDocument()
+    })
+
     it('shows an em dash for a nodata count_rate layer', () => {
       render(<ResourceBarsVisualizer values={{}} nodataLayerIds={['neutron_primary']} />)
       expect(screen.getByText('Spatial Signal')).toBeInTheDocument()
@@ -559,6 +566,11 @@ describe('ResourceBarsVisualizer — order of the dataset list', () => {
       rows: [`${TOP}, Reading unavailable`, `${BOTTOM}, 6.90 wt%, active`],
     },
     {
+      name: 'a map not read yet',
+      props: { values: { iron_secondary: 6.9 }, unreadLayerIds: ['iron_primary'] },
+      rows: [`${TOP}, Not read yet`, `${BOTTOM}, 6.90 wt%, active`],
+    },
+    {
       name: 'no map with a value',
       props: { values: {}, nodataLayerIds: ['iron_secondary'], unavailableLayerIds: ['iron_primary'] },
       rows: [`${TOP}, Reading unavailable, active`, `${BOTTOM}, No data here`],
@@ -660,6 +672,116 @@ describe('ResourceBarsVisualizer — change of map', () => {
     rerender(<ResourceBarsVisualizer values={{ iron_primary: 2 }} nodataLayerIds={['thorium_grs']} />)
     expect(shownValues(container)).toEqual(['2.00'])
     expect(screen.getByText('N/A')).toBeInTheDocument()
+  })
+})
+
+// ─── Bars without a value ───────────────────────────────────────────────────
+
+describe('ResourceBarsVisualizer: bars without a value', () => {
+  const shown = (container: HTMLElement) =>
+    [...container.querySelectorAll('.nodata-label, .nodata-group .resource-value')].map(text => text.textContent)
+
+  it.each([
+    { state: 'no data', props: { nodataLayerIds: ['iron_primary'] }, texts: ['N/A', '—'] },
+    { state: 'a failed reading', props: { unavailableLayerIds: ['iron_primary'] }, texts: ['?', '?'] },
+    { state: 'no reading yet', props: { unreadLayerIds: ['iron_primary'] }, texts: ['…', '…'] },
+  ])('tell $state', ({ props, texts }) => {
+    const { container } = render(<ResourceBarsVisualizer values={{}} {...props} />)
+    expect(shown(container)).toEqual(texts)
+  })
+
+  it('are drawn again when the reason changes', () => {
+    const { container, rerender } = render(<ResourceBarsVisualizer values={{}} unreadLayerIds={['iron_primary']} />)
+    rerender(<ResourceBarsVisualizer values={{}} nodataLayerIds={['iron_primary']} />)
+    expect(shown(container)).toEqual(['N/A', '—'])
+  })
+
+  it('move only where the map was read', () => {
+    const { container } = render(
+      <ResourceBarsVisualizer
+        values={{}}
+        nodataLayerIds={['iron_primary']}
+        unavailableLayerIds={['calcium_primary']}
+        unreadLayerIds={['magnesium_primary']}
+      />
+    )
+    expect(container.querySelectorAll('.nodata-group')).toHaveLength(3)
+    expect(container.querySelectorAll('.nodata-group path')).toHaveLength(1)
+  })
+})
+
+// ─── Place of the picker ────────────────────────────────────────────────────
+
+describe('ResourceBarsVisualizer: place of the picker', () => {
+  beforeEach(() => {
+    vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(220)
+    vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(368)
+  })
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  const picker = (symbol: string) => screen.getByRole('button', { name: `${symbol}: choose which dataset feeds this bar` })
+  // Center of a symbol's box in the chart, which starts 30 px from the top.
+  const boxOf = (container: HTMLElement, symbol: string) => {
+    const group = [...container.querySelectorAll('.resource-group, .nodata-group')]
+      .find(bar => bar.querySelector('.element-symbol')!.textContent === symbol)!
+    const box = group.querySelector('.element-symbol-square')!
+    return {
+      x: Number(group.getAttribute('transform')!.match(/translate\(([\d.]+)/)![1]) + Number(box.getAttribute('x')) + 12,
+      y: 30 + Number(box.getAttribute('y')) + 12,
+    }
+  }
+  const expectOnSymbol = (container: HTMLElement, symbol: string) => {
+    const wrapper = picker(symbol).parentElement!
+    const box = boxOf(container, symbol)
+    expect(parseFloat(wrapper.style.left)).toBeCloseTo(box.x, 3)
+    expect(parseFloat(wrapper.style.top)).toBeCloseTo(box.y, 3)
+  }
+
+  describe.each([
+    { chart: 'major elements', symbol: 'Fe', top: 'iron_primary', bottom: 'iron_secondary', other: 'calcium_primary' },
+    { chart: 'trace elements', symbol: 'Th', top: 'thorium_grs', bottom: 'thorium_low', other: 'hydrogen_lawrence2022' },
+    { chart: 'compounds', symbol: 'FeO', top: 'feo_primary', bottom: 'feo_secondary', other: 'tio2_primary' },
+    { chart: 'minerals', symbol: 'Ol', top: 'olivine_mi', bottom: 'olivine_sp_north', other: 'plagioclase_mi' },
+  ])('$chart', ({ symbol, top, bottom, other }) => {
+    it('is on the symbol of the bar', () => {
+      const { container } = render(<ResourceBarsVisualizer values={{ [other]: 1, [top]: 2, [bottom]: 3 }} />)
+      expectOnSymbol(container, symbol)
+    })
+
+    it('is on the symbol of a bar without a value', () => {
+      const { container } = render(
+        <ResourceBarsVisualizer values={{ [other]: 1 }} nodataLayerIds={[top]} unreadLayerIds={[bottom]} />
+      )
+      expectOnSymbol(container, symbol)
+    })
+
+    it('appears and leaves without drawing the bars again', () => {
+      const { container, rerender } = render(<ResourceBarsVisualizer values={{ [other]: 1, [top]: 2 }} />)
+      const drawn = [...container.querySelectorAll('.resource-group')]
+      expect(drawn).toHaveLength(2)
+
+      rerender(<ResourceBarsVisualizer values={{ [other]: 1, [top]: 2 }} unreadLayerIds={[bottom]} />)
+      expectOnSymbol(container, symbol)
+      expect([...container.querySelectorAll('.resource-group')]).toEqual(drawn)
+      drawn.forEach(bar => expect(bar).toBeInTheDocument())
+
+      rerender(<ResourceBarsVisualizer values={{ [other]: 1, [top]: 2 }} />)
+      expect(screen.queryByRole('button')).not.toBeInTheDocument()
+      drawn.forEach(bar => expect(bar).toBeInTheDocument())
+    })
+  })
+
+  it('appears on a second bar of a chart that has one', () => {
+    const values = { iron_primary: 1, iron_secondary: 2, titanium_primary: 3 }
+    const { container, rerender } = render(<ResourceBarsVisualizer values={values} />)
+    const bar = container.querySelector('.resource-group')
+
+    rerender(<ResourceBarsVisualizer values={values} unreadLayerIds={['titanium_low']} />)
+    expectOnSymbol(container, 'Fe')
+    expectOnSymbol(container, 'Ti')
+    expect(bar).toBeInTheDocument()
   })
 })
 

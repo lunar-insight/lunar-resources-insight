@@ -29,6 +29,12 @@ describe('trigger button', () => {
     expect(screen.getByRole('button', { name: 'Fe: choose which dataset feeds this bar' })).toBeInTheDocument()
   })
 
+  it('is marked by a second box behind the symbol', () => {
+    renderPicker()
+    const mark = screen.getByRole('button', { name: /Fe: choose which dataset/ }).querySelector('svg')
+    expect(mark).toHaveAttribute('aria-hidden', 'true')
+  })
+
   it('renders a single trigger regardless of how many candidates are passed', () => {
     renderPicker({
       candidates: [

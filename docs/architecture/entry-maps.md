@@ -192,6 +192,12 @@ outer list, runs first:
   value at the cursor. The list keeps the order of `mapsOfEntry`, whatever the
   order in Layer Management. A pick is ignored while its map is not ticked, and
   applies again once it is. The bars follow the order of Layer Management.
+- The symbol of a bar with several ticked maps is the button that opens the list.
+  The chart gives the place of every symbol, so a button appears or leaves
+  without a redraw.
+- A change of the ticked maps applies to a scanner at once, also while the scan is
+  paused. A map ticked since the last reading shows "…" until the next one. A
+  window whose maps are all unticked says so.
 
 ## Configuration reference
 

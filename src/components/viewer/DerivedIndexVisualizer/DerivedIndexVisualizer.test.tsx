@@ -76,6 +76,17 @@ describe('DerivedIndexVisualizer — active row', () => {
 })
 
 describe('DerivedIndexVisualizer — nodata row', () => {
+  it('shows a question mark for a failed reading', () => {
+    render(<DerivedIndexVisualizer values={{}} unavailableLayerIds={['mg_number']} />)
+    expect(screen.getByText('?')).toBeInTheDocument()
+  })
+
+  it('shows an ellipsis for a layer not read yet', () => {
+    render(<DerivedIndexVisualizer values={{}} unreadLayerIds={['mg_number']} />)
+    expect(screen.getByText('…')).toBeInTheDocument()
+    expect(screen.queryByText('N/A')).not.toBeInTheDocument()
+  })
+
   it('shows N/A for a nodata layer', () => {
     render(<DerivedIndexVisualizer values={{}} nodataLayerIds={['mg_number']} />)
     expect(screen.getByText('N/A')).toBeInTheDocument()

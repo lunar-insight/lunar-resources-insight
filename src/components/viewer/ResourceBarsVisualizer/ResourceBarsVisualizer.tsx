@@ -11,7 +11,7 @@ import {
 } from 'constants/elementReferenceRanges';
 import { entryOfLayer, mapsOfEntry } from 'utils/layerEntries';
 import { getElementSymbol, getCompoundSymbol, getMineralSymbol } from 'utils/layerSymbols';
-import { ElementDatasetPicker, type DatasetCandidate } from 'components/ui/ElementDatasetPicker/ElementDatasetPicker';
+import { ElementDatasetPicker } from 'components/ui/ElementDatasetPicker/ElementDatasetPicker';
 import styles from './ResourceBarsVisualizer.module.scss';
 
 export type BarCategory = 'chemical' | 'compound' | 'mineral';
@@ -21,7 +21,6 @@ export interface ResourceData {
   value: number;
   abundanceScore: number;
   continuousPosition: number;
-  color: string;
   symbol: string;
   elementName: string;
   units: string;
@@ -35,15 +34,17 @@ export interface CountRateData {
   displayName: string;
 }
 
+// Why a map has no value: the server has no data at the point, the request
+// failed, or no reading has covered the map yet.
+type MissingReason = 'no-data' | 'unavailable' | 'unread';
+
 export interface NodataResourceData {
   layerName: string;
   symbol: string;
   elementName: string;
   units: string;
   category: BarCategory;
-  // True when the layer's request failed, so no reading exists for this point.
-  // False when the server reported no data at the point.
-  isUnavailable: boolean;
+  reason: MissingReason;
 }
 
 // A scanned map, with the value undefined where it has none.
@@ -51,17 +52,10 @@ interface ScannedMap {
   layerName: string;
   layerConfig: LayerConfig;
   value: number | undefined;
-  isUnavailable: boolean;
+  reason: MissingReason;
 }
 
-interface PickerInfo {
-  symbol: string;
-  // The map of the bar, which the picker shows as active.
-  layerName: string;
-  candidates: DatasetCandidate[];
-}
-
-interface PickerPosition {
+interface Position {
   x: number;
   y: number;
 }
@@ -70,6 +64,7 @@ interface ResourceBarsVisalizerProps {
   values: { [key: string]: number };
   nodataLayerIds?: string[];
   unavailableLayerIds?: string[];
+  unreadLayerIds?: string[];
   width?: number;
   height?: number;
   activeDatasetBySymbol?: Map<string, string>;
@@ -83,11 +78,21 @@ const MAX_HATCH_OPACITY = 0.35;
 const CHART_MARGIN_TOP = 30;
 const CHART_MARGIN_LEFT = 0;
 const CHART_AXIS_WIDTH = 50;
-const CHART_MARGIN_BOTTOM_DEFAULT = 55;
-// Extra room reserved below the value row so the dataset-picker toggle
-// (rendered as an HTML overlay, not SVG) never overlaps the next panel.
-const CHART_MARGIN_BOTTOM_WITH_PICKER = 71;
-const PICKER_Y_OFFSET = 59;
+const CHART_MARGIN_BOTTOM = 55;
+const SYMBOL_BOX_SIZE = 24;
+// From the bottom line of the chart to the center of the symbol's box
+const SYMBOL_Y_OFFSET = 20;
+
+const greens = d3.scaleSequential(d3.interpolateGreens).domain([1, 0]);
+const blues = d3.scaleSequential(d3.interpolateBlues).domain([1, 0]);
+const purples = d3.scaleSequential(d3.interpolatePurples).domain([1, 0]);
+
+const MISSING_TEXT: Record<MissingReason, { bar: string; value: string; list: string }> = {
+  'no-data': { bar: 'N/A', value: '—', list: 'No data here' },
+  unavailable: { bar: '?', value: '?', list: 'Reading unavailable' },
+  unread: { bar: '…', value: '…', list: 'Not read yet' },
+};
+const MISSING_OPACITY: Record<MissingReason, number> = { 'no-data': 0.2, unavailable: 0.45, unread: 0.8 };
 
 // Decimals set per dataset in the layer config, 2 when it sets none
 function formatLayerValue(layerName: string, value: number): string {
@@ -175,12 +180,6 @@ export function calculateAbundanceScore(layerName: string, value: number): numbe
   return scoreInRange(value, range);
 }
 
-interface ScaleRefs {
-  yScale: d3.ScaleLinear<number, number>;
-  xScale: d3.ScaleBand<string>;
-  innerHeight: number;
-}
-
 // Compares with the bars in the page, so a chart that left the page and came
 // back empty counts as different.
 function isDrawn(svgEl: SVGSVGElement, data: ResourceData[], nodataData: NodataResourceData[]): boolean {
@@ -191,22 +190,17 @@ function isDrawn(svgEl: SVGSVGElement, data: ResourceData[], nodataData: NodataR
     && nodataBars.length === nodataData.length
     && bars.every((bar, i) => bar.layerName === data[i].layerName)
     && nodataBars.every((bar, i) =>
-      bar.layerName === nodataData[i].layerName && bar.isUnavailable === nodataData[i].isUnavailable
+      bar.layerName === nodataData[i].layerName && bar.reason === nodataData[i].reason
     );
 }
 
-function updateBarsOnly(
-  svgEl: SVGSVGElement,
-  data: ResourceData[],
-  valueTextFill: string
-): void {
+function updateBarsOnly(svgEl: SVGSVGElement, data: ResourceData[]): void {
   const svg = d3.select(svgEl);
 
   const groups = svg.selectAll<SVGGElement, ResourceData>('.resource-group')
     .data(data, d => d.layerName);
 
   groups.select<SVGTextElement>('.data-value')
-    .style('fill', valueTextFill)
     .text(d => formatLayerValue(d.layerName, d.value));
 
   groups.each(function(d) {
@@ -218,14 +212,14 @@ function updateBarsOnly(
   });
 }
 
+// Returns the center of each symbol's box, for the pickers placed on them.
 function renderBarsPanel(
   svgEl: SVGSVGElement,
   data: ResourceData[],
   nodataData: NodataResourceData[],
-  getColor: (d: ResourceData) => string,
-  valueTextFill: string,
-  marginBottom: number
-): ScaleRefs {
+  colorScale: d3.ScaleSequential<string>
+): Record<string, Position> {
+  const getColor = (d: ResourceData) => colorScale(1 - d.continuousPosition);
   const svg = d3.select(svgEl);
   svg.selectAll('*').remove();
 
@@ -244,7 +238,7 @@ function renderBarsPanel(
   const actualWidth = svgEl.clientWidth;
   const actualHeight = svgEl.clientHeight;
 
-  const margin = { top: CHART_MARGIN_TOP, right: 0, bottom: marginBottom, left: CHART_MARGIN_LEFT };
+  const margin = { top: CHART_MARGIN_TOP, right: 0, bottom: CHART_MARGIN_BOTTOM, left: CHART_MARGIN_LEFT };
   const axisWidth = CHART_AXIS_WIDTH;
   const innerWidth = actualWidth - margin.left - margin.right;
   const innerHeight = actualHeight - margin.top - margin.bottom;
@@ -440,10 +434,10 @@ function renderBarsPanel(
 
   resourceGroups.append('rect')
     .attr('class', 'element-symbol-square')
-    .attr('x', xOffset + effectiveBandwidth / 2 - 12)
-    .attr('y', innerHeight + 8)
-    .attr('width', 24)
-    .attr('height', 24)
+    .attr('x', xOffset + effectiveBandwidth / 2 - SYMBOL_BOX_SIZE / 2)
+    .attr('y', innerHeight + SYMBOL_Y_OFFSET - SYMBOL_BOX_SIZE / 2)
+    .attr('width', SYMBOL_BOX_SIZE)
+    .attr('height', SYMBOL_BOX_SIZE)
     .attr('fill', 'none')
     .attr('stroke', '#fff')
     .attr('stroke-width', 1.5)
@@ -452,7 +446,7 @@ function renderBarsPanel(
   resourceGroups.append('text')
     .attr('class', 'element-symbol')
     .attr('x', xOffset + effectiveBandwidth / 2)
-    .attr('y', innerHeight + 8 + 12)
+    .attr('y', innerHeight + SYMBOL_Y_OFFSET)
     .attr('dy', '0.32em')
     .attr('text-anchor', 'middle')
     .style('font-size', d => d.symbol.length > 4 ? '8px' : d.symbol.length > 3 ? '10px' : '12px')
@@ -467,7 +461,7 @@ function renderBarsPanel(
     .attr('y', innerHeight + 45)
     .attr('text-anchor', 'middle')
     .style('font-size', '12px')
-    .style('fill', valueTextFill)
+    .style('fill', 'var(--text-primary)')
     .style('font-family', 'Courier New, monospace')
     .text(d => formatLayerValue(d.layerName, d.value));
 
@@ -477,7 +471,10 @@ function renderBarsPanel(
     .append('g')
     .attr('class', 'nodata-group')
     .attr('transform', d => `translate(${xScale(d.layerName)}, 0)`)
-    .style('opacity', d => d.isUnavailable ? 0.45 : 0.2);
+    .style('opacity', d => MISSING_OPACITY[d.reason]);
+
+  // A layer waiting for its first reading is drawn lighter than an empty one.
+  const inkOf = (d: NodataResourceData) => d.reason === 'unread' ? '#ccc' : '#666';
 
   nodataGroups.append('rect')
     .attr('class', 'nodata-bar')
@@ -486,43 +483,44 @@ function renderBarsPanel(
     .attr('width', effectiveBandwidth)
     .attr('height', innerHeight)
     .attr('fill', 'none')
-    .attr('stroke', d => d.isUnavailable ? '#8a6d3b' : '#666')
+    .attr('stroke', d => d.reason === 'unavailable' ? '#8a6d3b' : '#666')
     .attr('stroke-width', 1.5)
-    .attr('stroke-dasharray', d => d.isUnavailable ? '2,3' : '5,3');
+    .attr('stroke-dasharray', d => d.reason === 'unavailable' ? '2,3' : '5,3');
 
   nodataGroups.append('text')
     .attr('class', 'nodata-label')
     .attr('x', xOffset + effectiveBandwidth / 2)
-    .attr('y', innerHeight / 2)
+    // The dots of an ellipsis are at the foot of its line, which is above MED.
+    .attr('y', d => innerHeight / 2 - (d.reason === 'unread' ? 14 : 0))
     .attr('text-anchor', 'middle')
     .attr('dominant-baseline', 'middle')
-    .style('font-size', '11px')
+    .style('font-size', d => d.reason === 'unread' ? '24px' : '11px')
     .style('font-weight', 'bold')
-    .style('fill', d => d.isUnavailable ? '#d0a85c' : '#bbb')
+    .style('fill', d => d.reason === 'unavailable' ? '#d0a85c' : '#bbb')
     .style('font-family', 'Courier New, monospace')
     .style('letter-spacing', '0.08em')
-    .text(d => d.isUnavailable ? '?' : 'N/A');
+    .text(d => MISSING_TEXT[d.reason].bar);
 
   nodataGroups.append('rect')
     .attr('class', 'element-symbol-square')
-    .attr('x', xOffset + effectiveBandwidth / 2 - 12)
-    .attr('y', innerHeight + 8)
-    .attr('width', 24)
-    .attr('height', 24)
+    .attr('x', xOffset + effectiveBandwidth / 2 - SYMBOL_BOX_SIZE / 2)
+    .attr('y', innerHeight + SYMBOL_Y_OFFSET - SYMBOL_BOX_SIZE / 2)
+    .attr('width', SYMBOL_BOX_SIZE)
+    .attr('height', SYMBOL_BOX_SIZE)
     .attr('fill', 'none')
-    .attr('stroke', '#666')
+    .attr('stroke', inkOf)
     .attr('stroke-width', 1.5)
     .attr('rx', 2);
 
   nodataGroups.append('text')
     .attr('class', 'element-symbol')
     .attr('x', xOffset + effectiveBandwidth / 2)
-    .attr('y', innerHeight + 20)
+    .attr('y', innerHeight + SYMBOL_Y_OFFSET)
     .attr('dy', '0.32em')
     .attr('text-anchor', 'middle')
     .style('font-size', d => d.symbol.length > 4 ? '8px' : d.symbol.length > 3 ? '10px' : '12px')
     .style('font-weight', 'bold')
-    .style('fill', '#666')
+    .style('fill', inkOf)
     .style('font-family', 'Arial, sans-serif')
     .text(d => d.symbol);
 
@@ -532,9 +530,9 @@ function renderBarsPanel(
     .attr('y', innerHeight + 45)
     .attr('text-anchor', 'middle')
     .style('font-size', '12px')
-    .style('fill', '#555')
+    .style('fill', d => d.reason === 'unread' ? '#ccc' : '#555')
     .style('font-family', 'Courier New, monospace')
-    .text(d => d.isUnavailable ? '?' : '—');
+    .text(d => MISSING_TEXT[d.reason].value);
 
   const rollDur = 40;
   const rollPts = 30;
@@ -551,9 +549,9 @@ function renderBarsPanel(
     }));
 
   // The sweeping trace and the pulse both read as a live reading that found
-  // nothing, which only applies to a point the server answered for. An
-  // unavailable layer renders static.
-  const scanningGroups = nodataGroups.filter(d => !d.isUnavailable);
+  // nothing, which only applies to a point the server answered for. The other
+  // bars without a value render static.
+  const scanningGroups = nodataGroups.filter(d => d.reason === 'no-data');
 
   scanningGroups.each(function() {
     const rollGroup = this;
@@ -595,42 +593,43 @@ function renderBarsPanel(
     pulse();
   });
 
-  return { yScale, xScale, innerHeight };
+  return Object.fromEntries([...data, ...nodataData].map(({ symbol, layerName }) => [symbol, {
+    x: margin.left + xScale(layerName)! + xScale.bandwidth() / 2,
+    y: margin.top + innerHeight + SYMBOL_Y_OFFSET,
+  }]));
 }
 
-function computePickerPositions(pickers: PickerInfo[], scales: ScaleRefs): Record<string, PickerPosition> {
-  const positions: Record<string, PickerPosition> = {};
-  pickers.forEach(picker => {
-    const bandStart = scales.xScale(picker.layerName);
-    if (bandStart === undefined) return;
-    positions[picker.symbol] = {
-      x: CHART_MARGIN_LEFT + bandStart + scales.xScale.bandwidth() / 2,
-      y: CHART_MARGIN_TOP + scales.innerHeight + PICKER_Y_OFFSET,
-    };
-  });
-  return positions;
+// Draws a chart, or updates it while its bars read the same maps.
+function useBarsPanel(
+  data: ResourceData[],
+  nodataData: NodataResourceData[],
+  colorScale: d3.ScaleSequential<string>
+) {
+  const svgRef = useRef<SVGSVGElement>(null);
+  // Every bar has its place here, so a picker can appear without a redraw.
+  const [symbolPositions, setSymbolPositions] = useState<Record<string, Position>>({});
+
+  useEffect(() => {
+    if (!svgRef.current) return;
+    if (isDrawn(svgRef.current, data, nodataData)) updateBarsOnly(svgRef.current, data);
+    else setSymbolPositions(renderBarsPanel(svgRef.current, data, nodataData, colorScale));
+  }, [data, nodataData, colorScale]);
+
+  return { svgRef, symbolPositions };
 }
 
 export const ResourceBarsVisualizer: React.FC<ResourceBarsVisalizerProps> = ({
   values,
   nodataLayerIds = [],
   unavailableLayerIds = [],
+  unreadLayerIds = [],
   width: propWidth,
   activeDatasetBySymbol,
   onSelectDataset,
   isPaused = false,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
-  const svgElementWtRef = useRef<SVGSVGElement>(null);
-  const svgElementPpmRef = useRef<SVGSVGElement>(null);
-  const svgCompoundRef = useRef<SVGSVGElement>(null);
-  const svgMineralRef = useRef<SVGSVGElement>(null);
   const [width, setWidth] = useState(propWidth);
-  const prevHasPickersElementWt = useRef(false);
-  const prevHasPickersElementPpm = useRef(false);
-  const prevHasPickersCompound = useRef(false);
-  const prevHasPickersMineral = useRef(false);
-
   const [internalActiveDataset, setInternalActiveDataset] = useState<Map<string, string>>(new Map());
   const activeDataset = activeDatasetBySymbol ?? internalActiveDataset;
   const selectDataset = (symbol: string, layerName: string) => {
@@ -640,11 +639,6 @@ export const ResourceBarsVisualizer: React.FC<ResourceBarsVisalizerProps> = ({
       setInternalActiveDataset(prev => new Map(prev).set(symbol, layerName));
     }
   };
-
-  const [elementWtPositions, setElementWtPositions] = useState<Record<string, PickerPosition>>({});
-  const [elementPpmPositions, setElementPpmPositions] = useState<Record<string, PickerPosition>>({});
-  const [compoundPositions, setCompoundPositions] = useState<Record<string, PickerPosition>>({});
-  const [mineralPositions, setMineralPositions] = useState<Record<string, PickerPosition>>({});
 
   useEffect(() => {
     if (!containerRef.current) return;
@@ -659,41 +653,30 @@ export const ResourceBarsVisualizer: React.FC<ResourceBarsVisalizerProps> = ({
     return () => resizeObserver.disconnect();
   }, [propWidth]);
 
-  const colorScale = useMemo(() =>
-    d3.scaleSequential(d3.interpolateGreens).domain([1, 0])
-  , []);
-
-  const ppmColorScale = useMemo(() =>
-    d3.scaleSequential(d3.interpolateBlues).domain([1, 0])
-  , []);
-
-  const compoundColorScale = useMemo(() =>
-    d3.scaleSequential(d3.interpolateGreens).domain([1, 0])
-  , []);
-
-  const mineralColorScale = useMemo(() =>
-    d3.scaleSequential(d3.interpolatePurples).domain([1, 0])
-  , []);
+  const reasons = useMemo(() => new Map<string, MissingReason>([
+    ...nodataLayerIds.map(id => [id, 'no-data'] as const),
+    ...unavailableLayerIds.map(id => [id, 'unavailable'] as const),
+    ...unreadLayerIds.map(id => [id, 'unread'] as const),
+  ]), [nodataLayerIds, unavailableLayerIds, unreadLayerIds]);
 
   // The scanned maps of each symbol, in an order that depends neither on the
   // values nor on the cursor. Symbols with a value come first.
   const mapsBySymbol = useMemo(() => {
     const groups = new Map<string, ScannedMap[]>();
-    const unavailable = new Set(unavailableLayerIds);
 
-    new Set([...Object.keys(values), ...nodataLayerIds, ...unavailableLayerIds]).forEach(layerName => {
+    new Set([...Object.keys(values), ...reasons.keys()]).forEach(layerName => {
       const layerConfig = layersConfig.layers[layerName];
       if (!layerConfig || layerConfig.units === 'count_rate') return;
 
       const symbol = resolveSymbol(layerName, layerConfig);
       const maps = groups.get(symbol) ?? [];
-      maps.push({ layerName, layerConfig, value: values[layerName], isUnavailable: unavailable.has(layerName) });
+      maps.push({ layerName, layerConfig, value: values[layerName], reason: reasons.get(layerName) ?? 'no-data' });
       groups.set(symbol, maps);
     });
 
     groups.forEach(sortMaps);
     return groups;
-  }, [values, nodataLayerIds, unavailableLayerIds]);
+  }, [values, reasons]);
 
   // One bar per symbol. It reads the map picked, even without a value here, or
   // the first map with a value. A pick is ignored while its map is not scanned.
@@ -702,7 +685,7 @@ export const ResourceBarsVisualizer: React.FC<ResourceBarsVisalizerProps> = ({
     const nodataData: NodataResourceData[] = [];
 
     mapsBySymbol.forEach((maps, symbol) => {
-      const { layerName, layerConfig, value, isUnavailable } =
+      const { layerName, layerConfig, value, reason } =
         maps.find(map => map.layerName === activeDataset.get(symbol))
         ?? maps.find(map => map.value !== undefined)
         ?? maps[0];
@@ -715,16 +698,16 @@ export const ResourceBarsVisualizer: React.FC<ResourceBarsVisalizerProps> = ({
       };
 
       if (value === undefined) {
-        nodataData.push({ ...bar, isUnavailable });
+        nodataData.push({ ...bar, reason });
         return;
       }
       const abundanceScore = calculateAbundanceScore(layerName, value);
       const continuousPosition = abundanceScore / 100;
-      resourceData.push({ ...bar, value, abundanceScore, continuousPosition, color: colorScale(1 - continuousPosition) });
+      resourceData.push({ ...bar, value, abundanceScore, continuousPosition });
     });
 
     return { resourceData, nodataData };
-  }, [mapsBySymbol, activeDataset, colorScale]);
+  }, [mapsBySymbol, activeDataset]);
 
   const countRateData = useMemo((): CountRateData[] => {
     return Object.entries(values).flatMap(([layerName, value]) => {
@@ -748,121 +731,44 @@ export const ResourceBarsVisualizer: React.FC<ResourceBarsVisalizerProps> = ({
   const nodataMineralLayerData = useMemo(() => nodataData.filter(d => d.category === 'mineral'), [nodataData]);
 
   const nodataCountRateData = useMemo((): NodataResourceData[] => {
-    const unavailable = new Set(unavailableLayerIds);
-    return [...nodataLayerIds, ...unavailableLayerIds].flatMap(layerName => {
+    return [...reasons].flatMap(([layerName, reason]) => {
       const layerConfig = layersConfig.layers[layerName];
       if (layerConfig?.units !== 'count_rate') return [];
       const elementName = layerConfig.element ?? '';
       const symbol = elementName ? getElementSymbol(elementName) : layerName.substring(0, 2).toUpperCase();
-      return [{ layerName, symbol, elementName, units: 'count_rate', category: 'chemical' as const, isUnavailable: unavailable.has(layerName) }];
+      return [{ layerName, symbol, elementName, units: 'count_rate', category: 'chemical' as const, reason }];
     });
-  }, [nodataLayerIds, unavailableLayerIds]);
+  }, [reasons]);
 
-  const valueLabelOf = ({ layerName, value, isUnavailable }: ScannedMap, units: string): string => {
-    if (value !== undefined) return `${formatLayerValue(layerName, value)} ${units}`;
-    return isUnavailable ? 'Reading unavailable' : 'No data here';
-  };
+  const elementWtPanel = useBarsPanel(elementWtData, nodataElementWtData, greens);
+  const elementPpmPanel = useBarsPanel(elementPpmData, nodataElementPpmData, blues);
+  const compoundPanel = useBarsPanel(compoundResourceData, nodataCompoundLayerData, greens);
+  const mineralPanel = useBarsPanel(mineralResourceData, nodataMineralLayerData, purples);
 
   // A symbol with several scanned maps has a picker, on its bar or on its
   // dashed placeholder.
-  const buildPickers = (panelData: ResourceData[], panelNodataData: NodataResourceData[]): PickerInfo[] =>
-    [...panelData, ...panelNodataData].flatMap(({ symbol, layerName, units }) => {
+  const renderPickers = (bars: (ResourceData | NodataResourceData)[], positions: Record<string, Position>) =>
+    bars.flatMap(({ symbol, layerName, units }) => {
       const maps = mapsBySymbol.get(symbol)!;
-      if (maps.length < 2) return [];
+      const position = positions[symbol];
+      if (maps.length < 2 || !position) return [];
       const candidates = maps.map(map => ({
         layerName: map.layerName,
         label: map.layerConfig.displayName ?? map.layerName,
-        valueLabel: valueLabelOf(map, units),
+        valueLabel: map.value === undefined
+          ? MISSING_TEXT[map.reason].list
+          : `${formatLayerValue(map.layerName, map.value)} ${units}`,
       }));
-      return [{ symbol, layerName, candidates }];
-    });
-
-  const elementWtPickers = useMemo(
-    () => buildPickers(elementWtData, nodataElementWtData),
-    [elementWtData, nodataElementWtData, mapsBySymbol]
-  );
-  const elementPpmPickers = useMemo(
-    () => buildPickers(elementPpmData, nodataElementPpmData),
-    [elementPpmData, nodataElementPpmData, mapsBySymbol]
-  );
-  const compoundPickers = useMemo(
-    () => buildPickers(compoundResourceData, nodataCompoundLayerData),
-    [compoundResourceData, nodataCompoundLayerData, mapsBySymbol]
-  );
-  const mineralPickers = useMemo(
-    () => buildPickers(mineralResourceData, nodataMineralLayerData),
-    [mineralResourceData, nodataMineralLayerData, mapsBySymbol]
-  );
-
-  useEffect(() => {
-    if (!svgElementWtRef.current || (elementWtData.length === 0 && nodataElementWtData.length === 0)) return;
-    const hasPickers = elementWtPickers.length > 0;
-    if (!isDrawn(svgElementWtRef.current, elementWtData, nodataElementWtData) || prevHasPickersElementWt.current !== hasPickers) {
-      prevHasPickersElementWt.current = hasPickers;
-      const marginBottom = hasPickers ? CHART_MARGIN_BOTTOM_WITH_PICKER : CHART_MARGIN_BOTTOM_DEFAULT;
-      const scales = renderBarsPanel(svgElementWtRef.current, elementWtData, nodataElementWtData, d => d.color, 'var(--text-primary)', marginBottom);
-      setElementWtPositions(computePickerPositions(elementWtPickers, scales));
-    } else {
-      updateBarsOnly(svgElementWtRef.current, elementWtData, 'var(--text-primary)');
-    }
-  }, [elementWtData, nodataElementWtData, elementWtPickers]);
-
-  useEffect(() => {
-    if (!svgElementPpmRef.current || (elementPpmData.length === 0 && nodataElementPpmData.length === 0)) return;
-    const getColor = (d: ResourceData) => ppmColorScale(1 - d.continuousPosition);
-    const hasPickers = elementPpmPickers.length > 0;
-    if (!isDrawn(svgElementPpmRef.current, elementPpmData, nodataElementPpmData) || prevHasPickersElementPpm.current !== hasPickers) {
-      prevHasPickersElementPpm.current = hasPickers;
-      const marginBottom = hasPickers ? CHART_MARGIN_BOTTOM_WITH_PICKER : CHART_MARGIN_BOTTOM_DEFAULT;
-      const scales = renderBarsPanel(svgElementPpmRef.current, elementPpmData, nodataElementPpmData, getColor, 'var(--text-primary)', marginBottom);
-      setElementPpmPositions(computePickerPositions(elementPpmPickers, scales));
-    } else {
-      updateBarsOnly(svgElementPpmRef.current, elementPpmData, 'var(--text-primary)');
-    }
-  }, [elementPpmData, nodataElementPpmData, elementPpmPickers, ppmColorScale]);
-
-  useEffect(() => {
-    if (!svgCompoundRef.current || (compoundResourceData.length === 0 && nodataCompoundLayerData.length === 0)) return;
-    const getColor = (d: ResourceData) => compoundColorScale(1 - d.continuousPosition);
-    const hasPickers = compoundPickers.length > 0;
-    if (!isDrawn(svgCompoundRef.current, compoundResourceData, nodataCompoundLayerData) || prevHasPickersCompound.current !== hasPickers) {
-      prevHasPickersCompound.current = hasPickers;
-      const marginBottom = hasPickers ? CHART_MARGIN_BOTTOM_WITH_PICKER : CHART_MARGIN_BOTTOM_DEFAULT;
-      const scales = renderBarsPanel(svgCompoundRef.current, compoundResourceData, nodataCompoundLayerData, getColor, 'var(--text-primary)', marginBottom);
-      setCompoundPositions(computePickerPositions(compoundPickers, scales));
-    } else {
-      updateBarsOnly(svgCompoundRef.current, compoundResourceData, 'var(--text-primary)');
-    }
-  }, [compoundResourceData, nodataCompoundLayerData, compoundPickers, compoundColorScale]);
-
-  useEffect(() => {
-    if (!svgMineralRef.current || (mineralResourceData.length === 0 && nodataMineralLayerData.length === 0)) return;
-    const getColor = (d: ResourceData) => mineralColorScale(1 - d.continuousPosition);
-    const hasPickers = mineralPickers.length > 0;
-    if (!isDrawn(svgMineralRef.current, mineralResourceData, nodataMineralLayerData) || prevHasPickersMineral.current !== hasPickers) {
-      prevHasPickersMineral.current = hasPickers;
-      const marginBottom = hasPickers ? CHART_MARGIN_BOTTOM_WITH_PICKER : CHART_MARGIN_BOTTOM_DEFAULT;
-      const scales = renderBarsPanel(svgMineralRef.current, mineralResourceData, nodataMineralLayerData, getColor, 'var(--text-primary)', marginBottom);
-      setMineralPositions(computePickerPositions(mineralPickers, scales));
-    } else {
-      updateBarsOnly(svgMineralRef.current, mineralResourceData, 'var(--text-primary)');
-    }
-  }, [mineralResourceData, nodataMineralLayerData, mineralPickers, mineralColorScale]);
-
-  const renderPickers = (pickers: PickerInfo[], positions: Record<string, PickerPosition>) =>
-    pickers.map(picker => {
-      const position = positions[picker.symbol];
-      if (!position) return null;
-      return (
+      return [
         <ElementDatasetPicker
-          key={picker.symbol}
-          symbolLabel={picker.symbol}
-          candidates={picker.candidates}
-          activeLayerName={picker.layerName}
-          onSelect={layerName => selectDataset(picker.symbol, layerName)}
+          key={symbol}
+          symbolLabel={symbol}
+          candidates={candidates}
+          activeLayerName={layerName}
+          onSelect={picked => selectDataset(symbol, picked)}
           style={{ left: position.x, top: position.y }}
-        />
-      );
+        />,
+      ];
     });
 
   return (
@@ -879,8 +785,8 @@ export const ResourceBarsVisualizer: React.FC<ResourceBarsVisalizerProps> = ({
             <span className={`${styles.unitBadge} ${styles.wt}`}>wt%</span>
           </div>
           <div className={styles.svgWrapper}>
-            <svg ref={svgElementWtRef} width={width} height={PANEL_HEIGHT} />
-            {renderPickers(elementWtPickers, elementWtPositions)}
+            <svg ref={elementWtPanel.svgRef} width={width} height={PANEL_HEIGHT} />
+            {renderPickers([...elementWtData, ...nodataElementWtData], elementWtPanel.symbolPositions)}
           </div>
         </>
       )}
@@ -894,8 +800,8 @@ export const ResourceBarsVisualizer: React.FC<ResourceBarsVisalizerProps> = ({
             <span className={`${styles.unitBadge} ${styles.ppm}`}>ppm</span>
           </div>
           <div className={styles.svgWrapper}>
-            <svg ref={svgElementPpmRef} width={width} height={PANEL_HEIGHT} />
-            {renderPickers(elementPpmPickers, elementPpmPositions)}
+            <svg ref={elementPpmPanel.svgRef} width={width} height={PANEL_HEIGHT} />
+            {renderPickers([...elementPpmData, ...nodataElementPpmData], elementPpmPanel.symbolPositions)}
           </div>
         </>
       )}
@@ -912,8 +818,8 @@ export const ResourceBarsVisualizer: React.FC<ResourceBarsVisalizerProps> = ({
             <span className={`${styles.unitBadge} ${styles.wt}`}>wt%</span>
           </div>
           <div className={styles.svgWrapper}>
-            <svg ref={svgCompoundRef} width={width} height={PANEL_HEIGHT} />
-            {renderPickers(compoundPickers, compoundPositions)}
+            <svg ref={compoundPanel.svgRef} width={width} height={PANEL_HEIGHT} />
+            {renderPickers([...compoundResourceData, ...nodataCompoundLayerData], compoundPanel.symbolPositions)}
           </div>
         </>
       )}
@@ -931,8 +837,8 @@ export const ResourceBarsVisualizer: React.FC<ResourceBarsVisalizerProps> = ({
             <span className={`${styles.unitBadge} ${styles.mineral}`}>wt%</span>
           </div>
           <div className={styles.svgWrapper}>
-            <svg ref={svgMineralRef} width={width} height={PANEL_HEIGHT} />
-            {renderPickers(mineralPickers, mineralPositions)}
+            <svg ref={mineralPanel.svgRef} width={width} height={PANEL_HEIGHT} />
+            {renderPickers([...mineralResourceData, ...nodataMineralLayerData], mineralPanel.symbolPositions)}
           </div>
         </>
       )}
@@ -957,7 +863,9 @@ export const ResourceBarsVisualizer: React.FC<ResourceBarsVisalizerProps> = ({
               <div key={d.layerName} className={`${styles.countRateRow} ${styles.countRateRowNodata}`}>
                 <span className={`${styles.countRateSymbol} ${styles.nodataMuted}`}>{d.symbol}</span>
                 <span className={styles.countRateLabel}>{d.elementName}</span>
-                <span className={`${styles.countRateValue} ${styles.nodataMuted}`}>—</span>
+                <span className={`${styles.countRateValue} ${styles.nodataMuted}`}>
+                  {d.reason === 'unread' ? '…' : '—'}
+                </span>
               </div>
             ))}
           </div>
