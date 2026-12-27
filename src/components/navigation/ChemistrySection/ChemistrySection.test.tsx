@@ -46,12 +46,16 @@ vi.mock('services/PointValueService', () => ({
 
 // The layers a scanner shows, by kind.
 type BarsProps = {
+  layerIds: string[]
   values: Record<string, number>; nodataLayerIds: string[]; unavailableLayerIds: string[]; unreadLayerIds: string[]
 }
-const bars = vi.hoisted(() => ({ values, nodataLayerIds, unavailableLayerIds, unreadLayerIds }: BarsProps) =>
-  JSON.stringify({
+const order = vi.hoisted(() => ({ layerIds: [] as string[][] }))
+const bars = vi.hoisted(() => ({ layerIds, values, nodataLayerIds, unavailableLayerIds, unreadLayerIds }: BarsProps) => {
+  order.layerIds.push(layerIds)
+  return JSON.stringify({
     values: Object.keys(values), nodata: nodataLayerIds, unavailable: unavailableLayerIds, unread: unreadLayerIds,
-  }))
+  })
+})
 vi.mock('components/viewer/ResourceBarsVisualizer/ResourceBarsVisualizer', () => ({ ResourceBarsVisualizer: bars }))
 vi.mock('components/viewer/DerivedIndexVisualizer/DerivedIndexVisualizer', () => ({ DerivedIndexVisualizer: bars }))
 
@@ -193,6 +197,17 @@ describe('ChemistrySection scanners', () => {
     expect(shown('Element Scanner').values).toEqual(['iron_lp_grs', 'thorium_grs'])
     expect(shown('Compound Scanner').values).toEqual(['tio2_kaguya_mi_shi2026', 'feo_lp_grs'])
     expect(shown('Mineral Scanner').values).toEqual(['plagioclase_kaguya_mi_lemelin2016', 'olivine_kaguya_mi_lemelin2016'])
+  })
+
+  it('give all their ticked maps in the order of Layer Management, with or without a value', () => {
+    const listed = ['iron_ch2_class', 'aluminum_ch2_class', 'aluminum_lp_grs', 'sodium_ch2_class']
+    layerContext.selectedLayers = listed
+    layerContext.tickedLayers = new Set(listed)
+    render(<ChemistrySection />)
+
+    order.layerIds = []
+    act(() => point.listener!({ values: { aluminum_lp_grs: 1 }, unavailableLayerIds: ['aluminum_ch2_class'] }))
+    expect(order.layerIds).toContainEqual(listed)
   })
 
   describe('after a change of the ticked maps', () => {

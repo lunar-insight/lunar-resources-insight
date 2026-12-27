@@ -30,9 +30,10 @@ interface ScannerReading {
   unavailableLayerIds: string[];
 }
 
-// Ticked maps of a window. The values keep the order of Layer Management, which
-// the bars follow.
+// Ticked maps of a window, by the state of their last reading
 interface ScannedLayers {
+  // All of them, in the order of Layer Management, which the bars follow
+  layerIds: string[];
   values: { [layerId: string]: number };
   nodataLayerIds: string[];
   unavailableLayerIds: string[];
@@ -276,7 +277,7 @@ const ChemistrySection: React.FC = () => {
     if (!readLayerIds) return <p>Hover over the map to scan resources</p>;
 
     const { values, unavailableLayerIds } = reading;
-    const layers: ScannedLayers = { values: {}, nodataLayerIds: [], unavailableLayerIds: [], unreadLayerIds: [] };
+    const layers: ScannedLayers = { layerIds, values: {}, nodataLayerIds: [], unavailableLayerIds: [], unreadLayerIds: [] };
     layerIds.forEach(id => {
       if (!readLayerIds.includes(id)) layers.unreadLayerIds.push(id);
       else if (id in values) layers.values[id] = values[id];

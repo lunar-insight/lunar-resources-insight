@@ -13,6 +13,7 @@ vi.mock('geoConfigExporter', () => ({
       thorium_low:           { category: 'chemical', element: 'thorium',   units: 'ppm'        },
       thorium_grs:           { category: 'chemical', element: 'thorium',   units: 'ppm'        },
       unnamed_primary:       { category: 'chemical',                       units: 'wt%'        },
+      radon_primary:         { category: 'chemical', element: 'radon',     units: 'count_rate' },
       neutron_primary:       { category: 'chemical', element: 'neutron',   units: 'count_rate', displayName: 'Neutron flux' },
       feo_secondary:         { category: 'compound', compound: 'feo',      units: 'wt%'        },
       feo_primary:           { category: 'compound', compound: 'feo',      units: 'wt%'        },
@@ -308,6 +309,14 @@ describe('ResourceBarsVisualizer — mineral panel', () => {
     render(<ResourceBarsVisualizer values={{ plagioclase_mi: 60 }} nodataLayerIds={[]} />)
     expect(screen.queryByText('Major Elements')).not.toBeInTheDocument()
     expect(screen.queryByText('Compounds')).not.toBeInTheDocument()
+  })
+
+  it('separates the panel from the ones above', () => {
+    const { container, rerender } = render(<ResourceBarsVisualizer values={{ plagioclase_mi: 60 }} />)
+    expect(container.querySelector('[class*="panelSep"]')).not.toBeInTheDocument()
+
+    rerender(<ResourceBarsVisualizer values={{ plagioclase_mi: 60, calcium_primary: 7 }} />)
+    expect(container.querySelectorAll('[class*="panelSep"]')).toHaveLength(1)
   })
 
   it('renders a picker for a mineral with two selected layers', () => {
@@ -782,6 +791,99 @@ describe('ResourceBarsVisualizer: place of the picker', () => {
     expectOnSymbol(container, 'Fe')
     expectOnSymbol(container, 'Ti')
     expect(bar).toBeInTheDocument()
+  })
+})
+
+// ─── Place of the bars ──────────────────────────────────────────────────────
+
+describe('ResourceBarsVisualizer: place of the bars', () => {
+  beforeEach(() => {
+    vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(220)
+    vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(368)
+  })
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  // Symbols from left to right, with "-" after one without a value
+  const places = (container: HTMLElement) =>
+    [...container.querySelectorAll('.resource-group, .nodata-group')]
+      .map(bar => ({
+        x: Number(bar.getAttribute('transform')!.match(/translate\(([\d.]+)/)![1]),
+        text: bar.querySelector('.element-symbol')!.textContent + (bar.matches('.nodata-group') ? '-' : ''),
+      }))
+      .sort((a, b) => a.x - b.x)
+      .map(({ text }) => text)
+
+  describe.each([
+    { chart: 'major elements', single: 'calcium_primary', symbols: ['Ca', 'Fe'], top: 'iron_primary', bottom: 'iron_secondary' },
+    { chart: 'trace elements', single: 'hydrogen_lawrence2022', symbols: ['H', 'Th'], top: 'thorium_grs', bottom: 'thorium_low' },
+    { chart: 'compounds', single: 'tio2_primary', symbols: ['TiO₂', 'FeO'], top: 'feo_primary', bottom: 'feo_secondary' },
+    { chart: 'minerals', single: 'plagioclase_mi', symbols: ['Pl', 'Ol'], top: 'olivine_mi', bottom: 'olivine_sp_north' },
+  ])('$chart', ({ single, symbols: [first, second], top, bottom }) => {
+    const layerIds = [single, top, bottom]
+
+    it.each([
+      { reason: 'no data', list: 'nodataLayerIds' },
+      { reason: 'a failed reading', list: 'unavailableLayerIds' },
+      { reason: 'no reading yet', list: 'unreadLayerIds' },
+    ])('stays the same with $reason, and back', ({ list }) => {
+      const everywhere = <ResourceBarsVisualizer layerIds={layerIds} values={{ [single]: 1, [top]: 2, [bottom]: 3 }} />
+      const { container, rerender } = render(everywhere)
+      expect(places(container)).toEqual([first, second])
+
+      rerender(<ResourceBarsVisualizer layerIds={layerIds} values={{ [bottom]: 3 }} {...{ [list]: [single, top] }} />)
+      expect(places(container)).toEqual([`${first}-`, second])
+
+      rerender(everywhere)
+      expect(places(container)).toEqual([first, second])
+    })
+
+    it('follows a new order, with a bar that has no value', () => {
+      const props = { values: { [top]: 2 }, nodataLayerIds: [single] }
+      const { container, rerender } = render(<ResourceBarsVisualizer {...props} layerIds={[single, top]} />)
+      expect(places(container)).toEqual([`${first}-`, second])
+
+      rerender(<ResourceBarsVisualizer {...props} layerIds={[top, single]} />)
+      expect(places(container)).toEqual([second, `${first}-`])
+    })
+  })
+
+  it('keeps the bars drawn between two readings', () => {
+    const layerIds = ['calcium_primary', 'iron_primary', 'magnesium_primary']
+    const at = (iron: number) =>
+      <ResourceBarsVisualizer layerIds={layerIds} values={{ iron_primary: iron }} nodataLayerIds={['calcium_primary', 'magnesium_primary']} />
+    const { container, rerender } = render(at(1))
+    const drawn = [...container.querySelectorAll('.resource-group, .nodata-group')]
+    expect(drawn).toHaveLength(3)
+
+    rerender(at(2))
+    expect([...container.querySelectorAll('.resource-group, .nodata-group')]).toEqual(drawn)
+    drawn.forEach(bar => expect(bar).toBeInTheDocument())
+    expect(screen.getByText('2.00')).toBeInTheDocument()
+  })
+
+  it('has a separator between all the bars', () => {
+    const { container } = render(
+      <ResourceBarsVisualizer
+        layerIds={['calcium_primary', 'iron_primary', 'magnesium_primary']}
+        values={{ iron_primary: 1 }}
+        nodataLayerIds={['calcium_primary', 'magnesium_primary']}
+      />
+    )
+    expect(container.querySelectorAll('.element-separator')).toHaveLength(2)
+  })
+
+  it('stays the same for the count rates', () => {
+    const layerIds = ['radon_primary', 'neutron_primary']
+    const { container, rerender } = render(
+      <ResourceBarsVisualizer layerIds={layerIds} values={{ neutron_primary: 2, radon_primary: 1 }} />
+    )
+    const rows = () => [...container.querySelectorAll('[class*="countRateValue"]')].map(row => row.textContent)
+    expect(rows()).toEqual(['1.0000', '2.0000'])
+
+    rerender(<ResourceBarsVisualizer layerIds={layerIds} values={{ neutron_primary: 2 }} nodataLayerIds={['radon_primary']} />)
+    expect(rows()).toEqual(['—', '2.0000'])
   })
 })
 

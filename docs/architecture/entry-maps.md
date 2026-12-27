@@ -191,7 +191,8 @@ outer list, runs first:
 - A scanner bar reads the dataset picked in its list, or the first map with a
   value at the cursor. The list keeps the order of `mapsOfEntry`, whatever the
   order in Layer Management. A pick is ignored while its map is not ticked, and
-  applies again once it is. The bars follow the order of Layer Management.
+  applies again once it is. Each bar keeps its place in the order of Layer
+  Management, with or without a value.
 - The symbol of a bar with several ticked maps is the button that opens the list.
   The chart gives the place of every symbol, so a button appears or leaves
   without a redraw.
