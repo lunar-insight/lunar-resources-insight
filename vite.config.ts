@@ -86,8 +86,13 @@ export default defineConfig(({ mode }) => ({
   server: {
     host: '127.0.0.1',
     open: true,
+    // Polling detects saved files on the Windows bind mounts. At the default
+    // intervals (100 ms, 300 ms for binary files) it delays Vite's own file reads,
+    // and large images such as the skybox take over a minute to load.
     watch: {
       usePolling: true,
+      interval: 1000,
+      binaryInterval: 3000,
     },
   },
   test: {
