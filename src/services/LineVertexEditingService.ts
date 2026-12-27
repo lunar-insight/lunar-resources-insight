@@ -1,319 +1,93 @@
 import * as Cesium from 'cesium';
+import { DragOutline } from './drawing/DragOutline';
+import { DrawingUtils } from './drawing/DrawingUtils';
+
+interface VertexDrag {
+  /** Where the button went down, on screen. */
+  pressedAt: Cesium.Cartesian2;
+  vertexIndex: number;
+  /** Whether the drag adds the vertex to the line, or moves one it has. */
+  isNew: boolean;
+  /** The line's vertices where the drag has taken them, null until the vertex moves. */
+  movedPositions: Cesium.Cartesian3[] | null;
+  outline: DragOutline | null;
+}
+
+const now = () => Cesium.JulianDate.now();
 
 /**
- * Service responsible for managing line vertex editing functionality.
- * Handles vertex markers, dragging, insertion, deletion, and hover previews.
+ * Edits the vertices of one line: a drag moves a vertex, a drag from a segment
+ * adds one, and a right click deletes one. Markers show the vertices of the
+ * edited line only.
  */
 export class LineVertexEditingService {
-  // Interaction sensitivity thresholds (in pixels)
-  // Adjustment of values to change "magnet" sensitivity:
-  // - Lower values = more precision required (less magnetic)
-  // - Higher values = easier to grab (more magnetic)
-  // VERTEX_SNAP_THRESHOLD should always be ≤ LINE_SEGMENT_THRESHOLD
-  private readonly VERTEX_SNAP_THRESHOLD = 5; // Distance to snap to existing vertices
-  private readonly LINE_SEGMENT_THRESHOLD = 10; // Distance to detect line segments for insertion
+  // Distances in pixels at which the cursor catches a vertex or a segment. The
+  // vertex distance is at most the segment distance.
+  private readonly VERTEX_SNAP_THRESHOLD = 5;
+  private readonly LINE_SEGMENT_THRESHOLD = 10;
 
   private viewer: Cesium.CesiumWidget | null = null;
-  private showFeatures: boolean = true;
-
-  // Line vertex editing state
-  private lineVertexMarkers: Map<string, Cesium.Entity[]> = new Map();
-  private draggedVertexInfo: { lineId: string; vertexIndex: number } | null = null;
-  private isDraggingVertex: boolean = false;
-  private hasStartedDragPreview: boolean = false;
-  private onLineUpdatedCallback: ((id: string, positions: Cesium.Cartographic[]) => void) | null = null;
+  private line: Cesium.Entity | null = null;
+  private color: Cesium.Color = Cesium.Color.CYAN;
+  private markers: Cesium.Entity[] = [];
   private hoverPreviewVertex: Cesium.Entity | null = null;
-  private vertexDragPolylineCollection: Cesium.PolylineCollection | null = null;
-  private vertexDragPreviewLine: Cesium.Polyline | null = null;
-  private originalLineVisibility: boolean = true;
+  private drag: VertexDrag | null = null;
 
-  setViewer(viewer: Cesium.CesiumWidget | null) {
+  constructor(private readonly onLineUpdated: (id: string, positions: Cesium.Cartographic[]) => void) {}
+
+  setViewer(viewer: Cesium.CesiumWidget | null): void {
     this.viewer = viewer;
-  }
-
-  setCallback(onLineUpdated: (id: string, positions: Cesium.Cartographic[]) => void) {
-    this.onLineUpdatedCallback = onLineUpdated;
-  }
-
-  setVisibility(showFeatures: boolean) {
-    this.showFeatures = showFeatures;
-
-    // Update visibility for all existing vertex markers
-    this.updateAllVertexMarkersVisibility();
+    this.line = null;
+    this.markers = [];
+    this.hoverPreviewVertex = null;
+    this.drag = null;
   }
 
   /**
-   * Updates the visibility of vertex markers for a specific line.
-   * @param lineId - The ID of the line feature
-   * @param visible - Whether the vertex markers should be visible
+   * The line that can be edited, or null for none, and the color of its markers.
+   * A drag in progress on another line is undone.
    */
-  updateLineVertexMarkersVisibility(lineId: string, visible: boolean): void {
-    const markers = this.lineVertexMarkers.get(lineId);
-    if (!markers) return;
-
-    // Update visibility for all markers of this line
-    // Vertex markers are visible only if:
-    // 1. Global showFeatures is true, AND
-    // 2. The specific line is visible
-    const shouldShow = this.showFeatures && visible;
-
-    markers.forEach(marker => {
-      if (marker.point) {
-        marker.point.show = new Cesium.ConstantProperty(shouldShow);
-      }
-    });
-  }
-
-  /**
-   * Updates the color of vertex markers for a specific line.
-   * @param lineId - The ID of the line feature
-   * @param color - Cesium Color object to apply to the markers
-   */
-  updateLineVertexMarkersColor(lineId: string, color: Cesium.Color): void {
-    const markers = this.lineVertexMarkers.get(lineId);
-    if (!markers) return;
-
-    markers.forEach(marker => {
-      if (marker.point) {
-        // Update the outline color to match the line color
+  editLine(line: Cesium.Entity | null, color: Cesium.Color = Cesium.Color.CYAN): void {
+    this.color = color;
+    if (line === this.line) {
+      this.markers.forEach(marker => {
         marker.point.outlineColor = new Cesium.ConstantProperty(color);
-      }
-    });
-  }
-
-  /**
-   * Updates visibility for all vertex markers based on global visibility settings.
-   * This is called when global visibility changes.
-   */
-  private updateAllVertexMarkersVisibility(): void {
-    if (!this.viewer) return;
-
-    // Update all vertex markers to respect global visibility
-    for (const [lineId, markers] of this.lineVertexMarkers.entries()) {
-      // Get the line entity to check its visibility
-      const lineEntity = this.viewer.entities.getById(lineId);
-      if (!lineEntity || !lineEntity.polyline) continue;
-
-      // Check if the line itself is visible
-      const lineShowProperty = lineEntity.polyline.show;
-      const lineVisible = lineShowProperty
-        ? (lineShowProperty.getValue(Cesium.JulianDate.now()) ?? true)
-        : true;
-
-      // Update markers: visible only if both global and line-specific visibility are true
-      const shouldShow = this.showFeatures && lineVisible;
-      markers.forEach(marker => {
-        if (marker.point) {
-          marker.point.show = new Cesium.ConstantProperty(shouldShow);
-        }
       });
+      return;
     }
+    if (this.line) {
+      this.endDrag();
+      this.removeHoverPreviewVertex();
+      this.showMarkers([]);
+    }
+    this.line = line;
+    if (line) this.showMarkers(this.positions);
   }
 
-  /**
-   * Picks a position on the globe from screen coordinates.
-   * Uses scene.pickPosition() first (which picks actual rendered terrain), then falls back to
-   * camera.pickEllipsoid() if terrain picking fails.
-   */
-  private pickGlobePosition(screenPosition: Cesium.Cartesian2): Cesium.Cartesian3 | null {
-    if (!this.viewer) return null;
-
-    // Try to pick the actual rendered surface first (includes terrain)
-    const terrainPosition = this.viewer.scene.pickPosition(screenPosition);
-    if (terrainPosition) {
-      return terrainPosition;
-    }
-
-    // Fall back to ellipsoid surface if terrain picking fails
-    const ellipsoid = this.viewer.scene.globe.ellipsoid;
-    return this.viewer.camera.pickEllipsoid(screenPosition, ellipsoid) || null;
+  private get positions(): Cesium.Cartesian3[] {
+    return this.line.polyline.positions.getValue(now());
   }
 
-  private createVertexMarkersForLine(lineId: string, positions: Cesium.Cartesian3[]): void {
-    if (!this.viewer) return;
-
-    // Remove existing markers for this line
-    this.removeVertexMarkersForLine(lineId);
-
-    const markers: Cesium.Entity[] = [];
-
-    positions.forEach((position, index) => {
-      const marker = this.viewer!.entities.add({
-        position: position,
-        point: {
-          pixelSize: 8,
-          color: Cesium.Color.WHITE,
-          outlineColor: Cesium.Color.CYAN,
-          outlineWidth: 2,
-          disableDepthTestDistance: Number.POSITIVE_INFINITY,
-          heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
-          show: this.showFeatures,
-        },
-        properties: new Cesium.PropertyBag({
-          _vertexInfo: { lineId, vertexIndex: index },
-          _isVertexMarker: true,
-        }),
-      });
-      markers.push(marker);
-    });
-
-    this.lineVertexMarkers.set(lineId, markers);
+  private showMarkers(positions: Cesium.Cartesian3[]): void {
+    this.markers.forEach(marker => this.viewer.entities.remove(marker));
+    this.markers = positions.map(position => this.viewer.entities.add({
+      position,
+      point: {
+        pixelSize: 8,
+        color: Cesium.Color.WHITE,
+        outlineColor: this.color,
+        outlineWidth: 2,
+        disableDepthTestDistance: Number.POSITIVE_INFINITY,
+        heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
+      },
+      properties: new Cesium.PropertyBag({ _isVertexMarker: true }),
+    }));
   }
 
-  private removeVertexMarkersForLine(lineId: string): void {
-    const markers = this.lineVertexMarkers.get(lineId);
-    if (markers && this.viewer) {
-      markers.forEach(marker => this.viewer!.entities.remove(marker));
-    }
-    this.lineVertexMarkers.delete(lineId);
-  }
-
-  removeLineVertexMarkers(lineId: string): void {
-    this.removeVertexMarkersForLine(lineId);
-  }
-
-  /**
-   * Ensures vertex markers exist for a line feature.
-   * Call this for existing/loaded lines that need editing capability.
-   */
-  ensureVertexMarkersForLine(lineId: string): void {
-    if (!this.viewer) return;
-
-    // Check if markers exist and are still valid in the viewer
-    if (this.lineVertexMarkers.has(lineId)) {
-      const existingMarkers = this.lineVertexMarkers.get(lineId)!;
-      // Verify all markers still exist in the viewer
-      const allMarkersValid = existingMarkers.length > 0 &&
-        existingMarkers.every(marker => this.viewer!.entities.contains(marker));
-
-      if (allMarkersValid) {
-        return; // Markers exist and are valid
-      }
-
-      // Markers are stale (removed from viewer), clean up the map entry
-      this.lineVertexMarkers.delete(lineId);
-    }
-
-    // Find the line entity
-    const lineEntity = this.viewer.entities.getById(lineId);
-    if (!lineEntity || !lineEntity.polyline) return;
-
-    // Get positions from the polyline
-    const positionsProperty = lineEntity.polyline.positions;
-    if (!positionsProperty) return;
-
-    const positions = positionsProperty.getValue(Cesium.JulianDate.now()) as Cesium.Cartesian3[];
-    if (!positions || positions.length < 2) return;
-
-    // Create vertex markers
-    this.createVertexMarkersForLine(lineId, positions);
-  }
-
-  /**
-   * Start the real-time preview polyline for vertex dragging.
-   * This creates a temporary polyline primitive that updates smoothly during dragging.
-   */
-  private startVertexDragPreview(lineId: string): void {
-    if (!this.viewer) return;
-
-    const lineEntity = this.viewer.entities.getById(lineId);
-    if (!lineEntity || !lineEntity.polyline) return;
-
-    // Store original visibility
-    const visibilityProperty = lineEntity.polyline.show;
-    if (visibilityProperty) {
-      this.originalLineVisibility = visibilityProperty.getValue(Cesium.JulianDate.now()) ?? true;
-    }
-
-    // Hide the original line entity during dragging
-    lineEntity.polyline.show = new Cesium.ConstantProperty(false);
-
-    // Get current positions
-    const positionsProperty = lineEntity.polyline.positions;
-    if (!positionsProperty) return;
-
-    const positions = positionsProperty.getValue(Cesium.JulianDate.now()) as Cesium.Cartesian3[];
-    if (!positions || positions.length < 2) return;
-
-    // Create polyline collection for real-time preview
-    this.vertexDragPolylineCollection = new Cesium.PolylineCollection();
-    this.vertexDragPreviewLine = this.vertexDragPolylineCollection.add({
-      positions: (Cesium as any).PolylinePipeline.generateCartesianArc({
-        positions: positions,
-      }),
-      width: 3,
-      material: Cesium.Material.fromType(Cesium.Material.ColorType, {
-        color: new Cesium.Color(0, 1, 1, 1.0), // Solid cyan
-      }),
-    });
-    this.viewer.scene.primitives.add(this.vertexDragPolylineCollection);
-  }
-
-  private updateVertexPosition(lineId: string, vertexIndex: number, newPosition: Cesium.Cartesian3): void {
-    if (!this.viewer) return;
-
-    // Find the line entity
-    const lineEntity = this.viewer.entities.getById(lineId);
-    if (!lineEntity || !lineEntity.polyline) return;
-
-    // Get current positions
-    const positionsProperty = lineEntity.polyline.positions;
-    if (!positionsProperty) return;
-
-    const currentPositions = positionsProperty.getValue(Cesium.JulianDate.now()) as Cesium.Cartesian3[];
-    if (!currentPositions || vertexIndex >= currentPositions.length) return;
-
-    // Update the position in place for better performance
-    currentPositions[vertexIndex] = Cesium.Cartesian3.clone(newPosition);
-
-    // Update the real-time preview polyline (primitive) for smooth rendering
-    if (this.vertexDragPreviewLine) {
-      this.vertexDragPreviewLine.positions = (Cesium as any).PolylinePipeline.generateCartesianArc({
-        positions: currentPositions,
-      });
-    }
-
-    // Also update the entity positions (for when drag finishes)
-    lineEntity.polyline.positions = new Cesium.ConstantProperty([...currentPositions]);
-
-    // Update vertex marker position
-    const markers = this.lineVertexMarkers.get(lineId);
-    if (markers && markers[vertexIndex]) {
-      markers[vertexIndex].position = new Cesium.ConstantPositionProperty(newPosition);
-    }
-  }
-
-  private finishVertexDrag(): void {
-    if (!this.viewer || !this.draggedVertexInfo) return;
-
-    const lineEntity = this.viewer.entities.getById(this.draggedVertexInfo.lineId);
-    if (!lineEntity || !lineEntity.polyline) return;
-
-    // Clean up the preview polyline primitive
-    if (this.vertexDragPolylineCollection) {
-      this.viewer.scene.primitives.remove(this.vertexDragPolylineCollection);
-      this.vertexDragPolylineCollection = null;
-      this.vertexDragPreviewLine = null;
-    }
-
-    // Restore the original line visibility
-    lineEntity.polyline.show = new Cesium.ConstantProperty(this.originalLineVisibility);
-
-    const positionsProperty = lineEntity.polyline.positions;
-    if (!positionsProperty) return;
-
-    const positions = positionsProperty.getValue(Cesium.JulianDate.now()) as Cesium.Cartesian3[];
-    const ellipsoid = this.viewer.scene.globe.ellipsoid;
-
-    // Convert to cartographic for callback
-    const cartographicPositions = positions.map(pos =>
-      ellipsoid.cartesianToCartographic(pos)
-    );
-
-    // Notify context of line update
-    if (this.onLineUpdatedCallback) {
-      this.onLineUpdatedCallback(this.draggedVertexInfo.lineId, cartographicPositions);
-    }
+  private save(positions: Cesium.Cartesian3[]): void {
+    const { ellipsoid } = this.viewer.scene.globe;
+    this.line.polyline.positions = new Cesium.ConstantProperty(positions);
+    this.onLineUpdated(this.line.id, positions.map(position => ellipsoid.cartesianToCartographic(position)));
   }
 
   /**
@@ -371,8 +145,6 @@ export class LineVertexEditingService {
     segmentStart: Cesium.Cartesian3,
     segmentEnd: Cesium.Cartesian3
   ): number {
-    if (!this.viewer) return Number.POSITIVE_INFINITY;
-
     const ellipsoid = this.viewer.scene.globe.ellipsoid;
     const scene = this.viewer.scene;
 
@@ -426,207 +198,35 @@ export class LineVertexEditingService {
     return minDistance;
   }
 
-  private isNearLineSegment(screenPosition: Cesium.Cartesian2): boolean {
-    if (!this.viewer) return false;
-
-    const pixelThreshold = this.LINE_SEGMENT_THRESHOLD;
-
-    // Check all line features
-    for (const entity of this.viewer.entities.values) {
-      if (!entity.polyline) continue;
-
-      const positionsProperty = entity.polyline.positions;
-      if (!positionsProperty) continue;
-
-      const positions = positionsProperty.getValue(Cesium.JulianDate.now()) as Cesium.Cartesian3[];
-      if (!positions || positions.length < 2) continue;
-
-      // Check each segment using terrain-draped distance calculation
-      for (let i = 0; i < positions.length - 1; i++) {
-        const segmentStart = positions[i];
-        const segmentEnd = positions[i + 1];
-
-        // Calculate terrain-aware screen-space distance from mouse to line segment
-        const distance = this.pointToTerrainDrapedLineDistance(
-          screenPosition,
-          segmentStart,
-          segmentEnd
-        );
-
-        if (distance < pixelThreshold) {
-          return true; // Mouse is near a line segment
-        }
+  /** The vertex nearest the cursor within reach, or -1. */
+  private findNearestVertex(screenPosition: Cesium.Cartesian2): number {
+    let closestDistance = this.VERTEX_SNAP_THRESHOLD;
+    let closestIndex = -1;
+    this.markers.forEach((marker, index) => {
+      const screenMarker = this.viewer.scene.cartesianToCanvasCoordinates(marker.position.getValue(now()));
+      if (!screenMarker) return;
+      const distance = Cesium.Cartesian2.distance(screenPosition, screenMarker);
+      if (distance < closestDistance) {
+        closestDistance = distance;
+        closestIndex = index;
       }
-    }
-
-    return false; // Not near any line segment
+    });
+    return closestIndex;
   }
 
-  /**
-   * Check if the mouse is near any vertex marker.
-   * Returns true if within pixel threshold of any vertex marker.
-   */
-  private isNearVertexMarker(screenPosition: Cesium.Cartesian2): boolean {
-    if (!this.viewer) return false;
-
-    const pixelThreshold = this.VERTEX_SNAP_THRESHOLD;
-
-    // Check all vertex markers
-    for (const markers of this.lineVertexMarkers.values()) {
-      for (const marker of markers) {
-        if (!marker.position) continue;
-
-        const markerPosition = marker.position.getValue(Cesium.JulianDate.now());
-        if (!markerPosition) continue;
-
-        // Convert marker position to screen coordinates
-        const screenMarkerPos = this.viewer.scene.cartesianToCanvasCoordinates(markerPosition);
-        if (!screenMarkerPos) continue;
-
-        // Calculate screen-space distance from mouse to marker
-        const dx = screenPosition.x - screenMarkerPos.x;
-        const dy = screenPosition.y - screenMarkerPos.y;
-        const distance = Math.sqrt(dx * dx + dy * dy);
-
-        if (distance < pixelThreshold) {
-          return true; // Mouse is near this vertex marker
-        }
+  /** The index of the first vertex of the segment nearest the cursor within reach, or -1. */
+  private findNearestSegment(screenPosition: Cesium.Cartesian2): number {
+    const { positions } = this;
+    let closestDistance = this.LINE_SEGMENT_THRESHOLD;
+    let closestIndex = -1;
+    for (let i = 0; i < positions.length - 1; i++) {
+      const distance = this.pointToTerrainDrapedLineDistance(screenPosition, positions[i], positions[i + 1]);
+      if (distance < closestDistance) {
+        closestDistance = distance;
+        closestIndex = i;
       }
     }
-
-    return false; // Not near any vertex marker
-  }
-
-  /**
-   * Find the nearest vertex marker within the pixel threshold.
-   * Returns the vertex info if found, null otherwise.
-   */
-  private findNearestVertexMarker(screenPosition: Cesium.Cartesian2): {
-    lineId: string;
-    vertexIndex: number;
-  } | null {
-    if (!this.viewer) return null;
-
-    const pixelThreshold = this.VERTEX_SNAP_THRESHOLD;
-    let closestDistance = pixelThreshold;
-    let closestVertexInfo: { lineId: string; vertexIndex: number } | null = null;
-
-    // Check all vertex markers
-    for (const [lineId, markers] of this.lineVertexMarkers.entries()) {
-      for (let i = 0; i < markers.length; i++) {
-        const marker = markers[i];
-        if (!marker.position) continue;
-
-        const markerPosition = marker.position.getValue(Cesium.JulianDate.now());
-        if (!markerPosition) continue;
-
-        // Convert marker position to screen coordinates
-        const screenMarkerPos = this.viewer.scene.cartesianToCanvasCoordinates(markerPosition);
-        if (!screenMarkerPos) continue;
-
-        // Calculate screen-space distance from mouse to marker
-        const dx = screenPosition.x - screenMarkerPos.x;
-        const dy = screenPosition.y - screenMarkerPos.y;
-        const distance = Math.sqrt(dx * dx + dy * dy);
-
-        // Track the closest vertex marker
-        if (distance < closestDistance) {
-          closestDistance = distance;
-          closestVertexInfo = {
-            lineId,
-            vertexIndex: i
-          };
-        }
-      }
-    }
-
-    return closestVertexInfo;
-  }
-
-  /**
-   * Check if hovering near a line segment and return preview vertex position.
-   */
-  private checkLineSegmentHover(screenPosition: Cesium.Cartesian2): { position: Cesium.Cartesian3 } | null {
-    if (!this.viewer) return null;
-
-    // IMPORTANT: First check if we're near a vertex marker
-    // This prevents the crosshair cursor from appearing when hovering near vertices
-    const vertexExclusionThreshold = this.VERTEX_SNAP_THRESHOLD;
-
-    // Check all vertex markers
-    for (const markers of this.lineVertexMarkers.values()) {
-      for (const marker of markers) {
-        if (!marker.position) continue;
-
-        const markerPosition = marker.position.getValue(Cesium.JulianDate.now());
-        if (!markerPosition) continue;
-
-        // Convert marker position to screen coordinates
-        const screenMarkerPos = this.viewer.scene.cartesianToCanvasCoordinates(markerPosition);
-        if (!screenMarkerPos) continue;
-
-        // Calculate screen-space distance from mouse to marker
-        const dx = screenPosition.x - screenMarkerPos.x;
-        const dy = screenPosition.y - screenMarkerPos.y;
-        const distance = Math.sqrt(dx * dx + dy * dy);
-
-        // If near a vertex marker, don't show line segment hover
-        if (distance < vertexExclusionThreshold) {
-          return null; // Too close to a vertex - let vertex grab cursor take precedence
-        }
-      }
-    }
-
-    const pixelThreshold = this.LINE_SEGMENT_THRESHOLD;
-    let closestDistance = pixelThreshold;
-    let closestSegmentInfo: { start: Cesium.Cartesian3; end: Cesium.Cartesian3 } | null = null;
-
-    // Check all line features
-    for (const entity of this.viewer.entities.values) {
-      if (!entity.polyline) continue;
-
-      const positionsProperty = entity.polyline.positions;
-      if (!positionsProperty) continue;
-
-      const positions = positionsProperty.getValue(Cesium.JulianDate.now()) as Cesium.Cartesian3[];
-      if (!positions || positions.length < 2) continue;
-
-      // Check each segment using terrain-draped distance calculation
-      for (let i = 0; i < positions.length - 1; i++) {
-        const segmentStart = positions[i];
-        const segmentEnd = positions[i + 1];
-
-        // Calculate terrain-aware screen-space distance from mouse to line segment
-        const distance = this.pointToTerrainDrapedLineDistance(
-          screenPosition,
-          segmentStart,
-          segmentEnd
-        );
-
-        // Track the closest segment
-        if (distance < closestDistance) {
-          closestDistance = distance;
-          closestSegmentInfo = { start: segmentStart, end: segmentEnd };
-        }
-      }
-    }
-
-    if (closestSegmentInfo) {
-      // Use the mouse position picked on the globe for more accurate positioning
-      const mousePosition = this.pickGlobePosition(screenPosition);
-
-      if (mousePosition) {
-        // Find the closest point on the geodesic arc to the mouse position
-        const closestPosition = this.getClosestPointOnGeodesicSegment(
-          mousePosition,
-          closestSegmentInfo.start,
-          closestSegmentInfo.end
-        );
-        return { position: closestPosition };
-      }
-    }
-
-    return null; // Not near any line segment
+    return closestIndex;
   }
 
   /**
@@ -639,8 +239,6 @@ export class LineVertexEditingService {
     segmentStart: Cesium.Cartesian3,
     segmentEnd: Cesium.Cartesian3
   ): Cesium.Cartesian3 {
-    if (!this.viewer) return segmentStart;
-
     const ellipsoid = this.viewer.scene.globe.ellipsoid;
 
     // Convert segment endpoints to cartographic
@@ -699,322 +297,107 @@ export class LineVertexEditingService {
     return finalPosition;
   }
 
-  /**
-   * Show or update the hover preview vertex at the specified position.
-   */
+  /** Shows where a drag from the segment under the cursor adds a vertex. */
   private showHoverPreviewVertex(position: Cesium.Cartesian3): void {
-    if (!this.viewer) return;
-
-    // Update existing preview vertex position
     if (this.hoverPreviewVertex) {
       this.hoverPreviewVertex.position = new Cesium.ConstantPositionProperty(position);
       return;
     }
-
-    // Create new preview vertex
     this.hoverPreviewVertex = this.viewer.entities.add({
-      position: position,
+      position,
       point: {
         pixelSize: 8,
-        color: Cesium.Color.WHITE.withAlpha(0.5), // Semi-transparent white
-        outlineColor: Cesium.Color.CYAN.withAlpha(0.7), // Semi-transparent cyan outline
+        color: Cesium.Color.WHITE.withAlpha(0.5),
+        outlineColor: Cesium.Color.CYAN.withAlpha(0.7),
         outlineWidth: 2,
         disableDepthTestDistance: Number.POSITIVE_INFINITY,
         heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
       },
-      properties: new Cesium.PropertyBag({
-        _isHoverPreview: true,
-      }),
     });
   }
 
-  /**
-   * Remove the hover preview vertex if it exists.
-   */
   private removeHoverPreviewVertex(): void {
-    if (this.hoverPreviewVertex && this.viewer) {
-      this.viewer.entities.remove(this.hoverPreviewVertex);
-      this.hoverPreviewVertex = null;
-    }
-  }
-
-  private checkLineSegmentClick(screenPosition: Cesium.Cartesian2): boolean {
-    if (!this.viewer) return false;
-
-    const pixelThreshold = this.LINE_SEGMENT_THRESHOLD;
-    let closestDistance = pixelThreshold;
-    let closestSegmentInfo: {
-      entityId: string;
-      segmentIndex: number;
-      start: Cesium.Cartesian3;
-      end: Cesium.Cartesian3
-    } | null = null;
-
-    // Iterate through all line features to find the closest segment
-    for (const entity of this.viewer.entities.values) {
-      if (!entity.polyline) continue;
-
-      const positionsProperty = entity.polyline.positions;
-      if (!positionsProperty) continue;
-
-      const positions = positionsProperty.getValue(Cesium.JulianDate.now()) as Cesium.Cartesian3[];
-      if (!positions || positions.length < 2) continue;
-
-      // Check each segment using terrain-draped distance calculation
-      for (let i = 0; i < positions.length - 1; i++) {
-        const segmentStart = positions[i];
-        const segmentEnd = positions[i + 1];
-
-        // Calculate terrain-aware screen-space distance from click to line segment
-        const distance = this.pointToTerrainDrapedLineDistance(
-          screenPosition,
-          segmentStart,
-          segmentEnd
-        );
-
-        // Track the closest segment
-        if (distance < closestDistance) {
-          closestDistance = distance;
-          closestSegmentInfo = {
-            entityId: entity.id,
-            segmentIndex: i,
-            start: segmentStart,
-            end: segmentEnd
-          };
-        }
-      }
-    }
-
-    // If a close segment was found, calculate the accurate insertion position
-    if (closestSegmentInfo) {
-      // Try to get the click position on the globe (terrain-aware)
-      const clickPosition = this.pickGlobePosition(screenPosition);
-
-      // Calculate the closest point on the geodesic segment
-      // This ensures accurate positioning even when clicking directly on the line
-      const insertPosition = clickPosition
-        ? this.getClosestPointOnGeodesicSegment(
-            clickPosition,
-            closestSegmentInfo.start,
-            closestSegmentInfo.end
-          )
-        : this.getClosestPointOnGeodesicSegment(
-            closestSegmentInfo.start, // Fallback: use segment start
-            closestSegmentInfo.start,
-            closestSegmentInfo.end
-          );
-
-      // Found a segment - start vertex insertion drag
-      this.startVertexInsertion(
-        closestSegmentInfo.entityId,
-        closestSegmentInfo.segmentIndex,
-        insertPosition
-      );
-      return true;
-    }
-
-    return false; // No segment found
-  }
-
-  private startVertexInsertion(lineId: string, segmentIndex: number, position: Cesium.Cartesian3): void {
-    if (!this.viewer) return;
-
-    const lineEntity = this.viewer.entities.getById(lineId);
-    if (!lineEntity || !lineEntity.polyline) return;
-
-    const positionsProperty = lineEntity.polyline.positions;
-    if (!positionsProperty) return;
-
-    const positions = positionsProperty.getValue(Cesium.JulianDate.now()) as Cesium.Cartesian3[];
-
-    // Insert new vertex after segmentIndex
-    const newPositions = [
-      ...positions.slice(0, segmentIndex + 1),
-      Cesium.Cartesian3.clone(position),
-      ...positions.slice(segmentIndex + 1)
-    ];
-
-    // Update line entity
-    lineEntity.polyline.positions = new Cesium.ConstantProperty(newPositions);
-
-    // Recreate vertex markers with new count
-    this.createVertexMarkersForLine(lineId, newPositions);
-
-    // Start dragging the new vertex
-    this.draggedVertexInfo = { lineId, vertexIndex: segmentIndex + 1 };
-    this.isDraggingVertex = true;
-    this.hasStartedDragPreview = false; // Preview will start on first mouse move
-    this.viewer.scene.screenSpaceCameraController.enableInputs = false;
-  }
-
-  private deleteVertex(lineId: string, vertexIndex: number): void {
-    if (!this.viewer) return;
-
-    const lineEntity = this.viewer.entities.getById(lineId);
-    if (!lineEntity || !lineEntity.polyline) return;
-
-    const positionsProperty = lineEntity.polyline.positions;
-    if (!positionsProperty) return;
-
-    const positions = positionsProperty.getValue(Cesium.JulianDate.now()) as Cesium.Cartesian3[];
-
-    // Enforce minimum 2 vertices
-    if (positions.length <= 2) {
-      console.warn('Cannot delete vertex: line must have at least 2 vertices');
-      return;
-    }
-
-    // Remove the vertex
-    const newPositions = [
-      ...positions.slice(0, vertexIndex),
-      ...positions.slice(vertexIndex + 1)
-    ];
-
-    // Update line entity
-    lineEntity.polyline.positions = new Cesium.ConstantProperty(newPositions);
-
-    // Recreate vertex markers
-    this.createVertexMarkersForLine(lineId, newPositions);
-
-    // Notify context of update
-    const ellipsoid = this.viewer.scene.globe.ellipsoid;
-    const cartographicPositions = newPositions.map(pos =>
-      ellipsoid.cartesianToCartographic(pos)
-    );
-
-    if (this.onLineUpdatedCallback) {
-      this.onLineUpdatedCallback(lineId, cartographicPositions);
-    }
+    if (!this.hoverPreviewVertex) return;
+    this.viewer.entities.remove(this.hoverPreviewVertex);
+    this.hoverPreviewVertex = null;
   }
 
   // ===== Public Handler Methods (called from FeatureDrawingService) =====
 
-  handleLeftDown(position: Cesium.Cartesian2): boolean {
-    if (!this.viewer) return false;
+  handleLeftDown(position: Cesium.Cartesian2): void {
+    if (!this.line) return;
 
-    // Priority 1: Check if clicking near a vertex marker (within threshold)
-    // This ensures that when the "grab" cursor appears, clicking will actually drag the vertex
-    const nearestVertex = this.findNearestVertexMarker(position);
-    if (nearestVertex) {
-      this.draggedVertexInfo = nearestVertex;
-      this.isDraggingVertex = true;
-      this.hasStartedDragPreview = false; // Preview will start on first mouse move
-      this.viewer.scene.screenSpaceCameraController.enableInputs = false;
-      return true;
+    let vertexIndex = this.findNearestVertex(position);
+    // A marker drawn on high terrain can be away from its projected position.
+    if (vertexIndex < 0) vertexIndex = this.markers.indexOf(this.viewer.scene.pick(position)?.id);
+    const isNew = vertexIndex < 0;
+    if (isNew) {
+      const segmentIndex = this.findNearestSegment(position);
+      if (segmentIndex < 0) return;
+      vertexIndex = segmentIndex + 1;
     }
 
-    const pickedObject = this.viewer.scene.pick(position);
-    if (Cesium.defined(pickedObject) && pickedObject.id instanceof Cesium.Entity) {
-      const entity = pickedObject.id as Cesium.Entity;
+    this.drag = { pressedAt: Cesium.Cartesian2.clone(position), vertexIndex, isNew, movedPositions: null, outline: null };
+    this.viewer.scene.screenSpaceCameraController.enableInputs = false;
+  }
 
-      // Check if it's a vertex marker (direct pick - fallback if proximity check missed)
-      if (entity.properties && entity.properties.hasProperty('_isVertexMarker')) {
-        const isVertexMarker = entity.properties.getValue(Cesium.JulianDate.now())._isVertexMarker;
-        if (isVertexMarker) {
-          const vertexInfo = entity.properties.getValue(Cesium.JulianDate.now())._vertexInfo;
-          this.draggedVertexInfo = vertexInfo;
-          this.isDraggingVertex = true;
-          this.hasStartedDragPreview = false; // Preview will start on first mouse move
-          this.viewer.scene.screenSpaceCameraController.enableInputs = false;
-          return true;
-        }
-      }
+  handleMouseMove(position: Cesium.Cartesian2): void {
+    const { drag } = this;
+    if (!drag || (!drag.outline && !DrawingUtils.isDrag(drag.pressedAt, position))) return;
+    const picked = DrawingUtils.pickGlobePosition(this.viewer, position);
+    if (!picked) return;
 
-      // Check if entity is a polyline (line feature) for vertex insertion
-      if (entity.polyline) {
-        // Disable camera immediately to prevent camera movement
-        this.viewer.scene.screenSpaceCameraController.enableInputs = false;
+    const cursor = Cesium.Cartesian3.clone(picked);
+    const { vertexIndex } = drag;
+    drag.movedPositions = [...this.positions];
+    drag.movedPositions.splice(vertexIndex, drag.isNew ? 0 : 1, cursor);
 
-        // Try to find and insert vertex on the line segment
-        const foundSegment = this.checkLineSegmentClick(position);
-
-        // Re-enable camera if no segment was found
-        if (!foundSegment) {
-          this.viewer.scene.screenSpaceCameraController.enableInputs = true;
-        }
-        return foundSegment;
-      }
-
-      // If entity doesn't match any known type (e.g., hover preview vertex),
-      // treat it as a potential line segment click for vertex insertion
-      return this.checkLineSegmentClick(position);
+    if (drag.outline) {
+      drag.outline.moveTo(drag.movedPositions);
     } else {
-      // No entity picked - check for click on line segment (for vertex insertion)
-      return this.checkLineSegmentClick(position);
+      drag.outline = new DragOutline(this.viewer.scene, drag.movedPositions);
+      this.line.polyline.show = new Cesium.ConstantProperty(false);
+      if (drag.isNew) this.showMarkers(drag.movedPositions);
     }
+    this.markers[vertexIndex].position = new Cesium.ConstantPositionProperty(cursor);
   }
 
-  handleMouseMove(position: Cesium.Cartesian2): boolean {
-    if (!this.viewer) return false;
+  /** The cursor over the edited line, or null away from it. */
+  handleHover(position: Cesium.Cartesian2): string | null {
+    if (!this.line) return null;
 
-    const cartesian = this.pickGlobePosition(position);
-
-    // Handle vertex dragging
-    if (this.isDraggingVertex && this.draggedVertexInfo && cartesian) {
-      // Start the preview on first mouse movement (lazy initialization)
-      if (!this.hasStartedDragPreview) {
-        this.startVertexDragPreview(this.draggedVertexInfo.lineId);
-        this.hasStartedDragPreview = true;
-      }
-
-      this.updateVertexPosition(
-        this.draggedVertexInfo.lineId,
-        this.draggedVertexInfo.vertexIndex,
-        cartesian
-      );
-      return true;
+    const isOverVertex = this.drag !== null || this.findNearestVertex(position) >= 0;
+    const segmentIndex = isOverVertex ? -1 : this.findNearestSegment(position);
+    const ground = segmentIndex < 0 ? null : DrawingUtils.pickGlobePosition(this.viewer, position);
+    if (ground) {
+      const { positions } = this;
+      this.showHoverPreviewVertex(
+        this.getClosestPointOnGeodesicSegment(ground, positions[segmentIndex], positions[segmentIndex + 1]));
+      return 'crosshair';
     }
 
-    return false;
-  }
-
-  handleHover(position: Cesium.Cartesian2): { cursor: string; handled: boolean } {
-    if (!this.viewer) return { cursor: 'default', handled: false };
-
-    // Show grabbing cursor while dragging
-    if (this.isDraggingVertex) {
-      this.removeHoverPreviewVertex();
-      return { cursor: 'grabbing', handled: true };
-    }
-
-    // Priority 1: Check if near a vertex marker (grab cursor takes priority)
-    if (this.isNearVertexMarker(position)) {
-      this.removeHoverPreviewVertex();
-      return { cursor: 'grab', handled: true };
-    }
-
-    // Priority 2: Check if near a line segment (crosshair cursor for vertex insertion)
-    // This is checked after vertex markers to avoid flickering
-    const previewInfo = this.checkLineSegmentHover(position);
-    if (previewInfo) {
-      this.showHoverPreviewVertex(previewInfo.position);
-      return { cursor: 'crosshair', handled: true };
-    }
-
-    // Not hovering over anything interactive
     this.removeHoverPreviewVertex();
-    return { cursor: 'default', handled: false };
+    if (this.drag) return 'grabbing';
+    return isOverVertex ? 'grab' : null;
   }
 
-  handleLeftUp(position?: Cesium.Cartesian2): boolean {
-    if (this.viewer) {
-      this.viewer.scene.screenSpaceCameraController.enableInputs = true;
+  /** Saves the line with the dropped vertex. A press that did not move saves nothing. */
+  handleLeftUp(): void {
+    const movedPositions = this.drag?.movedPositions;
+    if (movedPositions) this.save(movedPositions);
+    this.endDrag();
+  }
+
+  /** Takes the drag's preview away. The markers go back to the vertices of the line. */
+  private endDrag(): void {
+    if (!this.drag) return;
+    if (this.drag.outline) {
+      this.drag.outline.remove();
+      this.line.polyline.show = new Cesium.ConstantProperty(true);
+      this.showMarkers(this.positions);
     }
-
-    // Handle vertex drag end
-    if (this.isDraggingVertex && this.draggedVertexInfo) {
-      // Only call finishVertexDrag if preview was actually started (i.e., mouse moved)
-      if (this.hasStartedDragPreview) {
-        this.finishVertexDrag();
-      }
-      this.isDraggingVertex = false;
-      this.draggedVertexInfo = null;
-      this.hasStartedDragPreview = false;
-
-      return true;
-    }
-
-    return false;
+    this.drag = null;
+    this.viewer.scene.screenSpaceCameraController.enableInputs = true;
   }
 
   /** Whether a pick result is a line vertex marker, which a right click deletes. */
@@ -1022,35 +405,17 @@ export class LineVertexEditingService {
     if (!Cesium.defined(pickedObject)) return false;
     const entity = (pickedObject as { id?: unknown }).id;
     if (!(entity instanceof Cesium.Entity) || !entity.properties?.hasProperty('_isVertexMarker')) return false;
-    return entity.properties.getValue(Cesium.JulianDate.now())._isVertexMarker === true;
+    return entity.properties.getValue(now())._isVertexMarker === true;
   }
 
-  handleRightClick(position: Cesium.Cartesian2): boolean {
-    if (!this.viewer) return false;
+  /** Deletes the vertex under the cursor. A line keeps at least 2. */
+  handleRightClick(position: Cesium.Cartesian2): void {
+    if (this.drag || this.markers.length <= 2) return;
+    const vertexIndex = this.markers.indexOf(this.viewer.scene.pick(position)?.id);
+    if (vertexIndex < 0) return;
 
-    const pickedObject = this.viewer.scene.pick(position);
-    if (!LineVertexEditingService.isVertexMarker(pickedObject)) return false;
-
-    const entity = pickedObject.id;
-    const vertexInfo = entity.properties!.getValue(Cesium.JulianDate.now())._vertexInfo;
-    this.deleteVertex(vertexInfo.lineId, vertexInfo.vertexIndex);
-    return true;
-  }
-
-  destroy() {
-    // Clean up hover preview vertex
-    this.removeHoverPreviewVertex();
-
-    // Clean up all vertex markers
-    this.lineVertexMarkers.forEach((markers, lineId) => {
-      this.removeVertexMarkersForLine(lineId);
-    });
-
-    // Clean up vertex drag preview if it exists
-    if (this.vertexDragPolylineCollection && this.viewer) {
-      this.viewer.scene.primitives.remove(this.vertexDragPolylineCollection);
-      this.vertexDragPolylineCollection = null;
-      this.vertexDragPreviewLine = null;
-    }
+    const positions = this.positions.filter((_, index) => index !== vertexIndex);
+    this.save(positions);
+    this.showMarkers(positions);
   }
 }

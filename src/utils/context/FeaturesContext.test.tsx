@@ -151,3 +151,46 @@ describe('Inspector open state', () => {
     expect(result.current.features[0].inspectorOpen).toBe(true)
   })
 })
+
+describe('edit mode', () => {
+  function editing() {
+    const { result } = renderHook(() => useFeaturesContext(), { wrapper })
+    act(() => {
+      result.current.addFeature(makeFeature({ id: 'a', type: 'polygon' }))
+      result.current.addFeature(makeFeature({ id: 'b', type: 'circle' }))
+      result.current.toggleFeatureEditing('a')
+    })
+    expect(result.current.editedFeatureId).toBe('a')
+    return result
+  }
+
+  it('holds one feature at a time', () => {
+    const result = editing()
+    act(() => result.current.toggleFeatureEditing('b'))
+    expect(result.current.editedFeatureId).toBe('b')
+    act(() => result.current.toggleFeatureEditing('b'))
+    expect(result.current.editedFeatureId).toBeNull()
+  })
+
+  it.each<[string, (context: ReturnType<typeof useFeaturesContext>) => void]>([
+    ['it is stopped', context => context.stopFeatureEditing()],
+    ['the feature is removed', context => context.removeFeature('a')],
+    ['the feature is hidden', context => context.toggleFeatureVisible('a')],
+    ['every feature is hidden', context => context.toggleFeatureVisibility()],
+    ['a drawing tool starts', context => context.setActiveDrawingTool('line')],
+  ])('ends when %s', (_, change) => {
+    const result = editing()
+    act(() => change(result.current))
+    expect(result.current.editedFeatureId).toBeNull()
+  })
+
+  it('stays on when another feature changes or a tool stops', () => {
+    const result = editing()
+    act(() => {
+      result.current.toggleFeatureVisible('b')
+      result.current.removeFeature('b')
+      result.current.setActiveDrawingTool(null)
+    })
+    expect(result.current.editedFeatureId).toBe('a')
+  })
+})

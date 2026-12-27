@@ -8,7 +8,7 @@ How a right click on the globe opens a menu that creates a point or copies the c
 
 ```
  right click on the ground (Cesium RIGHT_CLICK)
-   |  a drawing tool, a measurement or a line vertex takes it first
+   |  a drawing tool, a measurement or a vertex of the edited line takes it first
    v
  GlobeContextMenu ---- GlobePopupProvider: one popup at a time,
    |  Create point       closed by Escape or a press outside;
@@ -43,7 +43,7 @@ Opening the menu holds the scanner on the clicked spot (`PointValueService.holdA
 
 ### Globe menu
 
-`GlobeContextMenu` sets its own Cesium input actions. A right click is left to the active drawing tool (finishing a line or polygon) or measurement (canceling it). A line vertex under the cursor is checked at the press, before the vertex editing service deletes the vertex on the click. The header shows the coordinate as `lat, lon`, the form the search box parses, and the terrain elevation from `sampleElevation`. The menu stays at the screen position of the click, so it closes once the camera moves.
+`GlobeContextMenu` sets its own Cesium input actions. A right click is left to the active drawing tool (finishing a line or polygon) or measurement (canceling it). A vertex of the line in edit mode (see `shape-editing.md`) is checked at the press, before the vertex editing service deletes the vertex on the click. The header shows the coordinate as `lat, lon`, the form the search box parses, and the terrain elevation from `sampleElevation`. The menu stays at the screen position of the click, so it closes once the camera moves.
 
 ### Point drop
 

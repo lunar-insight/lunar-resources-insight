@@ -8,6 +8,8 @@ import { formatCoordinateFeatureName, COORDINATE_FEATURE_NAME_PATTERN } from 'ut
 interface FeaturesContextType {
   features: Feature[];
   activeDrawingTool: string | null;
+  /** The feature in edit mode, the only one the mouse can change on the globe. */
+  editedFeatureId: string | null;
   addFeature: (feature: Feature) => void;
   removeFeature: (id: string) => void;
   renameFeature: (id: string, newName: string) => void;
@@ -17,6 +19,8 @@ interface FeaturesContextType {
   updateCircleCenter: (id: string, newCenter: Cesium.Cartographic) => void;
   updateFeatureColor: (id: string, newColor: string) => void;
   setActiveDrawingTool: (tool: string | null) => void;
+  toggleFeatureEditing: (id: string) => void;
+  stopFeatureEditing: () => void;
   toggleFeatureInspector: (id: string) => void;
   openFeatureInspector: (id: string) => void;
   toggleFeatureVisible: (id: string) => void;
@@ -53,7 +57,8 @@ export const generateFeatureName = (
 
 export const FeaturesProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
   const [features, setFeatures] = useState<Feature[]>([]);
-  const [activeDrawingTool, setActiveDrawingTool] = useState<string | null>(null);
+  const [activeDrawingTool, setDrawingTool] = useState<string | null>(null);
+  const [editedFeatureId, setEditedFeatureId] = useState<string | null>(null);
   const [showFeatures, setShowFeatures] = useState<boolean>(true);
   const [showLabels, setShowLabels] = useState<boolean>(true);
   const { viewer } = useViewer();
@@ -64,7 +69,24 @@ export const FeaturesProvider: React.FC<{ children: ReactNode }> = ({ children }
     setFeatures(prev => prev.some(f => f.id === feature.id) ? prev : [...prev, feature]);
   }, []);
 
+  const setActiveDrawingTool = useCallback((tool: string | null) => {
+    setDrawingTool(tool);
+    if (tool) setEditedFeatureId(null);
+  }, []);
+
+  const toggleFeatureEditing = useCallback((id: string) => {
+    setEditedFeatureId(prev => prev === id ? null : id);
+  }, []);
+
+  const stopFeatureEditing = useCallback(() => setEditedFeatureId(null), []);
+
+  // A feature that leaves the globe leaves edit mode.
+  const leaveEditing = useCallback((id: string) => {
+    setEditedFeatureId(prev => prev === id ? null : prev);
+  }, []);
+
   const removeFeature = useCallback((id: string) => {
+    leaveEditing(id);
     setFeatures(prev => {
       const feature = prev.find(f => f.id === id);
       if (feature && viewer) {
@@ -72,7 +94,7 @@ export const FeaturesProvider: React.FC<{ children: ReactNode }> = ({ children }
       }
       return prev.filter(f => f.id !== id);
     });
-  }, [viewer]);
+  }, [viewer, leaveEditing]);
 
   const renameFeature = useCallback((id: string, newName: string) => {
     const trimmedName = newName.trim();
@@ -184,15 +206,17 @@ export const FeaturesProvider: React.FC<{ children: ReactNode }> = ({ children }
   }, []);
 
   const toggleFeatureVisible = useCallback((id: string) => {
+    leaveEditing(id);
     setFeatures(prev =>
       prev.map(f =>
         f.id === id ? { ...f, visible: !f.visible } : f
       )
     );
-  }, []);
+  }, [leaveEditing]);
 
   const toggleFeatureVisibility = useCallback(() => {
     setShowFeatures(prev => !prev);
+    setEditedFeatureId(null);
   }, []);
 
   const toggleLabelVisibility = useCallback(() => {
@@ -277,6 +301,7 @@ export const FeaturesProvider: React.FC<{ children: ReactNode }> = ({ children }
   const value: FeaturesContextType = {
     features,
     activeDrawingTool,
+    editedFeatureId,
     addFeature,
     removeFeature,
     renameFeature,
@@ -286,6 +311,8 @@ export const FeaturesProvider: React.FC<{ children: ReactNode }> = ({ children }
     updateCircleCenter,
     updateFeatureColor,
     setActiveDrawingTool,
+    toggleFeatureEditing,
+    stopFeatureEditing,
     toggleFeatureInspector,
     openFeatureInspector,
     toggleFeatureVisible,

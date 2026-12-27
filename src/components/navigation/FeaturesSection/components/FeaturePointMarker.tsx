@@ -5,7 +5,7 @@ import { useFeaturesContext } from 'utils/context/FeaturesContext';
 import { useMeasurementContext } from 'utils/context/MeasurementContext';
 import { FEATURE_MARKER_ATTRIBUTE, useGlobePopup } from 'utils/context/GlobePopupContext';
 import { usePointDrop } from 'utils/context/PointDropContext';
-import { DrawingUtils } from 'services/drawing/DrawingUtils';
+import { CLICK_TOLERANCE_PX, DrawingUtils } from 'services/drawing/DrawingUtils';
 import { Feature } from '../types';
 import styles from './FeaturePointMarker.module.scss';
 
@@ -13,10 +13,6 @@ interface FeaturePointMarkerProps {
   viewer: Cesium.CesiumWidget;
   feature: Feature;
 }
-
-// Movement in pixels between press and release under which a press is a
-// click, the tolerance Cesium uses for its own clicks. A drag starts past it.
-export const CLICK_TOLERANCE_PX = 5;
 
 // Rendered as a DOM overlay rather than a Cesium point entity, since
 // CLAMP_TO_GROUND entities are unreliable to render and pick on complex

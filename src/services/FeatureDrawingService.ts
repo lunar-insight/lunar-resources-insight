@@ -1,12 +1,13 @@
 import * as Cesium from 'cesium';
 import { pointValueService } from './PointValueService';
 import { Feature } from 'components/navigation/FeaturesSection/types';
-import { generateFeatureName } from 'utils/context/FeaturesContext';
 import { LineVertexEditingService } from './LineVertexEditingService';
 import { PointDrawingService } from './drawing/PointDrawingService';
 import { LineDrawingService } from './drawing/LineDrawingService';
 import { PolygonDrawingService } from './drawing/PolygonDrawingService';
 import { CircleDrawingService } from './drawing/CircleDrawingService';
+import { ShapeMoveService } from './ShapeMoveService';
+import { hexaToCesiumColor } from 'utils/colorUtils';
 
 export class FeatureDrawingService {
   private viewer: Cesium.CesiumWidget | null = null;
@@ -15,22 +16,12 @@ export class FeatureDrawingService {
   private currentTool: string | null = null;
   private onPointCreatedCallback: ((feature: Feature) => void) | null = null;
   private onDrawingCancelledCallback: (() => void) | null = null;
+  private onLineUpdatedCallback: ((id: string, positions: Cesium.Cartographic[]) => void) | null = null;
   private onPolygonUpdatedCallback: ((id: string, positions: Cesium.Cartographic[]) => void) | null = null;
   private onCircleUpdatedCallback: ((id: string, center: Cesium.Cartographic) => void) | null = null;
-  private draggedShapeEntity: Cesium.Entity | null = null;
-  private draggedShapeType: 'polygon' | 'circle' | null = null;
-  private dragStartPosition: Cesium.Cartesian3 | null = null;
-  private initialShapePositions: Cesium.Cartesian3[] | null = null;
-  private initialShapeCenter: Cesium.Cartesian3 | null = null;
-  // Polyline overlay for real-time drag feedback
-  private dragPolylineCollection: Cesium.PolylineCollection | null = null;
-  private dragPolyline: Cesium.Polyline | null = null;
   private showFeatures: boolean = true;
   private showLabels: boolean = true;
-  // Throttles the hover-cursor pick below, since scene.pick() triggers a
-  // hidden render pass. Running it on every raw mouse-move event forces
-  // Cesium to keep re-resolving clamp-to-ground entity heights on complex
-  // terrain, which shows up as flicker on stationary points near the cursor.
+  // Throttles the pick of the hover cursor, which costs a hidden render pass.
   private lastHoverPickTime = 0;
   private static readonly HOVER_PICK_THROTTLE_MS = 100;
 
@@ -40,15 +31,21 @@ export class FeatureDrawingService {
   private polygonDrawingService: PolygonDrawingService;
   private circleDrawingService: CircleDrawingService;
 
-  // Line vertex editing service
+  // Editing of the feature in edit mode. Without one, presses go to the camera.
+  private editedFeature: Feature | null = null;
   private lineVertexEditingService: LineVertexEditingService;
+  private shapeMoveService: ShapeMoveService;
 
   constructor() {
     this.pointDrawingService = new PointDrawingService();
     this.lineDrawingService = new LineDrawingService();
     this.polygonDrawingService = new PolygonDrawingService();
     this.circleDrawingService = new CircleDrawingService();
-    this.lineVertexEditingService = new LineVertexEditingService();
+    this.lineVertexEditingService = new LineVertexEditingService((id, positions) => this.onLineUpdatedCallback?.(id, positions));
+    this.shapeMoveService = new ShapeMoveService(
+      (id, positions) => this.onPolygonUpdatedCallback?.(id, positions),
+      (id, center) => this.onCircleUpdatedCallback?.(id, center),
+    );
   }
 
   setViewer(viewer: Cesium.CesiumWidget | null) {
@@ -60,9 +57,11 @@ export class FeatureDrawingService {
     this.lineDrawingService.setViewer(viewer);
     this.polygonDrawingService.setViewer(viewer);
     this.circleDrawingService.setViewer(viewer);
-    this.lineVertexEditingService.setViewer(viewer);
 
     if (viewerChanged) {
+      this.lineVertexEditingService.setViewer(viewer);
+      this.shapeMoveService.setViewer(viewer);
+      this.editedFeature = null;
       this.setupInteractionHandler();
     }
   }
@@ -85,7 +84,7 @@ export class FeatureDrawingService {
     this.circleDrawingService.setDrawingFinishedCallback(() => this.stopDrawing());
 
     if (onLineUpdated) {
-      this.lineVertexEditingService.setCallback(onLineUpdated);
+      this.onLineUpdatedCallback = onLineUpdated;
     }
     if (onPolygonUpdated) {
       this.onPolygonUpdatedCallback = onPolygonUpdated;
@@ -104,23 +103,24 @@ export class FeatureDrawingService {
     this.lineDrawingService.setVisibility(showFeatures, showLabels);
     this.polygonDrawingService.setVisibility(showFeatures, showLabels);
     this.circleDrawingService.setVisibility(showFeatures, showLabels);
-    this.lineVertexEditingService.setVisibility(showFeatures);
   }
 
-  removeLineVertexMarkers(lineId: string): void {
-    this.lineVertexEditingService.removeLineVertexMarkers(lineId);
-  }
+  /**
+   * The feature in edit mode, or null for none. Only this feature reacts to a
+   * press: a polygon or a circle moves with a drag, and a line has its vertices
+   * edited. Editing cancels a drawing in progress.
+   */
+  editFeature(feature: Feature | null) {
+    if (!this.viewer) return;
+    if (feature && this.currentTool) this.cancelDrawing();
 
-  ensureVertexMarkersForLine(lineId: string): void {
-    this.lineVertexEditingService.ensureVertexMarkersForLine(lineId);
-  }
+    const isLine = feature?.type === 'line';
+    this.lineVertexEditingService.editLine(isLine ? feature.entity : null, feature ? hexaToCesiumColor(feature.color) : undefined);
+    this.shapeMoveService.editShape(feature && !isLine ? feature.entity : null);
 
-  updateLineVertexMarkersVisibility(lineId: string, visible: boolean): void {
-    this.lineVertexEditingService.updateLineVertexMarkersVisibility(lineId, visible);
-  }
-
-  updateLineVertexMarkersColor(lineId: string, color: Cesium.Color): void {
-    this.lineVertexEditingService.updateLineVertexMarkersColor(lineId, color);
+    // A drawing tool has its own cursor.
+    if (this.editedFeature && !feature && !this.currentTool) this.viewer.canvas.style.cursor = 'default';
+    this.editedFeature = feature;
   }
 
   startDrawing(tool: string) {
@@ -255,17 +255,24 @@ export class FeatureDrawingService {
     this.handler = new Cesium.ScreenSpaceEventHandler(this.viewer.canvas);
 
     this.handler.setInputAction((click: Cesium.ScreenSpaceEventHandler.PositionedEvent) => {
-      this.handleLeftDown(click.position);
+      this.lineVertexEditingService.handleLeftDown(click.position);
+      this.shapeMoveService.handleLeftDown(click.position);
     }, Cesium.ScreenSpaceEventType.LEFT_DOWN);
 
     this.handler.setInputAction((movement: Cesium.ScreenSpaceEventHandler.MotionEvent) => {
-      this.handleMouseMove(movement.endPosition);
+      this.lineVertexEditingService.handleMouseMove(movement.endPosition);
+      this.shapeMoveService.handleMouseMove(movement.endPosition);
       this.handleHover(movement.endPosition);
     }, Cesium.ScreenSpaceEventType.MOUSE_MOVE);
 
-    this.handler.setInputAction((click: Cesium.ScreenSpaceEventHandler.PositionedEvent) => {
-      this.handleLeftUp(click.position);
-    }, Cesium.ScreenSpaceEventType.LEFT_UP);
+    // Cesium reports a release with a modifier key held as an action of its own.
+    const { SHIFT, CTRL, ALT } = Cesium.KeyboardEventModifier;
+    for (const modifier of [undefined, SHIFT, CTRL, ALT]) {
+      this.handler.setInputAction(() => {
+        this.lineVertexEditingService.handleLeftUp();
+        this.shapeMoveService.handleLeftUp();
+      }, Cesium.ScreenSpaceEventType.LEFT_UP, modifier);
+    }
 
     // Right-click handler
     this.handler.setInputAction((click: Cesium.ScreenSpaceEventHandler.PositionedEvent) => {
@@ -273,324 +280,24 @@ export class FeatureDrawingService {
     }, Cesium.ScreenSpaceEventType.RIGHT_CLICK);
   }
 
-  /**
-   * Generates positions for a circle approximation using a polyline
-   * @param center - The center position of the circle
-   * @param radius - The radius in meters
-   * @param numPoints - Number of points to approximate the circle (default 64)
-   * @returns Array of Cartesian3 positions forming a circle
-   */
-  private generateCirclePositions(center: Cesium.Cartesian3, radius: number, numPoints: number = 64): Cesium.Cartesian3[] {
-    if (!this.viewer) return [];
-
-    const ellipsoid = this.viewer.scene.globe.ellipsoid;
-    const centerCarto = ellipsoid.cartesianToCartographic(center);
-    const positions: Cesium.Cartesian3[] = [];
-
-    for (let i = 0; i <= numPoints; i++) {
-      const angle = (i / numPoints) * 2 * Math.PI;
-
-      // Calculate offset in meters, then convert to radians
-      const dx = Math.cos(angle) * radius;
-      const dy = Math.sin(angle) * radius;
-
-      // Convert meter offsets to angular offsets (approximate for small distances)
-      const deltaLon = dx / (ellipsoid.maximumRadius * Math.cos(centerCarto.latitude));
-      const deltaLat = dy / ellipsoid.maximumRadius;
-
-      const pointCarto = new Cesium.Cartographic(
-        centerCarto.longitude + deltaLon,
-        centerCarto.latitude + deltaLat,
-        centerCarto.height
-      );
-
-      const pointCartesian = ellipsoid.cartographicToCartesian(pointCarto);
-      positions.push(pointCartesian);
-    }
-
-    return positions;
-  }
-
-  private handleLeftDown(position: Cesium.Cartesian2) {
-    if (!this.viewer) return;
-
-    // Delegate to vertex editing service first
-    const handledByVertexEditing = this.lineVertexEditingService.handleLeftDown(position);
-    if (handledByVertexEditing) {
-      return;
-    }
-
-    const pickedObject = this.viewer.scene.pick(position);
-    if (Cesium.defined(pickedObject) && pickedObject.id instanceof Cesium.Entity) {
-      const entity = pickedObject.id as Cesium.Entity;
-
-      // Check for polygon entity
-      if (entity.polygon && entity.polygon.hierarchy) {
-        const hierarchy = entity.polygon.hierarchy.getValue(Cesium.JulianDate.now());
-        this.initialShapePositions = hierarchy.positions.map((p: Cesium.Cartesian3) => Cesium.Cartesian3.clone(p));
-        this.dragStartPosition = this.pickGlobePosition(position);
-        this.draggedShapeEntity = entity;
-        this.draggedShapeType = 'polygon';
-
-        // Hide the actual polygon entity during drag
-        entity.polygon.show = new Cesium.ConstantProperty(false);
-
-        // Create polyline overlay for real-time feedback
-        this.dragPolylineCollection = new Cesium.PolylineCollection();
-        this.dragPolyline = this.dragPolylineCollection.add({
-          positions: (Cesium as any).PolylinePipeline.generateCartesianArc({
-            positions: [...this.initialShapePositions, this.initialShapePositions[0]], // Close the polygon
-          }),
-          width: 3,
-          material: Cesium.Material.fromType(Cesium.Material.ColorType, {
-            color: Cesium.Color.CYAN,
-          }),
-        });
-        this.viewer.scene.primitives.add(this.dragPolylineCollection);
-
-        this.viewer.scene.screenSpaceCameraController.enableRotate = false;
-        this.viewer.scene.screenSpaceCameraController.enableInputs = false;
-        return;
-      }
-
-      // Check for circle entity (ellipse)
-      if (entity.ellipse && entity.position) {
-        const center = entity.position.getValue(Cesium.JulianDate.now());
-        this.initialShapeCenter = Cesium.Cartesian3.clone(center);
-        this.dragStartPosition = this.pickGlobePosition(position);
-        this.draggedShapeEntity = entity;
-        this.draggedShapeType = 'circle';
-
-        // Hide the actual circle entity during drag
-        entity.ellipse.show = new Cesium.ConstantProperty(false);
-
-        // Get circle radius from the ellipse
-        const semiMajorAxis = entity.ellipse.semiMajorAxis?.getValue(Cesium.JulianDate.now()) ?? 0;
-
-        // Create circle approximation with polyline (64 points for smooth circle)
-        const circlePositions = this.generateCirclePositions(center, semiMajorAxis, 64);
-
-        // Create polyline overlay for real-time feedback
-        this.dragPolylineCollection = new Cesium.PolylineCollection();
-        this.dragPolyline = this.dragPolylineCollection.add({
-          positions: (Cesium as any).PolylinePipeline.generateCartesianArc({
-            positions: circlePositions,
-          }),
-          width: 3,
-          material: Cesium.Material.fromType(Cesium.Material.ColorType, {
-            color: Cesium.Color.CYAN,
-          }),
-        });
-        this.viewer.scene.primitives.add(this.dragPolylineCollection);
-
-        this.viewer.scene.screenSpaceCameraController.enableRotate = false;
-        this.viewer.scene.screenSpaceCameraController.enableInputs = false;
-        return;
-      }
-    }
-  }
-
-  private handleMouseMove(position: Cesium.Cartesian2) {
-    if (!this.viewer) return;
-
-    // Delegate to vertex editing service for vertex dragging
-    const handledByVertexEditing = this.lineVertexEditingService.handleMouseMove(position);
-    if (handledByVertexEditing) {
-      return;
-    }
-
-    // Handle polygon dragging - update polyline overlay only
-    if (this.draggedShapeEntity && this.draggedShapeType === 'polygon' && this.initialShapePositions && this.dragStartPosition && this.dragPolyline) {
-      const currentPosition = this.pickGlobePosition(position);
-      if (!currentPosition) return;
-
-      const delta = Cesium.Cartesian3.subtract(currentPosition, this.dragStartPosition, new Cesium.Cartesian3());
-      const newPositions = this.initialShapePositions.map(initialPos => {
-        const newPos = Cesium.Cartesian3.add(initialPos, delta, new Cesium.Cartesian3());
-        return this.viewer!.scene.globe.ellipsoid.scaleToGeodeticSurface(newPos) ?? newPos;
-      });
-
-      // Update polyline overlay only (much faster than updating entity)
-      this.dragPolyline.positions = (Cesium as any).PolylinePipeline.generateCartesianArc({
-        positions: [...newPositions, newPositions[0]], // Close the polygon
-      });
-      this.renderPreview();
-
-      // Update entity position for real-time label movement
-      if (this.draggedShapeEntity.position && newPositions.length > 0) {
-        this.draggedShapeEntity.position = new Cesium.ConstantPositionProperty(newPositions[0]);
-      }
-      return;
-    }
-
-    // Handle circle dragging - update polyline overlay only
-    if (this.draggedShapeEntity && this.draggedShapeType === 'circle' && this.initialShapeCenter && this.dragStartPosition && this.dragPolyline) {
-      const currentPosition = this.pickGlobePosition(position);
-      if (!currentPosition) return;
-
-      const delta = Cesium.Cartesian3.subtract(currentPosition, this.dragStartPosition, new Cesium.Cartesian3());
-      const newCenter = Cesium.Cartesian3.add(this.initialShapeCenter, delta, new Cesium.Cartesian3());
-      const surfaceCenter = this.viewer!.scene.globe.ellipsoid.scaleToGeodeticSurface(newCenter) ?? newCenter;
-
-      // Get the radius from the entity
-      const semiMajorAxis = this.draggedShapeEntity.ellipse!.semiMajorAxis?.getValue(Cesium.JulianDate.now()) ?? 0;
-
-      // Regenerate circle positions with new center
-      const circlePositions = this.generateCirclePositions(surfaceCenter, semiMajorAxis, 64);
-
-      // Update polyline overlay only (much faster than updating entity)
-      this.dragPolyline.positions = (Cesium as any).PolylinePipeline.generateCartesianArc({
-        positions: circlePositions,
-      });
-
-      // Update entity position for real-time label movement
-      this.draggedShapeEntity.position = new Cesium.ConstantPositionProperty(surfaceCenter);
-      return;
-    }
-  }
-
-  private pickGlobePosition(screenPosition: Cesium.Cartesian2): Cesium.Cartesian3 | null {
-    if (!this.viewer) return null;
-
-    // Try scene.pickPosition first (terrain-aware)
-    const pickedPosition = this.viewer.scene.pickPosition(screenPosition);
-    if (pickedPosition) {
-      return pickedPosition;
-    }
-
-    // Fallback to ellipsoid
-    return this.viewer.camera.pickEllipsoid(screenPosition, this.viewer.scene.globe.ellipsoid) ?? null;
-  }
-
+  /** Sets the cursor over the feature in edit mode. Out of this mode, the globe keeps its own. */
   private handleHover(position: Cesium.Cartesian2) {
-    if (!this.viewer) return;
+    if (!this.editedFeature) return;
 
-    // Delegate to vertex editing service first
-    const vertexEditingResult = this.lineVertexEditingService.handleHover(position);
-    if (vertexEditingResult.handled) {
-      // Apply the cursor returned by the vertex editing service
-      this.viewer.canvas.style.cursor = vertexEditingResult.cursor;
+    if (this.editedFeature.type === 'line') {
+      this.viewer.canvas.style.cursor = this.lineVertexEditingService.handleHover(position) ?? 'default';
       return;
     }
-
-    // Show grabbing cursor while dragging shapes
-    if (this.draggedShapeEntity) {
+    if (this.shapeMoveService.isDragging) {
       this.viewer.canvas.style.cursor = 'grabbing';
       return;
     }
 
-    // Cursor freshness doesn't need per-frame precision: leaving it at
-    // whatever it last resolved to for a moment is imperceptible, but skips
-    // the pick's hidden render pass on most mouse-move events.
     const now = Date.now();
-    if (now - this.lastHoverPickTime < FeatureDrawingService.HOVER_PICK_THROTTLE_MS) {
-      return;
-    }
+    if (now - this.lastHoverPickTime < FeatureDrawingService.HOVER_PICK_THROTTLE_MS) return;
     this.lastHoverPickTime = now;
-
-    const pickedObject = this.viewer.scene.pick(position);
-    if (Cesium.defined(pickedObject) && pickedObject.id instanceof Cesium.Entity) {
-      const entity = pickedObject.id as Cesium.Entity;
-
-      // Check for polygon hover
-      if (entity.polygon && entity.polygon.hierarchy) {
-        this.viewer.canvas.style.cursor = 'grab';
-        return;
-      }
-
-      // Check for circle hover (ellipse)
-      if (entity.ellipse && entity.position) {
-        this.viewer.canvas.style.cursor = 'grab';
-        return;
-      }
-    }
-
-    // Default cursor
-    this.viewer.canvas.style.cursor = 'default';
+    this.viewer.canvas.style.cursor = this.shapeMoveService.isOver(position) ? 'grab' : 'default';
   }
-
-  private handleLeftUp(position?: Cesium.Cartesian2) {
-    if (!this.viewer) return;
-
-    // Delegate to vertex editing service for vertex drag finish
-    const handledByVertexEditing = this.lineVertexEditingService.handleLeftUp(position);
-    if (handledByVertexEditing) {
-      return;
-    }
-
-    // Handle polygon drag finish
-    if (this.draggedShapeEntity && this.draggedShapeType === 'polygon' && this.dragPolyline) {
-      // Extract final positions from the polyline (excluding the last point which is a duplicate of the first)
-      const polylinePositions = this.dragPolyline.positions;
-      const positions = polylinePositions.slice(0, -1); // Remove the closing point
-
-      // Update the actual polygon entity with final positions
-      this.draggedShapeEntity.polygon!.hierarchy = new Cesium.ConstantProperty(new Cesium.PolygonHierarchy(positions));
-      this.draggedShapeEntity.position = new Cesium.ConstantPositionProperty(positions[0]);
-
-      // Show the polygon again
-      this.draggedShapeEntity.polygon!.show = new Cesium.ConstantProperty(true);
-
-      // Convert to cartographic for callback
-      const ellipsoid = this.viewer.scene.globe.ellipsoid;
-      const cartographicPositions = positions.map((pos: Cesium.Cartesian3) => ellipsoid.cartesianToCartographic(pos));
-
-      if (this.onPolygonUpdatedCallback && this.draggedShapeEntity.id) {
-        this.onPolygonUpdatedCallback(this.draggedShapeEntity.id, cartographicPositions);
-      }
-
-      this.resetShapeDragState();
-      return;
-    }
-
-    // Handle circle drag finish
-    if (this.draggedShapeEntity && this.draggedShapeType === 'circle' && this.dragStartPosition && position) {
-      // Calculate final center position
-      const currentPosition = this.pickGlobePosition(position);
-      if (currentPosition && this.initialShapeCenter) {
-        const delta = Cesium.Cartesian3.subtract(currentPosition, this.dragStartPosition, new Cesium.Cartesian3());
-        const newCenter = Cesium.Cartesian3.add(this.initialShapeCenter, delta, new Cesium.Cartesian3());
-        const surfaceCenter = this.viewer.scene.globe.ellipsoid.scaleToGeodeticSurface(newCenter) ?? newCenter;
-
-        // Update the actual circle entity with final position
-        this.draggedShapeEntity.position = new Cesium.ConstantPositionProperty(surfaceCenter);
-
-        // Show the circle again
-        this.draggedShapeEntity.ellipse!.show = new Cesium.ConstantProperty(true);
-
-        // Convert to cartographic for callback
-        const ellipsoid = this.viewer.scene.globe.ellipsoid;
-        const centerCarto = ellipsoid.cartesianToCartographic(surfaceCenter);
-
-        if (this.onCircleUpdatedCallback && this.draggedShapeEntity.id) {
-          this.onCircleUpdatedCallback(this.draggedShapeEntity.id, centerCarto);
-        }
-      }
-
-      this.resetShapeDragState();
-      return;
-    }
-  }
-
-  private resetShapeDragState() {
-    if (!this.viewer) return;
-
-    // Cleanup polyline overlay
-    if (this.dragPolylineCollection) {
-      this.viewer.scene.primitives.remove(this.dragPolylineCollection);
-      this.dragPolylineCollection = null;
-      this.dragPolyline = null;
-    }
-
-    this.draggedShapeEntity = null;
-    this.draggedShapeType = null;
-    this.dragStartPosition = null;
-    this.initialShapePositions = null;
-    this.initialShapeCenter = null;
-    this.viewer.scene.screenSpaceCameraController.enableRotate = true;
-    this.viewer.scene.screenSpaceCameraController.enableInputs = true;
-  }
-
 
   stopDrawing() {
     // Remove click handler
@@ -630,13 +337,13 @@ export class FeatureDrawingService {
 
   destroy() {
     this.cancelDrawing();
+    this.editFeature(null);
 
     // Clean up drawing services
     this.pointDrawingService.destroy();
     this.lineDrawingService.destroy();
     this.polygonDrawingService.destroy();
     this.circleDrawingService.destroy();
-    this.lineVertexEditingService.destroy();
 
     if (this.handler) {
       this.handler.destroy();

@@ -110,7 +110,7 @@ export default defineConfig(({ mode }) => ({
       reportsDirectory: '/tmp/coverage',
       reporter: ['text'],
       include: ['src/**/*.{ts,tsx}'],
-      exclude: ['src/**/*.{test,spec}.?(c|m)[jt]s?(x)', 'src/**/*TestUtils.tsx', 'src/setupTests.ts', 'src/scratch/**', 'src/**/*.d.ts'],
+      exclude: ['src/**/*.{test,spec}.?(c|m)[jt]s?(x)', 'src/**/*TestUtils.{ts,tsx}', 'src/setupTests.ts', 'src/scratch/**', 'src/**/*.d.ts'],
       // These files stay fully covered, file by file.
       thresholds: {
         'src/services/inspector/featureGeometry.ts': { 100: true },
@@ -153,6 +153,13 @@ export default defineConfig(({ mode }) => ({
         'src/components/navigation/submenu/DerivedIndices/DerivedIndices.tsx': { 100: true },
         'src/utils/mapLines.ts': { 100: true },
         'src/hooks/useStacItems.ts': { 100: true },
+        'src/services/LineVertexEditingService.ts': { 100: true },
+        'src/services/ShapeMoveService.ts': { 100: true },
+        'src/services/drawing/DragOutline.ts': { 100: true },
+        'src/services/drawing/DrawingUtils.ts': { 100: true },
+        'src/components/navigation/FeaturesSection/FeaturesSection.tsx': { 100: true },
+        'src/components/navigation/FeaturesSection/components/FeatureEditButton.tsx': { 100: true },
+        'src/components/navigation/FeaturesSection/components/FeaturesList.tsx': { 100: true },
       },
     },
     // The Inspector window tests take about 2 s alone and over 5 s (the default)
