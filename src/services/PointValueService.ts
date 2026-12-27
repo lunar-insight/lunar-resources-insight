@@ -330,20 +330,12 @@ export class PointValueService {
 
     void this.loadIndexAssetKeys();
     this.isActive = true;
-
-    // Continous render for animation
-    this.viewer.scene.requestRenderMode = false;
   }
 
   stop() {
     if (!this.isActive) return;
 
     this.isActive = false;
-
-    if (this.viewer) {
-      this.viewer.scene.requestRenderMode = true;
-    }
-
     this.scanIndicator.hide();
     this.abortInFlight();
     this.lastResolvedPosition = null;

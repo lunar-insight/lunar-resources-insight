@@ -34,10 +34,11 @@ let order: string[]
 let drawings: Map<string, Partial<LayerDrawing>>
 let trackingDisabled: boolean
 const onNewTiles = vi.fn()
+const scene = { requestRender: vi.fn() }
 
 function make() {
   return new GlobeLayers({
-    viewer: { imageryLayers } as any,
+    viewer: { imageryLayers, scene } as any,
     drawingOf: id => ({ colormap: 'gray', rescale: [0, 10], filter: null, show: true, opacity: 1, ...drawings.get(id) }),
     order: () => order,
     onNewTiles,
@@ -241,10 +242,12 @@ describe('update', () => {
     await addAll(globe, [TOP])
     const [imagery] = imageryLayers.order
     onNewTiles.mockClear()
+    scene.requestRender.mockClear()
     drawings.set(TOP, { show: false, opacity: 0.2 })
     globe.update()
     expect(imageryLayers.order).toEqual([imagery])
     expect(imagery).toMatchObject({ show: false, alpha: 0.2 })
+    expect(scene.requestRender).toHaveBeenCalledTimes(1)
     expect(onNewTiles).not.toHaveBeenCalled()
   })
 

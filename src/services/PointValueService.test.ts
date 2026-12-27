@@ -1116,7 +1116,7 @@ describe('PointValueService: small layers read in the app', () => {
       return point()
     }))
     const service = new PointValueService() as any
-    service.setViewer({ ...makeFakeViewer(), scene: { ...makeFakeViewer().scene, requestRenderMode: true } })
+    service.setViewer(makeFakeViewer())
     service.setSelectedLayers(selected)
     service.start()
     await vi.advanceTimersByTimeAsync(0)
@@ -1296,7 +1296,7 @@ describe('PointValueService: large layers read by the point service', () => {
       })
     }))
     const service = new PointValueService() as any
-    service.setViewer({ ...makeFakeViewer(), scene: { ...makeFakeViewer().scene, requestRenderMode: true } })
+    service.setViewer(makeFakeViewer())
     service.setSelectedLayers(['layer_a', 'layer_b'])
     service.start()
     await vi.advanceTimersByTimeAsync(0)
@@ -1451,5 +1451,19 @@ describe('PointValueService: large layers read by the point service', () => {
     await vi.advanceTimersByTimeAsync(500)
     expect(updates).toEqual([{ values: { layer_a: 7.6 }, unavailableLayerIds: [], isPaused: false }])
     expect(console.error).not.toHaveBeenCalled()
+  })
+})
+
+describe('the globe while a scanner is open', () => {
+  it('stays free to idle, since the indicator requests its own renders', () => {
+    vi.stubGlobal('fetch', vi.fn(() => resolvedFetch([1])))
+    const viewer = makeFakeViewer()
+    const scene = { ...viewer.scene, requestRenderMode: true }
+    const service = new PointValueService() as any
+    service.setViewer({ ...viewer, scene })
+    service.start()
+    expect(scene.requestRenderMode).toBe(true)
+    service.stop()
+    expect(scene.requestRenderMode).toBe(true)
   })
 })

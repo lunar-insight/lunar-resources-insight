@@ -76,7 +76,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   imageryLayers.reset()
   requests.clear()
-  viewerContext.viewer = { imageryLayers }
+  viewerContext.viewer = { imageryLayers, scene: { requestRender: vi.fn() } }
   stats.activeFiles.clear()
   stats.values = new Map([
     [KAGUYA, { min: 1, max: 12 }],

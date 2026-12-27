@@ -136,6 +136,8 @@ export class GlobeLayers {
     if (current?.url === url) {
       current.imagery.show = show;
       current.imagery.alpha = opacity;
+      // Cesium requests no render for a change of opacity.
+      this.options.viewer.scene.requestRender();
       return;
     }
 

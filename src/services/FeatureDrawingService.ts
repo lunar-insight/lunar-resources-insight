@@ -167,6 +167,7 @@ export class FeatureDrawingService {
     this.handler.setInputAction(
       (click: Cesium.ScreenSpaceEventHandler.PositionedEvent) => {
         this.handleClick(click.position);
+        this.renderPreview();
       },
       Cesium.ScreenSpaceEventType.LEFT_CLICK
     );
@@ -185,6 +186,7 @@ export class FeatureDrawingService {
                      this.currentTool === 'three-point-circle') {
             this.circleDrawingService.handleMouseMove(movement.endPosition);
           }
+          this.renderPreview();
         },
         Cesium.ScreenSpaceEventType.MOUSE_MOVE
       );
@@ -217,6 +219,11 @@ export class FeatureDrawingService {
         Cesium.ScreenSpaceEventType.LEFT_DOUBLE_CLICK
       );
     }
+  }
+
+  // The previews change in place, and Cesium requests no render for that.
+  private renderPreview() {
+    this.viewer?.scene.requestRender();
   }
 
   private handleClick(screenPosition: Cesium.Cartesian2) {
@@ -407,6 +414,7 @@ export class FeatureDrawingService {
       this.dragPolyline.positions = (Cesium as any).PolylinePipeline.generateCartesianArc({
         positions: [...newPositions, newPositions[0]], // Close the polygon
       });
+      this.renderPreview();
 
       // Update entity position for real-time label movement
       if (this.draggedShapeEntity.position && newPositions.length > 0) {
@@ -601,6 +609,7 @@ export class FeatureDrawingService {
     pointValueService.enableMouseTracking();
 
     this.currentTool = null;
+    this.renderPreview();
 
     this.setupInteractionHandler();
   }

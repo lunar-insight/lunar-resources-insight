@@ -8,13 +8,8 @@ import TopRightControls from '../TopRightControls/TopRightControls';
 import { TerrainService } from 'services/TerrainService';
 import { layersConfig, buildCogTileUrl, terrainUrl } from 'geoConfigExporter';
 
-// Skybox images
-import positiveX from 'assets/images/skybox/px.jpg';
-import negativeX from 'assets/images/skybox/nx.jpg';
-import positiveY from 'assets/images/skybox/py.jpg';
-import negativeY from 'assets/images/skybox/ny.jpg';
-import positiveZ from 'assets/images/skybox/pz.jpg';
-import negativeZ from 'assets/images/skybox/nz.jpg';
+import { loadSkyBox } from './skyBox';
+import { requestRenders } from 'utils/requestRenders';
 import { useMouseTrackingControl } from 'hooks/useMouseTrackingControl';
 import useLoadingScreen from 'hooks/useLoadingScreen';
 import { useFeaturesContext } from 'utils/context/FeaturesContext';
@@ -77,16 +72,10 @@ const CesiumComponent: React.FC<CesiumComponentProps> = ({ className }) => {
         Cesium.ScreenSpaceEventType.LEFT_DOUBLE_CLICK
       );
 
-      viewer.scene.skyBox = new Cesium.SkyBox({
-        sources: {
-          positiveX,
-          negativeX,
-          positiveY,
-          negativeY,
-          positiveZ,
-          negativeZ,
-        }
-      });
+      void loadSkyBox(viewer);
+
+      // Cesium requests no render when an entity is added, changed or removed.
+      const entityChangeRemover = viewer.entities.collectionChanged.addEventListener(() => requestRenders(viewer.scene));
 
       // Primary imagery layer, local TiTiler COG basemap
       const basemapConfig = layersConfig.layers.lroc_wac_basemap;
@@ -218,6 +207,8 @@ const CesiumComponent: React.FC<CesiumComponentProps> = ({ className }) => {
         if (moveEndRemover) {
           moveEndRemover();
         }
+
+        entityChangeRemover();
 
         canvas.removeEventListener('mouseleave', mouseLeaveHandler);
         canvas.removeEventListener('mouseenter', mouseEnterHandler)

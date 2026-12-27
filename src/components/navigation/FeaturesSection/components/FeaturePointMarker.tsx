@@ -60,8 +60,7 @@ const FeaturePointMarker: React.FC<FeaturePointMarkerProps> = ({ viewer, feature
     // requestRenderMode is on globally, so Cesium only re-renders on camera
     // changes or explicit requests. A stationary-camera drag triggers
     // neither, so this must be disabled to keep the projection math the
-    // drag depends on from going stale between frames (PointValueService
-    // has the same requirement for its own live interaction).
+    // drag depends on from going stale between frames.
     const previousRequestRenderMode = viewer.scene.requestRenderMode;
     viewer.scene.requestRenderMode = false;
 

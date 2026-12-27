@@ -213,11 +213,13 @@ export class MeasurementLineService {
         }),
       });
     }
+    this.viewer.scene.requestRender();
   }
 
   private removeFloatingLine(): void {
     if (this.floatingLineCollection && this.viewer) {
       this.viewer.scene.primitives.remove(this.floatingLineCollection);
+      this.viewer.scene.requestRender();
     }
     this.floatingLineCollection = null;
     this.floatingLine = null;
@@ -248,11 +250,13 @@ export class MeasurementLineService {
       }),
     });
     this.viewer.scene.groundPrimitives.add(this.groundPrimitive);
+    this.viewer.scene.requestRender();
   }
 
   private removeGroundLine(): void {
     if (this.groundPrimitive && this.viewer) {
       this.viewer.scene.groundPrimitives.remove(this.groundPrimitive);
+      this.viewer.scene.requestRender();
     }
     this.groundPrimitive = null;
   }
