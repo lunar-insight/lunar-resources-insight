@@ -1,8 +1,9 @@
 import { act, renderHook } from '@testing-library/react'
 import * as Cesium from 'cesium'
-import { ViewerProvider } from './ViewerContext'
+import { ViewerProvider, useViewer } from './ViewerContext'
 import { FeaturesProvider, useFeaturesContext } from './FeaturesContext'
 import { Feature } from 'components/navigation/FeaturesSection/types'
+import { at, fakeGlobe, polygonEntity } from '../../services/globeTestUtils'
 import { formatCoordinateFeatureName } from 'utils/featurePointNaming'
 
 const wrapper = ({ children }: { children: React.ReactNode }) => (
@@ -193,4 +194,22 @@ describe('edit mode', () => {
     })
     expect(result.current.editedFeatureId).toBe('a')
   })
+})
+
+it('gives a polygon its color, half transparent inside the outline, and hides both', () => {
+  const { result } = renderHook(() => ({ ...useFeaturesContext(), ...useViewer() }), { wrapper })
+  const entity = polygonEntity([at(10, 0), at(20, 0), at(20, 5)])
+  act(() => {
+    result.current.setViewer(fakeGlobe().viewer)
+    result.current.addFeature(makeFeature({ id: 'a', type: 'polygon', entity }))
+  })
+  act(() => result.current.updateFeatureColor('a', '#FF0000FF'))
+
+  const now = Cesium.JulianDate.now()
+  expect(entity.polygon.material.getValue(now).color).toEqual(Cesium.Color.RED.withAlpha(0.5))
+  expect(entity.polyline.material.getValue(now).color).toEqual(Cesium.Color.RED)
+
+  act(() => result.current.toggleFeatureVisible('a'))
+  expect(entity.polygon.show.getValue(now)).toBe(false)
+  expect(entity.polyline.show.getValue(now)).toBe(false)
 })

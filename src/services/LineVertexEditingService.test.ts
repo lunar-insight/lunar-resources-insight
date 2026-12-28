@@ -50,12 +50,12 @@ describe('the markers', () => {
 
 describe('a drag', () => {
   it('moves a vertex and saves the line once dropped', () => {
-    const { service, onLineUpdated, vertexList, markers, isShown, controller, primitives } = editing()
+    const { service, onLineUpdated, vertexList, markers, isShown, controller, groundPrimitives } = editing()
     service.handleLeftDown(pixel(20, 0))
     expect(controller.enableInputs).toBe(false)
     service.handleMouseMove(pixel(20, 2))
     service.handleMouseMove(pixel(20, 4))
-    expect(primitives.size).toBe(1)
+    expect(groundPrimitives.size).toBe(1)
     expect(isShown()).toBe(false)
     expect(placeOf(markers()[1])).toEqual([20, 4])
     expect(vertexList()).toEqual([[10, 0], [20, 0], [30, 0]])
@@ -66,7 +66,7 @@ describe('a drag', () => {
     expect(onLineUpdated.mock.calls[0][1].map(degreesOf)).toEqual(vertexList())
     expect(markers().map(placeOf)).toEqual(vertexList())
     expect(isShown()).toBe(true)
-    expect(primitives.size).toBe(0)
+    expect(groundPrimitives.size).toBe(0)
     expect(controller.enableInputs).toBe(true)
   })
 
@@ -120,7 +120,7 @@ describe('a drag', () => {
   })
 
   it('is undone when editing stops', () => {
-    const { service, onLineUpdated, vertexList, isShown, viewer, controller, primitives } = editing()
+    const { service, onLineUpdated, vertexList, isShown, viewer, controller, groundPrimitives } = editing()
     service.handleLeftDown(pixel(26, 0))
     service.handleMouseMove(pixel(26, 5))
     service.editLine(null)
@@ -129,7 +129,7 @@ describe('a drag', () => {
     expect(vertexList()).toHaveLength(3)
     expect(isShown()).toBe(true)
     expect(viewer.entities.values).toHaveLength(0)
-    expect(primitives.size).toBe(0)
+    expect(groundPrimitives.size).toBe(0)
     expect(controller.enableInputs).toBe(true)
   })
 })

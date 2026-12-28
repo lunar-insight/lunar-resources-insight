@@ -1,5 +1,5 @@
 import * as Cesium from 'cesium';
-import { DragOutline } from './drawing/DragOutline';
+import { GroundLine } from './drawing/GroundLine';
 import { DrawingUtils } from './drawing/DrawingUtils';
 
 const CIRCLE_OUTLINE_POINTS = 64;
@@ -13,7 +13,7 @@ interface ShapeDrag {
   points: Cesium.Cartesian3[];
   /** The same points where the drag has taken them, null until the shape moves. */
   movedPoints: Cesium.Cartesian3[] | null;
-  outline: DragOutline | null;
+  outline: GroundLine | null;
   labelPosition: Cesium.PositionProperty;
 }
 
@@ -96,13 +96,11 @@ export class ShapeMoveService {
     drag.movedPoints = drag.points.map(point =>
       ellipsoid.scaleToGeodeticSurface(Cesium.Cartesian3.add(point, offset, new Cesium.Cartesian3())));
 
-    const corners = this.outlineCorners(drag);
-    if (drag.outline) {
-      drag.outline.moveTo(corners);
-    } else {
-      drag.outline = new DragOutline(this.viewer.scene, corners);
+    if (!drag.outline) {
+      drag.outline = new GroundLine(this.viewer.scene);
       this.showShape(drag, false);
     }
+    drag.outline.moveTo(this.outlineCorners(drag));
     // The label follows the drag.
     drag.entity.position = new Cesium.ConstantPositionProperty(drag.movedPoints[0]);
   }
@@ -118,6 +116,7 @@ export class ShapeMoveService {
     const saved = drag.movedPoints.map(point => ellipsoid.cartesianToCartographic(point));
     if (drag.entity.polygon) {
       drag.entity.polygon.hierarchy = new Cesium.ConstantProperty(new Cesium.PolygonHierarchy(drag.movedPoints));
+      drag.entity.polyline.positions = new Cesium.ConstantProperty(this.outlineCorners(drag));
       this.onPolygonMoved(drag.entity.id, saved);
     } else {
       this.onCircleMoved(drag.entity.id, saved[0]);
@@ -146,6 +145,8 @@ export class ShapeMoveService {
   }
 
   private showShape({ entity }: ShapeDrag, show: boolean): void {
-    (entity.polygon ?? entity.ellipse).show = new Cesium.ConstantProperty(show);
+    for (const part of entity.polygon ? [entity.polygon, entity.polyline] : [entity.ellipse]) {
+      part.show = new Cesium.ConstantProperty(show);
+    }
   }
 }

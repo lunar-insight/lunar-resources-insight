@@ -17,7 +17,7 @@ How a saved line, polygon or circle is changed with the mouse on the globe: the 
    |                   presses and moves on the globe
    +--> LineVertexEditingService: a line's vertices
    +--> ShapeMoveService: a polygon or a circle
-          |  DragOutline replaces the shape during a drag
+          |  GroundLine replaces the shape during a drag
           v
         saved on release --> FeaturesContext --> Inspector
 ```
@@ -26,7 +26,7 @@ How a saved line, polygon or circle is changed with the mouse on the globe: the 
 
 A zoomed-in shape can fill the view, and there is no undo. A press on a shape therefore belongs to the camera unless that shape is in edit mode. In this mode, only the edited feature reacts, and a press anywhere else still turns the globe.
 
-A shape on the ground takes seconds to build at each change of geometry, so a drag moves an outline drawn as a primitive, and the shape is rebuilt once, on release.
+A filled shape on the ground takes seconds to build at each change of geometry, so a drag moves an outline draped on the terrain, which is quick to build, and the shape is rebuilt once, on release. The previews of a line or a polygon being drawn use the same draped line.
 
 ## Components
 
@@ -50,4 +50,4 @@ A drag starts once the cursor has moved past Cesium's click tolerance, and a pre
 | Movement that starts a drag | `src/services/drawing/DrawingUtils.ts` |
 | Distances that catch a vertex or a segment | `src/services/LineVertexEditingService.ts` |
 | Pace of the cursor's shape check | `src/services/FeatureDrawingService.ts` |
-| Look of the outline | `src/services/drawing/DragOutline.ts` |
+| Look of the outline | `src/services/drawing/GroundLine.ts` |

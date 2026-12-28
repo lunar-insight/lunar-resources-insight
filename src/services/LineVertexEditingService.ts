@@ -1,5 +1,5 @@
 import * as Cesium from 'cesium';
-import { DragOutline } from './drawing/DragOutline';
+import { GroundLine } from './drawing/GroundLine';
 import { DrawingUtils } from './drawing/DrawingUtils';
 
 interface VertexDrag {
@@ -10,7 +10,7 @@ interface VertexDrag {
   isNew: boolean;
   /** The line's vertices where the drag has taken them, null until the vertex moves. */
   movedPositions: Cesium.Cartesian3[] | null;
-  outline: DragOutline | null;
+  outline: GroundLine | null;
 }
 
 const now = () => Cesium.JulianDate.now();
@@ -352,13 +352,12 @@ export class LineVertexEditingService {
     drag.movedPositions = [...this.positions];
     drag.movedPositions.splice(vertexIndex, drag.isNew ? 0 : 1, cursor);
 
-    if (drag.outline) {
-      drag.outline.moveTo(drag.movedPositions);
-    } else {
-      drag.outline = new DragOutline(this.viewer.scene, drag.movedPositions);
+    if (!drag.outline) {
+      drag.outline = new GroundLine(this.viewer.scene);
       this.line.polyline.show = new Cesium.ConstantProperty(false);
       if (drag.isNew) this.showMarkers(drag.movedPositions);
     }
+    drag.outline.moveTo(drag.movedPositions);
     this.markers[vertexIndex].position = new Cesium.ConstantPositionProperty(cursor);
   }
 
