@@ -52,6 +52,8 @@ The shader reads the ground under each fragment back from the globe's depth, as 
 
 Ground primitives draw inside a volume bounded by Cesium's `ApproximateTerrainHeights`, a table of Earth's terrain by tile. The Moon's terrain at the same latitude and longitude often falls outside it, and the shape is then not drawn. `applyLunarTerrainBounds` replaces the table before the viewer is created, so every tile takes bounds that cover the whole Moon. This applies to every ground primitive in the app, the saved shapes included.
 
+Cesium builds ground lines in a worker, which loads its own copy of Earth's table and leaves out the parts of a line where the Moon's terrain is outside it. `applyLunarTerrainBounds` therefore makes every ground line build on the main thread, and leaves out a line Cesium cannot build, since an error during a render stops the globe. The build time grows with the number of pieces a line is cut into, so the lines of shapes and measurements use pieces of 100 km.
+
 ## Configuration reference
 
 | Concern | File |
@@ -60,5 +62,6 @@ Ground primitives draw inside a volume bounded by Cesium's `ApproximateTerrainHe
 | Point drop rings: sizes, timing, shader | `src/components/viewer/PointDrop/ProbeImpact.ts` |
 | Scanner indicator: sizes, pulse, disc size, shader | `src/components/viewer/ScanIndicator/ScanIndicator.ts` |
 | Ground under the cursor | `src/utils/pickGround.ts` |
-| Ground primitive bounds | `src/utils/lunarTerrainBounds.ts` |
+| Ground primitive bounds, build of ground lines | `src/utils/lunarTerrainBounds.ts` |
+| Length of a ground line's pieces | `src/services/drawing/GroundLine.ts` |
 | Running work when the browser is idle | `src/utils/idle.ts` |

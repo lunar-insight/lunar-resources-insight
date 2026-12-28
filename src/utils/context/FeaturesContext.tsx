@@ -285,7 +285,6 @@ export const FeaturesProvider: React.FC<{ children: ReactNode }> = ({ children }
           // Use semi-transparent fill (50% alpha) for better map readability
           const fillColor = cesiumColor.withAlpha(cesiumColor.alpha * 0.5);
           entity.polygon.material = new Cesium.ColorMaterialProperty(fillColor);
-          entity.polygon.outlineColor = new Cesium.ConstantProperty(cesiumColor);
         }
 
         if (entity.ellipse) {

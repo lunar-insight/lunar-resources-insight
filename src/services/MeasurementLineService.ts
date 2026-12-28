@@ -1,5 +1,6 @@
 import * as Cesium from 'cesium';
 import { DrawingUtils } from './drawing/DrawingUtils';
+import { GROUND_LINE_GRANULARITY } from './drawing/GroundLine';
 import { DistanceMode } from 'utils/context/MeasurementContext';
 
 // Drives the two-point line measurement tool. Placement (before both points
@@ -241,6 +242,7 @@ export class MeasurementLineService {
         geometry: new Cesium.GroundPolylineGeometry({
           positions: [this.committed[0], this.committed[1]],
           width: 3,
+          granularity: GROUND_LINE_GRANULARITY,
         }),
       }),
       appearance: new Cesium.PolylineMaterialAppearance({
