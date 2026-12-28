@@ -74,6 +74,18 @@ for example `[aria-label="Inspect"]`, or by its text when it has no label. An
 icon adds its name to the button's text: the Features button reads
 `shapesFeatures`, the icon `shapes` followed by the label.
 
+## Clicking the globe and changing colors
+
+The Features window covers part of the globe and takes its clicks. Set
+`pointer-events: none` on the window before a `click` step on the globe. Its
+buttons then need `element.click()`, since `click` steps pass through too. In
+Inspector and Chemistry windows, set it on the title bar and content as well,
+which have their own `pointer-events: auto`.
+
+Change a feature's color with its color picker. While the feature is listed in
+the Features window, a color set through `updateFeatureColor` is reverted after
+50 ms, because `FeatureColorButton` writes back the color it holds.
+
 ## Helpers for the app
 
 `app-helpers.js` defines page functions for checks on the app. `add-helpers.py`

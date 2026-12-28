@@ -1,6 +1,7 @@
 import * as Cesium from 'cesium';
 import { DrawingServiceBase } from './DrawingServiceBase';
 import { GROUND_LINE_GRANULARITY, GroundLine } from './GroundLine';
+import { LineMaterial } from './LineMaterial';
 import { Feature } from 'components/navigation/FeaturesSection/types';
 import { generateFeatureName } from 'utils/context/FeaturesContext';
 
@@ -119,7 +120,7 @@ export class LineDrawingService extends DrawingServiceBase {
       polyline: {
         positions: this.positions,
         width: 3,
-        material: Cesium.Color.CYAN,
+        material: new LineMaterial(Cesium.Color.CYAN),
         arcType: Cesium.ArcType.GEODESIC,
         clampToGround: true,
         granularity: GROUND_LINE_GRANULARITY,
@@ -160,6 +161,8 @@ export class LineDrawingService extends DrawingServiceBase {
       this.onFeatureCreated(feature);
     }
 
+    this.drawnLine.removeOnceReplaced();
+    this.drawnLine = null;
     this.cancel();
   }
 }
