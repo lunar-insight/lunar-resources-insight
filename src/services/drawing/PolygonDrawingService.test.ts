@@ -43,7 +43,7 @@ it('keeps the preview when the cursor leaves the globe', () => {
 })
 
 it.each(['handleRightClick', 'handleDoubleClick'] as const)('saves a polygon and its outline clamped to the ground on %s', finish => {
-  const { service, viewer, lines, onCreated } = drawing()
+  const { service, viewer, onCreated } = drawing()
   service.handleClick(pixel(10, 0))
   service.handleClick(pixel(20, 0))
   service.handleClick(pixel(20, 5))
@@ -51,7 +51,6 @@ it.each(['handleRightClick', 'handleDoubleClick'] as const)('saves a polygon and
   service.handleClick(pixel(20, 5))
   service[finish]()
 
-  expect(lines()).toEqual([])
   const corners = [[10, 0], [20, 0], [20, 5]]
   const [entity] = viewer.entities.values
   expect(entity.polygon.hierarchy.getValue(now).positions.map(degreesOf)).toEqual(corners)
@@ -59,6 +58,18 @@ it.each(['handleRightClick', 'handleDoubleClick'] as const)('saves a polygon and
   expect(entity.polyline.clampToGround.getValue(now)).toBe(true)
   expect(onCreated).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: entity.id, type: 'polygon', entity }))
   expect(onCreated.mock.calls[0][0].metadata.positions.map(degreesOf)).toEqual(corners)
+})
+
+it('keeps the closed outline until the saved polygon is drawn', () => {
+  const { service, viewer, lines } = drawing()
+  for (const corner of [pixel(10, 0), pixel(20, 0), pixel(20, 5)]) service.handleClick(corner)
+  service.handleMouseMove(pixel(15, 5))
+  service.handleRightClick()
+  expect(lines()).toEqual([[[10, 0], [20, 0], [20, 5], [10, 0]]])
+
+  viewer.scene.postRender.raiseEvent()
+  viewer.scene.postRender.raiseEvent()
+  expect(lines()).toEqual([])
 })
 
 it('saves nothing with two points', () => {

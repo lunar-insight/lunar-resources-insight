@@ -160,6 +160,8 @@ export class LineDrawingService extends DrawingServiceBase {
       this.onFeatureCreated(feature);
     }
 
+    this.drawnLine.removeOnceReplaced();
+    this.drawnLine = null;
     this.cancel();
   }
 }

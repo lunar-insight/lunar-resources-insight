@@ -213,3 +213,79 @@ it('gives a polygon its color, half transparent inside the outline, and hides bo
   expect(entity.polygon.show.getValue(now)).toBe(false)
   expect(entity.polyline.show.getValue(now)).toBe(false)
 })
+
+describe('entity properties', () => {
+  // A feature with every graphic the context sets, and the changes Cesium is told of.
+  function drawn(id: string) {
+    const entity = new Cesium.Entity({
+      id,
+      point: { show: true, color: Cesium.Color.CYAN },
+      polyline: { show: true, material: Cesium.Color.CYAN },
+      polygon: { show: true, material: Cesium.Color.CYAN.withAlpha(0.5) },
+      ellipse: { show: true, material: Cesium.Color.CYAN.withAlpha(0.5), outlineColor: Cesium.Color.CYAN },
+      label: { show: true, text: id },
+    })
+    const changes: string[] = []
+    for (const graphic of ['point', 'polyline', 'polygon', 'ellipse', 'label'] as const) {
+      const changed = entity[graphic].definitionChanged as Cesium.Event
+      changed.addEventListener((_: unknown, property: string) => { changes.push(`${graphic}.${property}`) })
+    }
+    return { entity, changes, feature: makeFeature({ id, name: id, entity }) }
+  }
+
+  function globe() {
+    const { result } = renderHook(() => ({ ...useFeaturesContext(), ...useViewer() }), { wrapper })
+    const [a, b] = [drawn('a'), drawn('b')]
+    act(() => {
+      result.current.setViewer(fakeGlobe().viewer)
+      result.current.addFeature(a.feature)
+    })
+    act(() => result.current.addFeature(b.feature))
+    return { result, a, b }
+  }
+
+  const shows = ['point.show', 'polyline.show', 'polygon.show', 'ellipse.show', 'label.show']
+
+  it('stay as they are when a feature is added or its Inspector opens', () => {
+    const { result, a, b } = globe()
+    act(() => result.current.openFeatureInspector('a'))
+    expect(a.changes).toEqual([])
+    expect(b.changes).toEqual([])
+  })
+
+  it.each<[string, (context: ReturnType<typeof useFeaturesContext>) => void, string[]]>([
+    ['hidden', context => context.toggleFeatureVisible('a'), shows],
+    ['renamed', context => context.renameFeature('a', 'Rima'), ['label.text']],
+    ['recolored', context => context.updateFeatureColor('a', '#FF0000FF'),
+      ['point.color', 'polyline.material', 'polygon.material', 'ellipse.material', 'ellipse.outlineColor']],
+  ])('change only where they differ when a feature is %s', (_, change, expected) => {
+    const { result, a, b } = globe()
+    act(() => change(result.current))
+    expect(a.changes).toEqual(expected)
+    expect(b.changes).toEqual([])
+  })
+
+  it('change on every feature when the labels or the features are hidden', () => {
+    const { result, a, b } = globe()
+    act(() => result.current.toggleLabelVisibility())
+    expect([a.changes, b.changes]).toEqual([['label.show'], ['label.show']])
+    act(() => result.current.toggleFeatureVisibility())
+    expect(a.changes).toEqual(['label.show', ...shows.slice(0, 4)])
+  })
+
+  it('go back to the state of the feature after a drag has set them', () => {
+    const { result, a } = globe()
+    // A drag hides the shape, and shows it again when hiding the feature ends the drag.
+    a.entity.polygon.show = new Cesium.ConstantProperty(false)
+    act(() => {
+      a.entity.polygon.show = new Cesium.ConstantProperty(true)
+      result.current.toggleFeatureVisible('a')
+    })
+    expect(a.entity.polygon.show.getValue(Cesium.JulianDate.now())).toBe(false)
+
+    act(() => result.current.toggleFeatureVisible('a'))
+    a.entity.polygon.show = new Cesium.ConstantProperty(false)
+    act(() => result.current.renameFeature('a', 'Rima'))
+    expect(a.entity.polygon.show.getValue(Cesium.JulianDate.now())).toBe(true)
+  })
+})

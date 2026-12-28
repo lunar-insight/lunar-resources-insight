@@ -175,6 +175,9 @@ export class PolygonDrawingService extends DrawingServiceBase {
       this.onFeatureCreated(feature);
     }
 
+    this.drawnEdges.moveTo([...this.positions, this.positions[0]]);
+    this.drawnEdges.removeOnceReplaced();
+    this.drawnEdges = null;
     this.cancel();
   }
 }

@@ -55,6 +55,14 @@ export const generateFeatureName = (
   }
 };
 
+/**
+ * Assigns a property only when its value changes. At each assignment, Cesium
+ * takes the shape out of its batch and builds the batch again.
+ */
+const assign = <T, K extends keyof T>(graphics: T, name: K, property: T[K] & Cesium.Property) => {
+  if (!property.equals(graphics[name] as Cesium.Property)) graphics[name] = property;
+};
+
 export const FeaturesProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
   const [features, setFeatures] = useState<Feature[]>([]);
   const [activeDrawingTool, setDrawingTool] = useState<string | null>(null);
@@ -243,22 +251,22 @@ export const FeaturesProvider: React.FC<{ children: ReactNode }> = ({ children }
 
         // Control shape visibility
         if (entity.point) {
-          entity.point.show = new Cesium.ConstantProperty(shouldShowFeature);
+          assign(entity.point, 'show', new Cesium.ConstantProperty(shouldShowFeature));
         }
         if (entity.polyline) {
-          entity.polyline.show = new Cesium.ConstantProperty(shouldShowFeature);
+          assign(entity.polyline, 'show', new Cesium.ConstantProperty(shouldShowFeature));
         }
         if (entity.polygon) {
-          entity.polygon.show = new Cesium.ConstantProperty(shouldShowFeature);
+          assign(entity.polygon, 'show', new Cesium.ConstantProperty(shouldShowFeature));
         }
         if (entity.ellipse) {
-          entity.ellipse.show = new Cesium.ConstantProperty(shouldShowFeature);
+          assign(entity.ellipse, 'show', new Cesium.ConstantProperty(shouldShowFeature));
         }
 
         // Control label visibility (depends on features being visible)
         if (entity.label) {
-          entity.label.show = new Cesium.ConstantProperty(shouldShowFeature && showLabels);
-          entity.label.text = new Cesium.ConstantProperty(feature.name);
+          assign(entity.label, 'show', new Cesium.ConstantProperty(shouldShowFeature && showLabels));
+          assign(entity.label, 'text', new Cesium.ConstantProperty(feature.name));
         }
       });
     }
@@ -273,25 +281,25 @@ export const FeaturesProvider: React.FC<{ children: ReactNode }> = ({ children }
 
         // Apply color based on feature type
         if (entity.point) {
-          entity.point.color = new Cesium.ConstantProperty(cesiumColor);
+          assign(entity.point, 'color', new Cesium.ConstantProperty(cesiumColor));
           // Keep white outline for better visibility/contrast
         }
 
         if (entity.polyline) {
-          entity.polyline.material = new Cesium.ColorMaterialProperty(cesiumColor);
+          assign(entity.polyline, 'material', new Cesium.ColorMaterialProperty(cesiumColor));
         }
 
         if (entity.polygon) {
           // Use semi-transparent fill (50% alpha) for better map readability
           const fillColor = cesiumColor.withAlpha(cesiumColor.alpha * 0.5);
-          entity.polygon.material = new Cesium.ColorMaterialProperty(fillColor);
+          assign(entity.polygon, 'material', new Cesium.ColorMaterialProperty(fillColor));
         }
 
         if (entity.ellipse) {
           // Use semi-transparent fill (50% alpha) for better map readability
           const fillColor = cesiumColor.withAlpha(cesiumColor.alpha * 0.5);
-          entity.ellipse.material = new Cesium.ColorMaterialProperty(fillColor);
-          entity.ellipse.outlineColor = new Cesium.ConstantProperty(cesiumColor);
+          assign(entity.ellipse, 'material', new Cesium.ColorMaterialProperty(fillColor));
+          assign(entity.ellipse, 'outlineColor', new Cesium.ConstantProperty(cesiumColor));
         }
       });
     }

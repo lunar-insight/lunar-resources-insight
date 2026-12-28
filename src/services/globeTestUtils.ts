@@ -35,6 +35,7 @@ export function fakeGlobe() {
       globe: { ellipsoid: MOON },
       screenSpaceCameraController: controller,
       requestRender: vi.fn(),
+      postRender: new Cesium.Event(),
       groundPrimitives: {
         add: (primitive: unknown) => { groundPrimitives.add(primitive); return primitive; },
         remove: (primitive: unknown) => groundPrimitives.delete(primitive),

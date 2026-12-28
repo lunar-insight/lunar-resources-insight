@@ -43,19 +43,35 @@ it('keeps the preview when the cursor leaves the globe', () => {
 })
 
 it.each(['handleRightClick', 'handleDoubleClick'] as const)('saves a line clamped to the ground on %s', finish => {
-  const { service, viewer, lines, onCreated } = drawing()
+  const { service, viewer, onCreated } = drawing()
   service.handleClick(pixel(10, 0))
   service.handleClick(pixel(20, 0))
   // The second click of a double-click falls on the same point.
   service.handleClick(pixel(20, 0))
+  service.handleMouseMove(pixel(25, 0))
   service[finish]()
 
-  expect(lines()).toEqual([])
   const [entity] = viewer.entities.values
   expect(entity.polyline.positions.getValue(now).map(degreesOf)).toEqual([[10, 0], [20, 0]])
   expect(entity.polyline.clampToGround.getValue(now)).toBe(true)
   expect(onCreated).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: entity.id, type: 'line', entity }))
   expect(onCreated.mock.calls[0][0].metadata.positions.map(degreesOf)).toEqual([[10, 0], [20, 0]])
+})
+
+it('keeps the preview until the saved line is drawn, without the part to the cursor', () => {
+  const { service, viewer, lines } = drawing()
+  service.handleClick(pixel(10, 0))
+  service.handleClick(pixel(20, 0))
+  service.handleMouseMove(pixel(25, 0))
+  service.handleRightClick()
+  expect(lines()).toEqual([[[10, 0], [20, 0]]])
+
+  // The next drawing has a preview of its own.
+  service.handleClick(pixel(30, 0))
+  service.handleMouseMove(pixel(35, 0))
+  viewer.scene.postRender.raiseEvent()
+  viewer.scene.postRender.raiseEvent()
+  expect(lines()).toEqual([[[30, 0], [35, 0]]])
 })
 
 it('saves nothing with one point, and starts again after', () => {
