@@ -2,6 +2,7 @@ import { act, renderHook } from '@testing-library/react'
 import * as Cesium from 'cesium'
 import { ViewerProvider, useViewer } from './ViewerContext'
 import { FeaturesProvider, useFeaturesContext } from './FeaturesContext'
+import { LineMaterial } from 'services/drawing/LineMaterial'
 import { Feature } from 'components/navigation/FeaturesSection/types'
 import { at, fakeGlobe, polygonEntity } from '../../services/globeTestUtils'
 import { formatCoordinateFeatureName } from 'utils/featurePointNaming'
@@ -220,7 +221,7 @@ describe('entity properties', () => {
     const entity = new Cesium.Entity({
       id,
       point: { show: true, color: Cesium.Color.CYAN },
-      polyline: { show: true, material: Cesium.Color.CYAN },
+      polyline: { show: true, material: new LineMaterial(Cesium.Color.CYAN) },
       polygon: { show: true, material: Cesium.Color.CYAN.withAlpha(0.5) },
       ellipse: { show: true, material: Cesium.Color.CYAN.withAlpha(0.5), outlineColor: Cesium.Color.CYAN },
       label: { show: true, text: id },
@@ -257,12 +258,23 @@ describe('entity properties', () => {
     ['hidden', context => context.toggleFeatureVisible('a'), shows],
     ['renamed', context => context.renameFeature('a', 'Rima'), ['label.text']],
     ['recolored', context => context.updateFeatureColor('a', '#FF0000FF'),
-      ['point.color', 'polyline.material', 'polygon.material', 'ellipse.material', 'ellipse.outlineColor']],
+      ['point.color', 'polygon.material', 'ellipse.material', 'ellipse.outlineColor']],
   ])('change only where they differ when a feature is %s', (_, change, expected) => {
     const { result, a, b } = globe()
     act(() => change(result.current))
     expect(a.changes).toEqual(expected)
     expect(b.changes).toEqual([])
+  })
+
+  it('take a new line color in place, and draw it', () => {
+    const { result, a } = globe()
+    const { requestRender } = result.current.viewer.scene
+    vi.mocked(requestRender).mockClear()
+    act(() => result.current.renameFeature('a', 'Rima'))
+    expect(requestRender).not.toHaveBeenCalled()
+    act(() => result.current.updateFeatureColor('a', '#FF0000FF'))
+    expect(requestRender).toHaveBeenCalledOnce()
+    expect(a.entity.polyline.material.getValue(Cesium.JulianDate.now()).color).toEqual(Cesium.Color.RED)
   })
 
   it('change on every feature when the labels or the features are hidden', () => {

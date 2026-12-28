@@ -1,12 +1,16 @@
 // A globe drawn flat for the tests of the drawing and editing services: 10 pixels are one degree,
 // so the point at 20°E 10°N shows at pixel (200, 100).
 import * as Cesium from 'cesium';
+import { LineMaterial } from './drawing/LineMaterial';
 
 // Cesium's materials check their values against these, and jsdom has neither.
 vi.stubGlobal('ImageBitmap', class {});
 vi.stubGlobal('OffscreenCanvas', class {});
 // Read from the graphics card, which jsdom does not have.
 Object.assign((Cesium as any).ContextLimits, { _minimumAliasedLineWidth: 1, _maximumAliasedLineWidth: 1 });
+
+// Left out of Cesium's types.
+export const { BoundingSphereState } = Cesium as unknown as { BoundingSphereState: { PENDING: number; DONE: number } };
 
 const PIXELS_PER_DEGREE = 10;
 const { MOON } = Cesium.Ellipsoid;
@@ -30,6 +34,7 @@ export function fakeGlobe() {
   const viewer = {
     canvas: document.createElement('canvas'),
     entities: new Cesium.EntityCollection(),
+    dataSourceDisplay: { getBoundingSphere: vi.fn(() => BoundingSphereState.PENDING) },
     camera: { pickEllipsoid: vi.fn((): Cesium.Cartesian3 => undefined) },
     scene: {
       globe: { ellipsoid: MOON },
@@ -56,7 +61,7 @@ export const polygonEntity = (corners: Cesium.Cartesian3[]) =>
   new Cesium.Entity({
     position: corners[0],
     polygon: { hierarchy: new Cesium.PolygonHierarchy(corners) },
-    polyline: { positions: [...corners, corners[0]] },
+    polyline: { positions: [...corners, corners[0]], material: new LineMaterial(Cesium.Color.CYAN) },
   });
 export const circleEntity = (center: Cesium.Cartesian3, radius = 30000) =>
   new Cesium.Entity({ position: center, ellipse: { semiMajorAxis: radius, semiMinorAxis: radius } });

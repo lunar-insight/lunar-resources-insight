@@ -3,6 +3,7 @@ import * as Cesium from 'cesium';
 import { Feature } from 'components/navigation/FeaturesSection/types';
 import { useViewer } from './ViewerContext';
 import { hexaToCesiumColor } from 'utils/colorUtils';
+import { LineMaterial } from 'services/drawing/LineMaterial';
 import { formatCoordinateFeatureName, COORDINATE_FEATURE_NAME_PATTERN } from 'utils/featurePointNaming';
 
 interface FeaturesContextType {
@@ -286,7 +287,11 @@ export const FeaturesProvider: React.FC<{ children: ReactNode }> = ({ children }
         }
 
         if (entity.polyline) {
-          assign(entity.polyline, 'material', new Cesium.ColorMaterialProperty(cesiumColor));
+          const material = entity.polyline.material as LineMaterial;
+          if (!Cesium.Color.equals(material.lineColor, cesiumColor)) {
+            material.lineColor = cesiumColor;
+            viewer.scene.requestRender();
+          }
         }
 
         if (entity.polygon) {

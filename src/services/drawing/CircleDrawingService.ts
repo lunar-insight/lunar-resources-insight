@@ -3,6 +3,12 @@ import { DrawingServiceBase } from './DrawingServiceBase';
 import { Feature } from 'components/navigation/FeaturesSection/types';
 import { generateFeatureName } from 'utils/context/FeaturesContext';
 
+// Cesium's own check of whether an entity is built, left out of its types.
+const { BoundingSphereState } = Cesium as unknown as { BoundingSphereState: { PENDING: number } };
+interface EntityReadiness {
+  getBoundingSphere(entity: Cesium.Entity, allowPartial: boolean, result: Cesium.BoundingSphere): number;
+}
+
 /**
  * Service responsible for creating circle features using three different modes:
  * 1. Center-radius: Click center, move mouse, click edge
@@ -561,6 +567,35 @@ export class CircleDrawingService extends DrawingServiceBase {
 
   // ===== Final Circle Creation =====
 
+  /**
+   * Shows a stand-in for the circle while Cesium builds its fill in a worker,
+   * which can take a second. The stand-in's radius is not constant for Cesium,
+   * which builds such a shape during the render.
+   */
+  private showUntilBuilt(circle: Cesium.Entity, center: Cesium.Cartesian3, radius: number): void {
+    const { entities, dataSourceDisplay, scene } = this.viewer;
+    const readiness = dataSourceDisplay as unknown as EntityReadiness;
+    const isBuilding = () =>
+      readiness.getBoundingSphere(circle, false, new Cesium.BoundingSphere()) === BoundingSphereState.PENDING;
+
+    const standIn = entities.add({
+      position: center,
+      ellipse: {
+        semiMajorAxis: new Cesium.CallbackProperty(() => radius, false),
+        semiMinorAxis: new Cesium.CallbackProperty(() => radius, false),
+        material: Cesium.Color.CYAN.withAlpha(0.5),
+        heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
+        // Hidden in the render that first draws the circle, so the two never overlap.
+        show: new Cesium.CallbackProperty(isBuilding, false),
+      },
+    });
+    const removeListener = scene.postRender.addEventListener(() => {
+      if (isBuilding()) return;
+      removeListener();
+      entities.remove(standIn);
+    });
+  }
+
   private createFinalCircle(
     center: Cesium.Cartesian3,
     radius: number,
@@ -601,6 +636,8 @@ export class CircleDrawingService extends DrawingServiceBase {
         show: this.showFeatures && this.showLabels,
       },
     });
+
+    if (this.showFeatures) this.showUntilBuilt(entity, center, radius);
 
     // Create feature object
     const feature: Feature = {
