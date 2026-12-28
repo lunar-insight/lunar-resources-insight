@@ -32,7 +32,7 @@ Analysis in the app ranks and compares places; it does not estimate quantities.
 - A resource assessment: it gives no reserves, tonnages or minable grades.
 - A final answer. The maps come from instruments in orbit that measure only the uppermost surface, with few ground samples to check them, and they carry significant uncertainty. A likely deposit still needs measurements on the ground.
 - A geological study tool: maps are read for the materials they point to, not for the Moon's history.
-- A mission planning tool, or a replacement for GIS software in scientific work.
+- A mission planning tool, or a replacement for GIS software in scientific work. Maps do not change with the date: conditions that vary, such as sunlight, are shown as long-term averages.
 
 ## Important information
 
