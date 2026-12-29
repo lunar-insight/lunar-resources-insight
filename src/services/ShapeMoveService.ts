@@ -1,6 +1,7 @@
 import * as Cesium from 'cesium';
 import { GroundLine } from './drawing/GroundLine';
 import { DrawingUtils } from './drawing/DrawingUtils';
+import { globeRotation } from 'utils/globeRotation';
 
 const CIRCLE_OUTLINE_POINTS = 64;
 
@@ -20,16 +21,17 @@ interface ShapeDrag {
 const now = () => Cesium.JulianDate.now();
 
 const circleOutline = (center: Cesium.Cartesian3, radius: number, ellipsoid: Cesium.Ellipsoid): Cesium.Cartesian3[] => {
-  const { longitude, latitude, height } = ellipsoid.cartesianToCartographic(center);
+  const globeRadius = ellipsoid.maximumRadius;
+  const angularRadius = radius / globeRadius;
+  const fromCenter = globeRadius * Math.sin(angularRadius);
+  const belowCenter = globeRadius * (Math.cos(angularRadius) - 1);
+  // Local axes at the center: a step in longitude has no fixed length near a pole.
+  const localFrame = Cesium.Transforms.eastNorthUpToFixedFrame(center, ellipsoid);
   const positions: Cesium.Cartesian3[] = [];
   for (let i = 0; i <= CIRCLE_OUTLINE_POINTS; i++) {
     const angle = (i / CIRCLE_OUTLINE_POINTS) * 2 * Math.PI;
-    positions.push(Cesium.Cartesian3.fromRadians(
-      longitude + (Math.cos(angle) * radius) / (ellipsoid.maximumRadius * Math.cos(latitude)),
-      latitude + (Math.sin(angle) * radius) / ellipsoid.maximumRadius,
-      height,
-      ellipsoid,
-    ));
+    const position = new Cesium.Cartesian3(Math.cos(angle) * fromCenter, Math.sin(angle) * fromCenter, belowCenter);
+    positions.push(Cesium.Matrix4.multiplyByPoint(localFrame, position, position));
   }
   return positions;
 };
@@ -92,9 +94,8 @@ export class ShapeMoveService {
     if (!cursor) return;
 
     const { ellipsoid } = this.viewer.scene.globe;
-    const offset = Cesium.Cartesian3.subtract(cursor, drag.grabbedAt, new Cesium.Cartesian3());
-    drag.movedPoints = drag.points.map(point =>
-      ellipsoid.scaleToGeodeticSurface(Cesium.Cartesian3.add(point, offset, new Cesium.Cartesian3())));
+    const rotate = globeRotation(drag.grabbedAt, cursor);
+    drag.movedPoints = drag.points.map(point => ellipsoid.scaleToGeodeticSurface(rotate(point)));
 
     if (!drag.outline) {
       drag.outline = new GroundLine(this.viewer.scene);

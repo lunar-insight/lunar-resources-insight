@@ -5,6 +5,7 @@ import { useViewer } from './ViewerContext';
 import { hexaToCesiumColor } from 'utils/colorUtils';
 import { LineMaterial } from 'services/drawing/LineMaterial';
 import { formatCoordinateFeatureName, COORDINATE_FEATURE_NAME_PATTERN } from 'utils/featurePointNaming';
+import { globeRotation } from 'utils/globeRotation';
 
 interface FeaturesContextType {
   features: Feature[];
@@ -158,12 +159,13 @@ export const FeaturesProvider: React.FC<{ children: ReactNode }> = ({ children }
       prev.map(f => {
         if (f.id !== id) return f;
 
-        // Calculate delta for shifting related metadata points
         const oldCenter = f.metadata.centerPosition || f.metadata.center;
         if (!oldCenter) return { ...f, metadata: { ...f.metadata, center: newCenter, centerPosition: newCenter } };
 
-        const deltaLon = newCenter.longitude - oldCenter.longitude;
-        const deltaLat = newCenter.latitude - oldCenter.latitude;
+        const { MOON } = Cesium.Ellipsoid;
+        const rotate = globeRotation(MOON.cartographicToCartesian(oldCenter), MOON.cartographicToCartesian(newCenter));
+        const movePoints = (points: Cesium.Cartographic[]) =>
+          points.map(point => MOON.cartesianToCartographic(rotate(MOON.cartographicToCartesian(point))));
 
         const updatedMetadata = { ...f.metadata };
 
@@ -174,15 +176,11 @@ export const FeaturesProvider: React.FC<{ children: ReactNode }> = ({ children }
           updatedMetadata.centerPosition = newCenter;
         }
 
-        // Shift related points based on circle type
+        // The points the circle was drawn from move with it
         if (f.type === 'two-point-circle' && f.metadata.diameterEndpoints) {
-          updatedMetadata.diameterEndpoints = f.metadata.diameterEndpoints.map(ep =>
-            new Cesium.Cartographic(ep.longitude + deltaLon, ep.latitude + deltaLat, ep.height)
-          );
+          updatedMetadata.diameterEndpoints = movePoints(f.metadata.diameterEndpoints);
         } else if (f.type === 'three-point-circle' && f.metadata.circumferencePoints) {
-          updatedMetadata.circumferencePoints = f.metadata.circumferencePoints.map(cp =>
-            new Cesium.Cartographic(cp.longitude + deltaLon, cp.latitude + deltaLat, cp.height)
-          );
+          updatedMetadata.circumferencePoints = movePoints(f.metadata.circumferencePoints);
         }
 
         return { ...f, metadata: updatedMetadata };

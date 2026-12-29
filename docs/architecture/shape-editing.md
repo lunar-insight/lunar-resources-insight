@@ -40,6 +40,8 @@ A drag starts once the cursor has moved past Cesium's click tolerance, and a pre
 
 `ShapeMoveService` looks for the edited shape among everything under the cursor, so a circle covered by a polygon can still be moved.
 
+A shape moves with the shortest rotation around the globe's center that takes the grabbed point to the cursor. Its edges and angles stay the same at any distance and near the poles. Its orientation follows the great circle of the move, not north: a long move away from the equator turns it relative to north, and a move across a pole turns its north side to the south. The rotation is computed from the start of the drag, so the path between the start and the end does not count.
+
 `LineVertexEditingService` shows a marker on each vertex of the edited line. A drag from a marker moves the vertex, a drag from a segment adds one, and a right click on a marker deletes it. The globe menu leaves that right click to the service.
 
 ## Configuration reference
@@ -49,5 +51,6 @@ A drag starts once the cursor has moved past Cesium's click tolerance, and a pre
 | Edit mode state | `src/utils/context/FeaturesContext.tsx` |
 | Movement that starts a drag | `src/services/drawing/DrawingUtils.ts` |
 | Distances that catch a vertex or a segment | `src/services/LineVertexEditingService.ts` |
+| Rotation that moves a shape | `src/utils/globeRotation.ts` |
 | Pace of the cursor's shape check | `src/services/FeatureDrawingService.ts` |
 | Look of the outline | `src/services/drawing/GroundLine.ts` |

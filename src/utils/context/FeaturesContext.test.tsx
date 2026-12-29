@@ -154,6 +154,49 @@ describe('Inspector open state', () => {
   })
 })
 
+describe('updateCircleCenter', () => {
+  const cartographic = (lon: number, lat: number) => Cesium.Cartographic.fromDegrees(lon, lat)
+  const moved = (type: Feature['type'], metadata: Partial<Feature['metadata']>) => {
+    const { result } = renderHook(() => useFeaturesContext(), { wrapper })
+    act(() => {
+      result.current.addFeature(makeFeature({ type, metadata: { createdAt: new Date(), ...metadata } }))
+      result.current.addFeature(makeFeature({ id: 'other', type }))
+    })
+    act(() => result.current.updateCircleCenter('feature-1', cartographic(170, 85)))
+    expect(result.current.features[1].metadata.center).toBeUndefined()
+    return result.current.features[0].metadata
+  }
+  const degrees = ({ longitude, latitude }: Cesium.Cartographic) => [longitude, latitude].map(Cesium.Math.toDegrees)
+  const distances = (center: Cesium.Cartographic, points: Cesium.Cartographic[]) =>
+    points.map(point => new Cesium.EllipsoidGeodesic(center, point, Cesium.Ellipsoid.MOON).surfaceDistance)
+
+  it.each<[Feature['type'], 'diameterEndpoints' | 'circumferencePoints', [number, number][]]>([
+    ['two-point-circle', 'diameterEndpoints', [[4, 0], [-4, 0]]],
+    ['three-point-circle', 'circumferencePoints', [[0, 4], [4, 0], [0, -4]]],
+  ])('keeps the points of a %s at its radius', (type, key, points) => {
+    const center = cartographic(0, 0)
+    const saved = points.map(([lon, lat]) => cartographic(lon, lat))
+    const metadata = moved(type, { centerPosition: center, [key]: saved })
+    expect(degrees(metadata.centerPosition!)[1]).toBeCloseTo(85)
+    const before = distances(center, saved)
+    distances(metadata.centerPosition!, metadata[key]!).forEach((distance, i) => expect(distance).toBeCloseTo(before[i], 0))
+  })
+
+  it.each<[Feature['type'], 'center' | 'centerPosition']>([
+    ['circle', 'center'],
+    ['two-point-circle', 'centerPosition'],
+    ['three-point-circle', 'centerPosition'],
+  ])('moves the center of a %s without other points', (type, key) => {
+    const [lon, lat] = degrees(moved(type, { centerPosition: cartographic(0, 0) })[key]!)
+    expect(lon).toBeCloseTo(170)
+    expect(lat).toBeCloseTo(85)
+  })
+
+  it('gives a circle saved without a center its center', () => {
+    expect(degrees(moved('circle', {}).center!)[0]).toBeCloseTo(170)
+  })
+})
+
 describe('edit mode', () => {
   function editing() {
     const { result } = renderHook(() => useFeaturesContext(), { wrapper })
