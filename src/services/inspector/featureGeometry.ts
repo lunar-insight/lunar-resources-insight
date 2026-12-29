@@ -42,7 +42,8 @@ const toLonLat = (c: Cesium.Cartographic): LonLat => ({
   lat: Cesium.Math.toDegrees(c.latitude),
 });
 
-function circleCenter(feature: Feature): Cesium.Cartographic | undefined {
+/** Center of a circle, whichever field its type saves it in. */
+export function circleCenter(feature: Feature): Cesium.Cartographic | undefined {
   const { center, centerPosition } = feature.metadata;
   // Moving a center-radius circle updates `center` only.
   return feature.type === 'circle' ? center ?? centerPosition : centerPosition ?? center;
