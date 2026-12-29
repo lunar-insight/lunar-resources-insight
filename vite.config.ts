@@ -161,6 +161,7 @@ export default defineConfig(({ mode }) => ({
         'src/services/drawing/LineMaterial.ts': { 100: true },
         'src/utils/lunarTerrainBounds.ts': { 100: true },
         'src/utils/globeRotation.ts': { 100: true },
+        'src/utils/featureUtils.ts': { 100: true },
         'src/services/drawing/DrawingUtils.ts': { 100: true },
         'src/components/navigation/FeaturesSection/FeaturesSection.tsx': { 100: true },
         'src/components/navigation/FeaturesSection/components/FeatureEditButton.tsx': { 100: true },
