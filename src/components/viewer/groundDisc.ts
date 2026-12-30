@@ -46,25 +46,26 @@ const prepared = new WeakMap<Cesium.CesiumWidget, Set<string>>();
  * back. `create` adds the primitives to the scene at the view's center. They are
  * drawn once, then stay in the scene, hidden. `key` names them: they are prepared
  * once per viewer. `onDone` runs after they are drawn, or at once when they were
- * prepared before. With the globe out of the view's center, nothing happens.
+ * prepared before. With the globe out of the view's center, nothing happens and the
+ * result is false.
  */
 export function keepCompiled(
   viewer: Cesium.CesiumWidget,
   key: string,
   create: (center: Cesium.Cartesian3) => Prepared[],
   onDone?: () => void
-): void {
+): boolean {
   const keys = prepared.get(viewer) ?? new Set<string>();
   if (keys.has(key)) {
     onDone?.();
-    return;
+    return true;
   }
   const canvas = viewer.scene.canvas;
   const center = viewer.camera.pickEllipsoid(
     new Cesium.Cartesian2(canvas.clientWidth / 2, canvas.clientHeight / 2),
     viewer.scene.globe.ellipsoid
   );
-  if (!center) return;
+  if (!center) return false;
   keys.add(key);
   prepared.set(viewer, keys);
 
@@ -83,6 +84,7 @@ export function keepCompiled(
     onDone?.();
   });
   viewer.scene.requestRender();
+  return true;
 }
 
 /** Keeps the shaders of a ground disc's material compiled, for a small and a large disc. */

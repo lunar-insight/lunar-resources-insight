@@ -76,20 +76,27 @@ const STEPS: [key: string, create: Create][] = [
 /**
  * Compiles the shaders of the drawing tools ahead of the first shape, which would
  * otherwise stop the globe for up to a second. Each step waits for the browser to be
- * idle, since it blocks for 0.1 to 0.4 s. Returns a function that stops after the
+ * idle, since it blocks for 0.1 to 0.4 s. With the globe out of the view's center, it
+ * waits for the camera to stop somewhere else. Returns a function that stops after the
  * current step; a later call goes on from there.
  */
 export function keepDrawingShadersCompiled(viewer: Cesium.CesiumWidget): () => void {
   let isStopped = false;
-  let cancelIdle: () => void;
+  let cancelWait: () => void;
   const prepare = (index: number) => {
     if (isStopped || index === STEPS.length) return;
     const [key, create] = STEPS[index];
-    cancelIdle = runWhenIdle(() => keepCompiled(viewer, `drawing-${key}`, center => [create(viewer, center)], () => prepare(index + 1)));
+    cancelWait = runWhenIdle(() => {
+      if (keepCompiled(viewer, `drawing-${key}`, center => [create(viewer, center)], () => prepare(index + 1))) return;
+      cancelWait = viewer.camera.moveEnd.addEventListener(() => {
+        cancelWait();
+        prepare(index);
+      });
+    });
   };
   prepare(0);
   return () => {
     isStopped = true;
-    cancelIdle();
+    cancelWait();
   };
 }

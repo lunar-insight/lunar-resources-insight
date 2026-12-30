@@ -25,6 +25,8 @@ function globe() {
     frameState: { mode: Cesium.SceneMode.SCENE3D },
   })
   viewer.camera.pickEllipsoid.mockReturnValue(at(10, 20))
+  const moveEnd = new Cesium.Event()
+  Object.assign(viewer.camera, { moveEnd })
   const added = () => [...labels, ...groundPrimitives] as { show: boolean }[]
   /** Runs the steps due in idle time, each until it is drawn. */
   const runIdle = (steps = 1) => {
@@ -33,7 +35,7 @@ function globe() {
       for (let render = 0; render < MAX_RENDERS; render++) viewer.scene.postRender.raiseEvent()
     }
   }
-  return { viewer, groundPrimitives, labels, added, runIdle }
+  return { viewer, groundPrimitives, labels, added, runIdle, moveEnd }
 }
 
 beforeEach(() => { idle.tasks = [] })
@@ -101,4 +103,36 @@ it('stops after the step being drawn', () => {
   runIdle()
   expect(idle.tasks).toHaveLength(0)
   expect(added()).toHaveLength(1)
+})
+
+it('waits for the camera to stop with the globe in the center, then goes on', () => {
+  const { viewer, added, runIdle, moveEnd } = globe()
+  keepDrawingShadersCompiled(viewer)
+  runIdle(2)
+
+  viewer.camera.pickEllipsoid.mockReturnValue(undefined)
+  runIdle()
+  moveEnd.raiseEvent()
+  runIdle()
+  expect(added()).toHaveLength(2)
+  expect(idle.tasks).toHaveLength(0)
+  expect(moveEnd.numberOfListeners).toBe(1)
+
+  viewer.camera.pickEllipsoid.mockReturnValue(at(10, 20))
+  moveEnd.raiseEvent()
+  // Still in idle time, so a new camera move is not held up.
+  expect(added()).toHaveLength(2)
+  runIdle(STEP_COUNT - 2)
+  expect(added()).toHaveLength(STEP_COUNT)
+  expect(moveEnd.numberOfListeners).toBe(0)
+})
+
+it('stops while it waits for the globe', () => {
+  const { viewer, runIdle, moveEnd } = globe()
+  viewer.camera.pickEllipsoid.mockReturnValue(undefined)
+  const stop = keepDrawingShadersCompiled(viewer)
+  runIdle()
+  stop()
+  expect(moveEnd.numberOfListeners).toBe(0)
+  expect(idle.tasks).toHaveLength(0)
 })
