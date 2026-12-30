@@ -1,5 +1,5 @@
 import * as Cesium from 'cesium'
-import { createGroundDisc, keepShadersCompiled } from './groundDisc'
+import { createGroundDisc, keepCompiled, keepShadersCompiled } from './groundDisc'
 
 // Cesium's Material tells uniform types apart with image types jsdom lacks.
 vi.stubGlobal('ImageBitmap', class {})
@@ -85,5 +85,27 @@ describe('keepShadersCompiled', () => {
 
     keepShadersCompiled(asViewer(viewer), 'test', material)
     expect(added(viewer)).toHaveLength(2)
+  })
+})
+
+describe('keepCompiled', () => {
+  it('tells when the primitives are drawn, or at once when they were drawn before', () => {
+    const viewer = fakeViewer()
+    const primitive = { ready: false, show: true }
+    const create = vi.fn(() => [primitive])
+    const onDone = vi.fn()
+    keepCompiled(asViewer(viewer), 'test', create, onDone)
+    expect(create).toHaveBeenCalledExactlyOnceWith(center)
+    viewer.scene.postRender.raiseEvent()
+    expect(onDone).not.toHaveBeenCalled()
+
+    primitive.ready = true
+    viewer.scene.postRender.raiseEvent()
+    expect(primitive.show).toBe(false)
+    expect(onDone).toHaveBeenCalledTimes(1)
+
+    keepCompiled(asViewer(viewer), 'test', create, onDone)
+    expect(create).toHaveBeenCalledTimes(1)
+    expect(onDone).toHaveBeenCalledTimes(2)
   })
 })

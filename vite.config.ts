@@ -160,6 +160,8 @@ export default defineConfig(({ mode }) => ({
         'src/services/drawing/PolygonDrawingService.ts': { 100: true },
         'src/services/drawing/LineMaterial.ts': { 100: true },
         'src/services/drawing/showUntilBuilt.ts': { 100: true },
+        'src/services/drawing/keepDrawingShadersCompiled.ts': { 100: true },
+        'src/components/viewer/groundDisc.ts': { 100: true },
         'src/utils/lunarTerrainBounds.ts': { 100: true },
         'src/utils/globeRotation.ts': { 100: true },
         'src/utils/featureUtils.ts': { 100: true },

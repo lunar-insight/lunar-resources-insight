@@ -22,6 +22,8 @@ vi.mock('services/FeatureDrawingService', () => ({
 const { surroundings } = vi.hoisted(() => ({ surroundings: { popup: null as object | null, isWindowOpen: true } }))
 vi.mock('utils/context/GlobePopupContext', () => ({ useGlobePopup: () => ({ popup: surroundings.popup }) }))
 vi.mock('utils/DialogWindowManagement', () => ({ useDialogContext: () => ({ isDialogOpen: () => surroundings.isWindowOpen }) }))
+const { warmUp } = vi.hoisted(() => ({ warmUp: { stop: vi.fn(), start: vi.fn() } }))
+vi.mock('services/drawing/keepDrawingShadersCompiled', () => ({ keepDrawingShadersCompiled: warmUp.start }))
 vi.mock('./components/FeaturesList', () => ({ FeaturesList: (): null => null }))
 
 import FeaturesSection from './FeaturesSection'
@@ -56,7 +58,11 @@ function edit() {
   return view
 }
 
-beforeEach(() => { Object.assign(surroundings, { popup: null, isWindowOpen: true }) })
+beforeEach(() => {
+  Object.assign(surroundings, { popup: null, isWindowOpen: true })
+  warmUp.stop.mockClear()
+  warmUp.start.mockClear().mockReturnValue(warmUp.stop)
+})
 
 const corners = [at(10, 0), at(20, 0), at(20, 5)]
 const polygon = (): Feature => makeFeature({ id: 'p', type: 'polygon', color: '#FF0000FF', entity: polygonEntity(corners) })
@@ -71,6 +77,17 @@ it('gives the drawing service the feature in edit mode, until Escape', () => {
   fireEvent.keyDown(window, { key: 'Escape' })
   expect(context.editedFeatureId).toBeNull()
   expect(service.editFeature).toHaveBeenLastCalledWith(null)
+})
+
+it('compiles the shaders of the drawing tools while the window is open', () => {
+  surroundings.isWindowOpen = false
+  const { surround } = show()
+  expect(warmUp.start).not.toHaveBeenCalled()
+  surround({ isWindowOpen: true })
+  expect(warmUp.start).toHaveBeenCalledOnce()
+  expect(warmUp.stop).not.toHaveBeenCalled()
+  surround({ isWindowOpen: false })
+  expect(warmUp.stop).toHaveBeenCalledOnce()
 })
 
 it('leaves edit mode with Escape while a tooltip is open, which stops the event', () => {

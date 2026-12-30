@@ -13,6 +13,7 @@ import { useGlobePopup } from 'utils/context/GlobePopupContext';
 import { useDialogContext } from 'utils/DialogWindowManagement';
 import { FEATURES_DIALOG_ID } from 'components/viewer/PointDrop/pointDropTimeline';
 import { FeatureDrawingService } from 'services/FeatureDrawingService';
+import { keepDrawingShadersCompiled } from 'services/drawing/keepDrawingShadersCompiled';
 import styles from './FeaturesSection.module.scss';
 
 // Escape in one of these closes it or cancels its input.
@@ -77,6 +78,10 @@ const FeaturesSection: React.FC = () => {
       );
     }
   }, [viewer, addFeature, setActiveDrawingTool, updateLinePositions, updatePolygonPositions, updateCircleCenter]);
+
+  useEffect(() => {
+    if (viewer && isWindowOpen) return keepDrawingShadersCompiled(viewer);
+  }, [viewer, isWindowOpen]);
 
   // Update drawing service visibility state
   useEffect(() => {

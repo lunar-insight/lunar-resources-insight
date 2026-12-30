@@ -26,22 +26,39 @@ export function createGroundDisc(
   });
 }
 
-// The most renders the discs get to be built and drawn.
+/** Something drawn once to have its shaders compiled, then kept hidden. */
+export interface Prepared {
+  readonly ready: boolean;
+  show: boolean;
+}
+
+/** One radius on each side of the size above which ground primitives take a different shader. */
+export const PREPARED_RADII = [1_000, 300_000];
+
+// The most renders the primitives get to be built and drawn.
 const MAX_PREPARE_RENDERS = 120;
 const prepared = new WeakMap<Cesium.CesiumWidget, Set<string>>();
 
 /**
- * Keeps a material's shaders compiled. Cesium compiles a shader on its first
- * draw, only for what is in view, and destroys it once no primitive uses it,
- * so a disc with that material would otherwise stall the frame it first shows
- * on, every time it comes back. Two discs with the material are drawn at the
- * view's center, a small one and one the size of the globe view, since ground
- * primitives take a different shader above a size. They then stay in the
- * scene, hidden. `key` names the material, which is prepared once per viewer.
+ * Keeps the shaders of some primitives compiled. Cesium compiles a shader on its
+ * first draw, only for what is in view, and destroys it once no primitive uses it,
+ * so the frame a primitive first shows on would otherwise stall, every time it comes
+ * back. `create` adds the primitives to the scene at the view's center. They are
+ * drawn once, then stay in the scene, hidden. `key` names them: they are prepared
+ * once per viewer. `onDone` runs after they are drawn, or at once when they were
+ * prepared before. With the globe out of the view's center, nothing happens.
  */
-export function keepShadersCompiled(viewer: Cesium.CesiumWidget, key: string, createMaterial: () => Cesium.Material): void {
+export function keepCompiled(
+  viewer: Cesium.CesiumWidget,
+  key: string,
+  create: (center: Cesium.Cartesian3) => Prepared[],
+  onDone?: () => void
+): void {
   const keys = prepared.get(viewer) ?? new Set<string>();
-  if (keys.has(key)) return;
+  if (keys.has(key)) {
+    onDone?.();
+    return;
+  }
   const canvas = viewer.scene.canvas;
   const center = viewer.camera.pickEllipsoid(
     new Cesium.Cartesian2(canvas.clientWidth / 2, canvas.clientHeight / 2),
@@ -51,20 +68,26 @@ export function keepShadersCompiled(viewer: Cesium.CesiumWidget, key: string, cr
   keys.add(key);
   prepared.set(viewer, keys);
 
-  const discs = [1_000, 300_000].map(radius =>
-    viewer.scene.groundPrimitives.add(createGroundDisc(viewer, center, radius, createMaterial())) as Cesium.GroundPrimitive
-  );
+  const primitives = create(center);
 
-  // A disc is drawn in the frame it becomes ready.
+  // A primitive is drawn in the frame it becomes ready.
   let renders = 0;
   const removePostRender = viewer.scene.postRender.addEventListener(() => {
     renders += 1;
-    if (!discs.every(disc => disc.ready) && renders < MAX_PREPARE_RENDERS) {
+    if (!primitives.every(primitive => primitive.ready) && renders < MAX_PREPARE_RENDERS) {
       viewer.scene.requestRender();
       return;
     }
     removePostRender();
-    discs.forEach(disc => { disc.show = false; });
+    primitives.forEach(primitive => { primitive.show = false; });
+    onDone?.();
   });
   viewer.scene.requestRender();
+}
+
+/** Keeps the shaders of a ground disc's material compiled, for a small and a large disc. */
+export function keepShadersCompiled(viewer: Cesium.CesiumWidget, key: string, createMaterial: () => Cesium.Material): void {
+  keepCompiled(viewer, key, center => PREPARED_RADII.map(radius =>
+    viewer.scene.groundPrimitives.add(createGroundDisc(viewer, center, radius, createMaterial())) as Cesium.GroundPrimitive
+  ));
 }

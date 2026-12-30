@@ -11,10 +11,29 @@ interface EntityDisplay {
 }
 
 const STAND_IN_ID = 'stand-in';
+/**
+ * The size of the pieces a polygon is built from. At Cesium's default of 1 degree, one
+ * over most of the near side takes 1.2 s, against 0.07 s. The edges stay in place, since
+ * they follow great circles at any size.
+ */
+const POLYGON_GRANULARITY = Cesium.Math.toRadians(4);
+
+export const createStandIn = (geometry: Cesium.PolygonGeometry | Cesium.EllipseGeometry, color: Cesium.Color) => new Cesium.GroundPrimitive({
+  geometryInstances: new Cesium.GeometryInstance({
+    id: STAND_IN_ID,
+    geometry: geometry as unknown as Cesium.Geometry,
+    attributes: { color: Cesium.ColorGeometryInstanceAttribute.fromColor(color) },
+  }),
+  appearance: new Cesium.PerInstanceColorAppearance({ flat: true }),
+  asynchronous: false,
+  allowPicking: false,
+});
 
 const fillGeometry = ({ polygon, ellipse, position }: Cesium.Entity, ellipsoid: Cesium.Ellipsoid) => {
   const now = Cesium.JulianDate.now();
-  if (polygon) return new Cesium.PolygonGeometry({ polygonHierarchy: polygon.hierarchy.getValue(now), ellipsoid });
+  if (polygon) {
+    return new Cesium.PolygonGeometry({ polygonHierarchy: polygon.hierarchy.getValue(now), ellipsoid, granularity: POLYGON_GRANULARITY });
+  }
   return new Cesium.EllipseGeometry({
     center: position.getValue(now),
     semiMajorAxis: ellipse.semiMajorAxis.getValue(now),
@@ -43,16 +62,7 @@ export function showUntilBuilt({ entities, dataSourceDisplay, scene }: Cesium.Ce
 
   let color = fillColor(shape);
   // First in the collection, so it is drawn below the lines.
-  const standIn: Cesium.GroundPrimitive = scene.groundPrimitives.add(new Cesium.GroundPrimitive({
-    geometryInstances: new Cesium.GeometryInstance({
-      id: STAND_IN_ID,
-      geometry: fillGeometry(shape, scene.globe.ellipsoid),
-      attributes: { color: Cesium.ColorGeometryInstanceAttribute.fromColor(color) },
-    }),
-    appearance: new Cesium.PerInstanceColorAppearance({ flat: true }),
-    asynchronous: false,
-    allowPicking: false,
-  }), 0);
+  const standIn: Cesium.GroundPrimitive = scene.groundPrimitives.add(createStandIn(fillGeometry(shape, scene.globe.ellipsoid), color), 0);
 
   // Cesium draws a fill from the render after the one that makes it ready, so the
   // two never overlap.

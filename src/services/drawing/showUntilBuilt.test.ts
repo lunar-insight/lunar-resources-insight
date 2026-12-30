@@ -26,6 +26,8 @@ it('has the shape and the color of a polygon', () => {
   const { geometry, attributes } = instanceOf(standIn)
   expect(geometry._polygonHierarchy.positions.map(degreesOf)).toEqual([[10, 0], [20, 0], [20, 5]])
   expect([...attributes.color.value]).toEqual(CYAN)
+  // Coarser than Cesium's 1 degree, for a polygon over most of the near side.
+  expect(Cesium.Math.toDegrees(geometry._granularity)).toBeCloseTo(4)
   // Built during the render, and left out of picking.
   expect(standIn.asynchronous).toBe(false)
   expect(standIn.allowPicking).toBe(false)
