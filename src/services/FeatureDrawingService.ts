@@ -195,11 +195,9 @@ export class FeatureDrawingService {
       this.handler.setInputAction(
         () => {
           if (this.currentTool === 'line') {
-            this.lineDrawingService.handleRightClick();
-            this.stopDrawing();
+            this.endDrawing(this.lineDrawingService.handleRightClick());
           } else if (this.currentTool === 'polygon') {
-            this.polygonDrawingService.handleRightClick();
-            this.stopDrawing();
+            this.endDrawing(this.polygonDrawingService.handleRightClick());
           }
         },
         Cesium.ScreenSpaceEventType.RIGHT_CLICK
@@ -209,11 +207,9 @@ export class FeatureDrawingService {
       this.handler.setInputAction(
         () => {
           if (this.currentTool === 'line') {
-            this.lineDrawingService.handleDoubleClick();
-            this.stopDrawing();
+            this.endDrawing(this.lineDrawingService.handleDoubleClick());
           } else if (this.currentTool === 'polygon') {
-            this.polygonDrawingService.handleDoubleClick();
-            this.stopDrawing();
+            this.endDrawing(this.polygonDrawingService.handleDoubleClick());
           }
         },
         Cesium.ScreenSpaceEventType.LEFT_DOUBLE_CLICK
@@ -297,6 +293,12 @@ export class FeatureDrawingService {
     if (now - this.lastHoverPickTime < FeatureDrawingService.HOVER_PICK_THROTTLE_MS) return;
     this.lastHoverPickTime = now;
     this.viewer.canvas.style.cursor = this.shapeMoveService.isOver(position) ? 'grab' : 'default';
+  }
+
+  /** Ends a line or a polygon. One that could not be saved is cancelled, which releases its tool button. */
+  private endDrawing(isSaved: boolean) {
+    if (isSaved) this.stopDrawing();
+    else this.cancelDrawing();
   }
 
   stopDrawing() {

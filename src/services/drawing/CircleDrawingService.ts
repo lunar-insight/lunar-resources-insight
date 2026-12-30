@@ -1,5 +1,6 @@
 import * as Cesium from 'cesium';
 import { DrawingServiceBase } from './DrawingServiceBase';
+import { MIN_SHAPE_WIDTH_M } from './DrawingUtils';
 import { showUntilBuilt } from './showUntilBuilt';
 import { Feature } from 'components/navigation/FeaturesSection/types';
 import { generateFeatureName } from 'utils/context/FeaturesContext';
@@ -167,12 +168,7 @@ export class CircleDrawingService extends DrawingServiceBase {
     const cartesian = this.pickGlobePosition(screenPosition);
 
     if (Cesium.defined(cartesian)) {
-      const ellipsoid = this.viewer.scene.globe.ellipsoid;
-      const centerCarto = ellipsoid.cartesianToCartographic(this.centerRadiusCenter);
-      const edgeCarto = ellipsoid.cartesianToCartographic(cartesian);
-
-      const geodesic = new Cesium.EllipsoidGeodesic(centerCarto, edgeCarto);
-      this.currentCenterRadiusRadius = geodesic.surfaceDistance;
+      this.currentCenterRadiusRadius = this.previewRadius(this.centerRadiusCenter, cartesian);
     }
   }
 
@@ -181,11 +177,10 @@ export class CircleDrawingService extends DrawingServiceBase {
 
     const ellipsoid = this.viewer.scene.globe.ellipsoid;
 
-    // Calculate final radius
     const centerCarto = ellipsoid.cartesianToCartographic(this.centerRadiusCenter);
-    const edgeCarto = ellipsoid.cartesianToCartographic(edgePosition);
-    const geodesic = new Cesium.EllipsoidGeodesic(centerCarto, edgeCarto);
-    const radius = geodesic.surfaceDistance;
+    const radius = this.surfaceDistance(this.centerRadiusCenter, edgePosition);
+    // A click on the center: the drawing waits for another one.
+    if (radius < MIN_SHAPE_WIDTH_M) return;
 
     // Remove preview
     if (this.centerRadiusPreview) {
@@ -217,6 +212,8 @@ export class CircleDrawingService extends DrawingServiceBase {
       console.warn('Could not pick position on globe');
       return;
     }
+
+    if (this.isAtOneOf(this.twoPointPositions, cartesian)) return;
 
     this.twoPointPositions.push(Cesium.Cartesian3.clone(cartesian));
 
@@ -259,10 +256,7 @@ export class CircleDrawingService extends DrawingServiceBase {
         this.currentTwoPointCenter = surfaceMidpoint;
 
         // Calculate radius as half the distance between points
-        const midpointCarto = ellipsoid.cartesianToCartographic(surfaceMidpoint);
-        const point1Carto = ellipsoid.cartesianToCartographic(this.twoPointPositions[0]);
-        const geodesic = new Cesium.EllipsoidGeodesic(midpointCarto, point1Carto);
-        this.currentTwoPointRadius = geodesic.surfaceDistance;
+        this.currentTwoPointRadius = this.previewRadius(surfaceMidpoint, this.twoPointPositions[0]);
       }
     }
   }
@@ -328,6 +322,8 @@ export class CircleDrawingService extends DrawingServiceBase {
       return;
     }
 
+    if (this.isAtOneOf(this.threePointPositions, cartesian)) return;
+
     const clonedPosition = Cesium.Cartesian3.clone(cartesian);
     this.threePointPositions.push(clonedPosition);
 
@@ -385,6 +381,9 @@ export class CircleDrawingService extends DrawingServiceBase {
 
     if (!result) {
       console.warn('Could not calculate circle from three points');
+      // The drawing waits for another third point.
+      this.threePointPositions.pop();
+      this.viewer.entities.remove(this.threePointMarkers.pop());
       return;
     }
 
@@ -452,6 +451,22 @@ export class CircleDrawingService extends DrawingServiceBase {
   }
 
   // ===== Geometry Helpers =====
+
+  private surfaceDistance(from: Cesium.Cartesian3, to: Cesium.Cartesian3): number {
+    const ellipsoid = this.viewer.scene.globe.ellipsoid;
+    return new Cesium.EllipsoidGeodesic(ellipsoid.cartesianToCartographic(from), ellipsoid.cartesianToCartographic(to)).surfaceDistance;
+  }
+
+  /** The radius of a preview, never 0: Cesium stops rendering the globe on such a circle. */
+  private previewRadius(center: Cesium.Cartesian3, edge: Cesium.Cartesian3): number {
+    return Math.max(this.surfaceDistance(center, edge), MIN_SHAPE_WIDTH_M);
+  }
+
+  /** Whether a click falls on a point already placed, which would give a circle without an area. */
+  private isAtOneOf(points: Cesium.Cartesian3[], clicked: Cesium.Cartesian3): boolean {
+    const minAngle = (2 * MIN_SHAPE_WIDTH_M) / this.viewer.scene.globe.ellipsoid.maximumRadius;
+    return points.some(point => Cesium.Cartesian3.angleBetween(point, clicked) < minAngle);
+  }
 
   private calculateCircumcenter(
     p1: Cesium.Cartesian3,

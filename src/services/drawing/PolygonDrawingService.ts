@@ -1,5 +1,6 @@
 import * as Cesium from 'cesium';
 import { DrawingServiceBase } from './DrawingServiceBase';
+import { DrawingUtils } from './DrawingUtils';
 import { GROUND_LINE_GRANULARITY, GroundLine } from './GroundLine';
 import { LineMaterial } from './LineMaterial';
 import { showUntilBuilt } from './showUntilBuilt';
@@ -38,16 +39,18 @@ export class PolygonDrawingService extends DrawingServiceBase {
 
   /**
    * Handles right-click to finish the polygon.
+   * @returns Whether a polygon was saved
    */
-  handleRightClick(): void {
-    this.finishPolygon();
+  handleRightClick(): boolean {
+    return this.finishPolygon();
   }
 
   /**
    * Handles double-click to finish the polygon.
+   * @returns Whether a polygon was saved
    */
-  handleDoubleClick(): void {
-    this.finishPolygon();
+  handleDoubleClick(): boolean {
+    return this.finishPolygon();
   }
 
   /**
@@ -105,15 +108,15 @@ export class PolygonDrawingService extends DrawingServiceBase {
 
   /**
    * Finishes the polygon drawing and creates the final polygon feature.
+   * Cancels it when the points clicked enclose no area.
    */
-  private finishPolygon(): void {
-    if (!this.viewer || this.positions.length < 3) {
-      console.warn('Need at least 3 points to create a polygon');
+  private finishPolygon(): boolean {
+    const ellipsoid = this.viewer?.scene.globe.ellipsoid;
+    if (!ellipsoid || this.positions.length < 3 || !DrawingUtils.hasArea(this.positions, ellipsoid)) {
+      console.warn('Need at least 3 points that are not on one line to create a polygon');
       this.cancel();
-      return;
+      return false;
     }
-
-    const ellipsoid = this.viewer.scene.globe.ellipsoid;
 
     // Convert positions to cartographic for metadata
     const cartographicPositions = this.positions.map((pos) =>
@@ -183,5 +186,6 @@ export class PolygonDrawingService extends DrawingServiceBase {
     this.drawnEdges.removeOnceReplaced();
     this.drawnEdges = null;
     this.cancel();
+    return true;
   }
 }

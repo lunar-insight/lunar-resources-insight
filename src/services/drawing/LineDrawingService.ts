@@ -36,16 +36,18 @@ export class LineDrawingService extends DrawingServiceBase {
 
   /**
    * Handles right-click to finish the line.
+   * @returns Whether a line was saved
    */
-  handleRightClick(): void {
-    this.finishLine();
+  handleRightClick(): boolean {
+    return this.finishLine();
   }
 
   /**
    * Handles double-click to finish the line.
+   * @returns Whether a line was saved
    */
-  handleDoubleClick(): void {
-    this.finishLine();
+  handleDoubleClick(): boolean {
+    return this.finishLine();
   }
 
   /**
@@ -98,11 +100,11 @@ export class LineDrawingService extends DrawingServiceBase {
   /**
    * Finishes the line drawing and creates the final line feature.
    */
-  private finishLine(): void {
+  private finishLine(): boolean {
     if (!this.viewer || this.positions.length < 2) {
       console.warn('Need at least 2 points to create a line');
       this.cancel();
-      return;
+      return false;
     }
 
     const ellipsoid = this.viewer.scene.globe.ellipsoid;
@@ -164,5 +166,6 @@ export class LineDrawingService extends DrawingServiceBase {
     this.drawnLine.removeOnceReplaced();
     this.drawnLine = null;
     this.cancel();
+    return true;
   }
 }

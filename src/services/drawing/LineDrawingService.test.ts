@@ -49,7 +49,7 @@ it.each(['handleRightClick', 'handleDoubleClick'] as const)('saves a line clampe
   // The second click of a double-click falls on the same point.
   service.handleClick(pixel(20, 0))
   service.handleMouseMove(pixel(25, 0))
-  service[finish]()
+  expect(service[finish]()).toBe(true)
 
   const [entity] = viewer.entities.values
   expect(entity.polyline.positions.getValue(now).map(degreesOf)).toEqual([[10, 0], [20, 0]])

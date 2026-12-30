@@ -49,7 +49,7 @@ it.each(['handleRightClick', 'handleDoubleClick'] as const)('saves a polygon and
   service.handleClick(pixel(20, 5))
   // The second click of a double-click falls on the same point.
   service.handleClick(pixel(20, 5))
-  service[finish]()
+  expect(service[finish]()).toBe(true)
 
   const corners = [[10, 0], [20, 0], [20, 5]]
   const [entity] = viewer.entities.values
@@ -78,6 +78,18 @@ it.each([[true, 1], [false, 0]])('with the features shown: %s, shows %i stand-in
   for (const corner of [pixel(10, 0), pixel(20, 0), pixel(20, 5)]) service.handleClick(corner)
   service.handleRightClick()
   expect(standInsOf(groundPrimitives)).toHaveLength(count)
+})
+
+it.each([
+  ['back on the first one', [pixel(10, 0), pixel(20, 5), pixel(10, 0)]],
+  ['on one line', [pixel(0, 0), pixel(0, 10), pixel(0, 20)]],
+])('saves nothing with the third point %s', (_, corners) => {
+  const { service, viewer, onCreated, lines } = drawing()
+  corners.forEach(corner => service.handleClick(corner))
+  expect(service.handleRightClick()).toBe(false)
+  expect(lines()).toEqual([])
+  expect(viewer.entities.values).toHaveLength(0)
+  expect(onCreated).not.toHaveBeenCalled()
 })
 
 it('saves nothing with two points', () => {

@@ -7,6 +7,12 @@ import * as Cesium from 'cesium';
 export const CLICK_TOLERANCE_PX = 5;
 
 /**
+ * Width in meters under which a shape has no area: its points were clicked at one
+ * place or on one line. Cesium stops rendering the globe on a shape of area 0.
+ */
+export const MIN_SHAPE_WIDTH_M = 0.001;
+
+/**
  * Shared utility functions for drawing services.
  * Contains common operations used across multiple drawing services.
  */
@@ -33,6 +39,20 @@ export class DrawingUtils {
     // Fall back to ellipsoid surface if terrain picking fails
     const ellipsoid = viewer.scene.globe.ellipsoid;
     return viewer.camera.pickEllipsoid(screenPosition, ellipsoid) || null;
+  }
+
+  /** Whether a polygon has an area for Cesium to fill: none with all its corners on one great circle. */
+  static hasArea(corners: Cesium.Cartesian3[], ellipsoid: Cesium.Ellipsoid): boolean {
+    // The plane on which Cesium looks for the center of a polygon. Great circles are straight lines on it.
+    const flatCorners = Cesium.EllipsoidTangentPlane.fromPoints(corners, ellipsoid).projectPointsOntoPlane(corners);
+    let area = 0;
+    let perimeter = 0;
+    flatCorners.forEach((corner, i) => {
+      const next = flatCorners[(i + 1) % flatCorners.length];
+      area += Cesium.Cartesian2.cross(corner, next) / 2;
+      perimeter += Cesium.Cartesian2.distance(corner, next);
+    });
+    return Math.abs(area) > perimeter * MIN_SHAPE_WIDTH_M;
   }
 
   /** Whether the cursor has moved far enough from the press to drag. */

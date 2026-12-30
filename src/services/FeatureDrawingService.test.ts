@@ -168,6 +168,32 @@ describe('in edit mode', () => {
   })
 })
 
+describe('the end of a drawing', () => {
+  const { LEFT_DOUBLE_CLICK } = Cesium.ScreenSpaceEventType
+  const TRIANGLE = [pixel(10, 0), pixel(20, 0), pixel(20, 5)]
+  beforeEach(() => { vi.spyOn(console, 'warn').mockImplementation(() => {}) })
+  afterEach(() => { vi.restoreAllMocks() })
+
+  it.each([
+    ['line', RIGHT_CLICK], ['line', LEFT_DOUBLE_CLICK], ['polygon', RIGHT_CLICK], ['polygon', LEFT_DOUBLE_CLICK],
+  ] as const)('saves a %s, or cancels it when it is only a point (input %i)', (tool, finish) => {
+    const { service, callbacks, input } = globeWithService()
+    service.startDrawing(tool)
+    TRIANGLE.forEach(corner => input(LEFT_CLICK, corner))
+    input(finish, TRIANGLE[2])
+    expect(callbacks.created).toHaveBeenCalledOnce()
+    expect(callbacks.cancelled).not.toHaveBeenCalled()
+
+    service.startDrawing(tool)
+    input(LEFT_CLICK, TRIANGLE[0])
+    input(finish, TRIANGLE[0])
+    expect(callbacks.created).toHaveBeenCalledOnce()
+    expect(callbacks.cancelled).toHaveBeenCalledOnce()
+    // The globe takes presses again.
+    expect(service.handler.getInputAction(LEFT_DOWN)).toBeDefined()
+  })
+})
+
 describe('renders of what is drawn', () => {
   const cursor = new Cesium.Cartesian2(1, 1)
 
