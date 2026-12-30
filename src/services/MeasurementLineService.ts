@@ -25,7 +25,6 @@ export class MeasurementLineService {
   private viewer: Cesium.CesiumWidget | null = null;
   private handler: Cesium.ScreenSpaceEventHandler | null = null;
   private keyHandler: ((e: KeyboardEvent) => void) | null = null;
-  private previousCursor: string | null = null;
   private distanceMode: DistanceMode = 'surface';
 
   private committed: Cesium.Cartesian3[] = [];
@@ -79,9 +78,6 @@ export class MeasurementLineService {
       if (e.key === 'Escape') this.cancelCurrent();
     };
     window.addEventListener('keydown', this.keyHandler);
-
-    this.previousCursor = this.viewer.canvas.style.cursor;
-    this.viewer.canvas.style.cursor = 'crosshair';
   }
 
   stop(): void {
@@ -93,10 +89,6 @@ export class MeasurementLineService {
       window.removeEventListener('keydown', this.keyHandler);
       this.keyHandler = null;
     }
-    if (this.viewer) {
-      this.viewer.canvas.style.cursor = this.previousCursor ?? 'default';
-    }
-    this.previousCursor = null;
     this.clearAll();
     this.emitHover(null);
   }

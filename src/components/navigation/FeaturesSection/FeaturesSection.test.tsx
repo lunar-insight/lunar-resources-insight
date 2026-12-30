@@ -140,6 +140,24 @@ it.each([
   expect(context.activeDrawingTool).toBeNull()
 })
 
+it('has one tool on at a time, the measurement included', async () => {
+  const { service } = show()
+  const [, onCancelled] = service.setCallbacks.mock.lastCall
+  service.cancelDrawing.mockImplementation(() => onCancelled())
+
+  act(() => measurement.toggleMeasurement())
+  expect(service.cancelDrawing).not.toHaveBeenCalled()
+  await userEvent.click(screen.getByRole('button', { name: 'Draw lines' }))
+  expect(measurement.isActive).toBe(false)
+  expect(context.activeDrawingTool).toBe('line')
+  expect(service.cancelDrawing).not.toHaveBeenCalled()
+
+  act(() => measurement.toggleMeasurement())
+  expect(measurement.isActive).toBe(true)
+  expect(context.activeDrawingTool).toBeNull()
+  expect(service.cancelDrawing).toHaveBeenCalledOnce()
+})
+
 it('saves what the drawing service draws and changes', () => {
   const { service } = show()
   const [onCreated, onCancelled, onLine, onPolygon, onCircle] = service.setCallbacks.mock.lastCall

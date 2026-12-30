@@ -36,7 +36,7 @@ const FeaturesSection: React.FC = () => {
     toggleLabelVisibility,
   } = useFeaturesContext();
   const { viewer } = useViewer();
-  const { isActive: isMeasuring } = useMeasurementContext();
+  const { isActive: isMeasuring, toggleMeasurement } = useMeasurementContext();
   const isPopupOpen = useGlobePopup().popup !== null;
   const isWindowOpen = useDialogContext().isDialogOpen(FEATURES_DIALOG_ID);
   const featureDrawingServiceRef = useRef<FeatureDrawingService | null>(null);
@@ -98,6 +98,11 @@ const FeaturesSection: React.FC = () => {
     if (isMeasuring || !isWindowOpen) stopFeatureEditing();
   }, [isMeasuring, isWindowOpen, stopFeatureEditing]);
 
+  // The measurement needs the same clicks as a drawing tool.
+  useEffect(() => {
+    if (isMeasuring && activeDrawingTool) featureDrawingServiceRef.current.cancelDrawing();
+  }, [isMeasuring, activeDrawingTool]);
+
   const isEditing = editedFeature !== null;
   useEffect(() => {
     if (!isEditing || isPopupOpen) return;
@@ -113,6 +118,7 @@ const FeaturesSection: React.FC = () => {
 
   const handleToggleDrawingTool = (tool: string, selected: boolean) => {
     if (selected) {
+      if (isMeasuring) toggleMeasurement();
       setActiveDrawingTool(tool);
       featureDrawingServiceRef.current.startDrawing(tool);
     } else {

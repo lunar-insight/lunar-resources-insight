@@ -157,6 +157,7 @@ export default defineConfig(({ mode }) => ({
         'src/services/LineVertexEditingService.ts': { 100: true },
         'src/services/ShapeMoveService.ts': { 100: true },
         'src/services/drawing/GroundLine.ts': { 100: true },
+        'src/services/drawing/PointDrawingService.ts': { 100: true },
         'src/services/drawing/LineDrawingService.ts': { 100: true },
         'src/services/drawing/PolygonDrawingService.ts': { 100: true },
         'src/services/drawing/LineMaterial.ts': { 100: true },

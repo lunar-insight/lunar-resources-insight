@@ -53,7 +53,7 @@ const pointB = Cesium.Cartesian3.fromDegrees(11, 21, 0)
 const pointC = Cesium.Cartesian3.fromDegrees(12, 22, 0)
 
 const makeViewer = () => ({
-  canvas: { style: { cursor: 'default' } },
+  canvas: {},
   scene: {
     pickPosition: vi.fn(() => undefined),
     globe: { ellipsoid: Cesium.Ellipsoid.MOON },
@@ -116,7 +116,7 @@ describe('renders of the line', () => {
 })
 
 describe('start/stop lifecycle', () => {
-  it('registers click, move, and right-click handlers and sets a crosshair cursor', () => {
+  it('registers click, move, and right-click handlers', () => {
     const viewer = makeViewer()
     const service = new MeasurementLineService()
     service.setViewer(viewer)
@@ -126,7 +126,6 @@ describe('start/stop lifecycle', () => {
     expect(handlerState.handlers[LEFT_CLICK]).toBeDefined()
     expect(handlerState.handlers[MOUSE_MOVE]).toBeDefined()
     expect(handlerState.handlers[RIGHT_CLICK]).toBeDefined()
-    expect(viewer.canvas.style.cursor).toBe('crosshair')
   })
 
   it('does nothing if called without a viewer', () => {
@@ -149,9 +148,8 @@ describe('start/stop lifecycle', () => {
     expect(firstClickHandler).toBeDefined()
   })
 
-  it('restores the previous cursor and clears state on stop', () => {
+  it('clears state on stop', () => {
     const viewer = makeViewer()
-    viewer.canvas.style.cursor = 'grab'
     const service = new MeasurementLineService()
     service.setViewer(viewer)
     const onPointsCommitted = vi.fn()
@@ -165,7 +163,6 @@ describe('start/stop lifecycle', () => {
     service.stop()
 
     expect(handlerState.destroyed).toBe(true)
-    expect(viewer.canvas.style.cursor).toBe('grab')
 
     // Placing a new point after stop (without calling start again) should
     // not be possible: the handler was torn down.

@@ -13,6 +13,7 @@ import { requestRenders } from 'utils/requestRenders';
 import { useMouseTrackingControl } from 'hooks/useMouseTrackingControl';
 import useLoadingScreen from 'hooks/useLoadingScreen';
 import { useFeaturesContext } from 'utils/context/FeaturesContext';
+import { useMeasurementContext } from 'utils/context/MeasurementContext';
 import { applyLunarTerrainBounds } from 'utils/lunarTerrainBounds';
 
 interface CesiumComponentProps {
@@ -27,11 +28,14 @@ const CesiumComponent: React.FC<CesiumComponentProps> = ({ className }) => {
 
   const cesiumContainerRef = useRef<HTMLDivElement>(null);
   const { setViewer } = useViewer();
-  const { activeDrawingTool } = useFeaturesContext();
+  const { activeDrawingTool, editedFeatureId } = useFeaturesContext();
+  const { isActive: isMeasuring } = useMeasurementContext();
+  const isToolActive = activeDrawingTool !== null || isMeasuring;
 
   const resumeTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const canvasLeaveTimeoutRef = useRef<NodeJS.Timeout | null>(null);
-  const activeDrawingToolRef = useRef<string | null>(null);
+  // Read by the canvas handlers, which are set up once.
+  const isToolActiveRef = useRef(false);
 
   useMouseTrackingControl(isCameraMoving, 'cesium-camera');
   useMouseTrackingControl(isMouseOffCanvas, 'cesium-canvas-boundary');
@@ -123,12 +127,7 @@ const CesiumComponent: React.FC<CesiumComponentProps> = ({ className }) => {
       };
 
       const mouseEnterHandler = () => {
-        // Restore correct cursor when entering canvas
-        if (activeDrawingToolRef.current) {
-          canvas.style.cursor = 'crosshair';
-        } else {
-          canvas.style.cursor = 'default';
-        }
+        canvas.style.cursor = isToolActiveRef.current ? 'crosshair' : 'default';
 
         if (canvasLeaveTimeoutRef.current) {
           clearTimeout(canvasLeaveTimeoutRef.current);
@@ -142,11 +141,11 @@ const CesiumComponent: React.FC<CesiumComponentProps> = ({ className }) => {
 
       // Event listeners for mouse drag (backup in case of problems with camera events)
       handler.setInputAction(() => {
-        canvas.style.cursor = 'grabbing';
+        canvas.style.cursor = isToolActiveRef.current ? 'crosshair' : 'grabbing';
       }, Cesium.ScreenSpaceEventType.LEFT_DOWN);
 
       handler.setInputAction(() => {
-        canvas.style.cursor = 'default';
+        canvas.style.cursor = isToolActiveRef.current ? 'crosshair' : 'default';
       }, Cesium.ScreenSpaceEventType.LEFT_UP);
 
       // Initialize terrain async
@@ -219,56 +218,12 @@ const CesiumComponent: React.FC<CesiumComponentProps> = ({ className }) => {
     }
   }, [setViewer]);
   
-  // Update cursor based on active drawing tool
+  // A drawing tool and the measurement place points, which the crosshair shows. The
+  // edit mode sets cursors of its own, which go when it ends.
   useEffect(() => {
-    if (!localViewer) return;
-
-    // Update ref so event handlers can access current value
-    activeDrawingToolRef.current = activeDrawingTool;
-
-    const canvas = localViewer.canvas;
-    const handler = localViewer.screenSpaceEventHandler;
-
-    if (activeDrawingTool) {
-      // In selection mode, use crosshair cursor
-      canvas.style.cursor = 'crosshair';
-
-      // Override the default grab/grabbing behavior during selection mode
-      const leftDownHandler = handler.getInputAction(Cesium.ScreenSpaceEventType.LEFT_DOWN);
-      const leftUpHandler = handler.getInputAction(Cesium.ScreenSpaceEventType.LEFT_UP);
-
-      // Remove default handlers
-      handler.removeInputAction(Cesium.ScreenSpaceEventType.LEFT_DOWN);
-      handler.removeInputAction(Cesium.ScreenSpaceEventType.LEFT_UP);
-
-      // Set handlers that maintain crosshair
-      handler.setInputAction(() => {
-        canvas.style.cursor = 'crosshair';
-      }, Cesium.ScreenSpaceEventType.LEFT_DOWN);
-
-      handler.setInputAction(() => {
-        canvas.style.cursor = 'crosshair';
-      }, Cesium.ScreenSpaceEventType.LEFT_UP);
-
-      // Cleanup: restore original handlers when leaving selection mode
-      return () => {
-        handler.removeInputAction(Cesium.ScreenSpaceEventType.LEFT_DOWN);
-        handler.removeInputAction(Cesium.ScreenSpaceEventType.LEFT_UP);
-
-        // Restore default grab/grabbing behavior
-        handler.setInputAction(() => {
-          canvas.style.cursor = 'grabbing';
-        }, Cesium.ScreenSpaceEventType.LEFT_DOWN);
-
-        handler.setInputAction(() => {
-          canvas.style.cursor = 'default';
-        }, Cesium.ScreenSpaceEventType.LEFT_UP);
-      };
-    } else {
-      // Not in selection mode, use default cursor
-      canvas.style.cursor = 'default';
-    }
-  }, [activeDrawingTool, localViewer]);
+    isToolActiveRef.current = isToolActive;
+    if (localViewer) localViewer.canvas.style.cursor = isToolActive ? 'crosshair' : 'default';
+  }, [isToolActive, editedFeatureId, localViewer]);
 
   return (
     <div style={{ position: 'relative', width: '100%', height: '100%' }}>

@@ -123,8 +123,6 @@ describe('in edit mode', () => {
       input(LEFT_DOWN, pixel(15, 1))
       input(MOUSE_MOVE, pixel(16, 1))
       expect(cursor()).toBe('grabbing')
-      service.editFeature(null)
-      expect(cursor()).toBe('default')
     } finally {
       vi.useRealTimers()
     }
@@ -139,16 +137,11 @@ describe('in edit mode', () => {
     expect(cursor()).toBe('default')
   })
 
-  it('takes over from a drawing tool, and leaves the cursor of one that takes over', () => {
-    const { service, callbacks, viewer, cursor } = globeWithService()
+  it('takes over from a drawing tool', () => {
+    const { service, callbacks } = globeWithService()
     service.startDrawing('polygon')
     service.editFeature(polygon())
     expect(callbacks.cancelled).toHaveBeenCalledTimes(1)
-
-    service.startDrawing('polygon')
-    viewer.canvas.style.cursor = 'crosshair'
-    service.editFeature(null)
-    expect(cursor()).toBe('crosshair')
   })
 
   it('needs a globe, and starts again on a new one', () => {
@@ -192,6 +185,57 @@ describe('the end of a drawing', () => {
     // The globe takes presses again.
     expect(service.handler.getInputAction(LEFT_DOWN)).toBeDefined()
   })
+})
+
+describe('a tool picked during a drawing', () => {
+  const escape = () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+
+  it.each(['line', 'polygon', 'circle', 'two-point-circle', 'three-point-circle'])('removes the unfinished %s and stays on', tool => {
+    const { service, viewer, groundPrimitives, callbacks, input } = globeWithService()
+    service.startDrawing(tool)
+    input(LEFT_CLICK, pixel(10, 0))
+    input(MOUSE_MOVE, pixel(20, 0))
+    expect(groundPrimitives.size + viewer.entities.values.length).toBeGreaterThan(0)
+
+    service.startDrawing('point')
+    expect(groundPrimitives.size).toBe(0)
+    expect(viewer.entities.values).toHaveLength(0)
+    expect(callbacks.cancelled).not.toHaveBeenCalled()
+    input(LEFT_CLICK, pixel(20, 5))
+    expect(callbacks.created).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ type: 'point' }))
+  })
+
+  it('leaves one Escape listener, which goes with the tool', () => {
+    const { service, callbacks } = globeWithService()
+    service.startDrawing('line')
+    service.startDrawing('polygon')
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'a' }))
+    expect(callbacks.cancelled).not.toHaveBeenCalled()
+    escape()
+    escape()
+    expect(callbacks.cancelled).toHaveBeenCalledOnce()
+  })
+})
+
+it('keeps the point tool on after a click off the globe', () => {
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const { service, viewer, callbacks, input } = globeWithService()
+  service.startDrawing('point')
+  viewer.scene.pickPosition.mockReturnValueOnce(undefined)
+  input(LEFT_CLICK, pixel(10, 0))
+  expect(callbacks.created).not.toHaveBeenCalled()
+  input(LEFT_CLICK, pixel(10, 0))
+  expect(callbacks.created).toHaveBeenCalledOnce()
+  // The globe takes presses again.
+  expect(service.handler.getInputAction(LEFT_DOWN)).toBeDefined()
+  warn.mockRestore()
+})
+
+it('needs a globe to start a tool', () => {
+  const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+  new FeatureDrawingService().startDrawing('line')
+  expect(error).toHaveBeenCalledOnce()
+  error.mockRestore()
 })
 
 describe('renders of what is drawn', () => {

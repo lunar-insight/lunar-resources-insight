@@ -1,6 +1,8 @@
-import { act, render } from '@testing-library/react'
+import { act, fireEvent, render } from '@testing-library/react'
+import * as Cesium from 'cesium'
 
-const { widget, loadSkyBox, requestRenders } = vi.hoisted(() => ({
+const { widget, loadSkyBox, requestRenders, tools } = vi.hoisted(() => ({
+  tools: { drawing: null as string | null, isMeasuring: false, edited: null as string | null },
   widget: { current: null as any },
   loadSkyBox: vi.fn(),
   requestRenders: vi.fn(),
@@ -30,7 +32,8 @@ vi.mock('utils/requestRenders', () => ({ requestRenders }))
 vi.mock('utils/lunarTerrainBounds', () => ({ applyLunarTerrainBounds: vi.fn() }))
 const setViewer = vi.fn()
 vi.mock('utils/context/ViewerContext', () => ({ useViewer: () => ({ setViewer }) }))
-vi.mock('utils/context/FeaturesContext', () => ({ useFeaturesContext: () => ({ activeDrawingTool: null as string | null }) }))
+vi.mock('utils/context/FeaturesContext', () => ({ useFeaturesContext: () => ({ activeDrawingTool: tools.drawing, editedFeatureId: tools.edited }) }))
+vi.mock('utils/context/MeasurementContext', () => ({ useMeasurementContext: () => ({ isActive: tools.isMeasuring }) }))
 vi.mock('services/PointValueService', () => ({ pointValueService: { enableMouseTracking: vi.fn() } }))
 vi.mock('services/TerrainService', () => ({ TerrainService: { initializeLocalTerrain: vi.fn().mockResolvedValue({}) } }))
 vi.mock('hooks/useMouseTrackingControl', () => ({ useMouseTrackingControl: vi.fn() }))
@@ -42,6 +45,7 @@ import CesiumComponent from './CesiumComponent'
 
 beforeEach(() => {
   vi.clearAllMocks()
+  Object.assign(tools, { drawing: null, isMeasuring: false, edited: null })
   vi.spyOn(console, 'log').mockImplementation(() => {})
 })
 
@@ -67,4 +71,50 @@ it('renders when an entity is added, changed or removed, until it is removed its
   unmount()
   entities.add({ name: 'c' })
   expect(requestRenders).toHaveBeenCalledTimes(3)
+})
+
+it.each([
+  ['a drawing tool', { drawing: 'line' }], ['the measurement', { isMeasuring: true }],
+])('keeps the crosshair while %s is on', async (_, on) => {
+  const { rerender } = await show()
+  const { canvas, screenSpaceEventHandler } = widget.current
+  const input = (type: Cesium.ScreenSpaceEventType) =>
+    screenSpaceEventHandler.setInputAction.mock.calls.find((call: unknown[]) => call[1] === type)[0]()
+  /** The cursor at first, on the way back to the globe, during a press and after it. */
+  const cursors = () => {
+    const seen = [canvas.style.cursor]
+    const see = (action: () => void) => {
+      action()
+      seen.push(canvas.style.cursor)
+    }
+    act(() => {
+      fireEvent.mouseLeave(canvas)
+      see(() => fireEvent.mouseEnter(canvas))
+    })
+    see(() => input(Cesium.ScreenSpaceEventType.LEFT_DOWN))
+    see(() => input(Cesium.ScreenSpaceEventType.LEFT_UP))
+    return seen
+  }
+  const idle = ['default', 'default', 'grabbing', 'default']
+  expect(cursors()).toEqual(idle)
+
+  Object.assign(tools, on)
+  rerender(<CesiumComponent />)
+  expect(cursors()).toEqual(Array(4).fill('crosshair'))
+
+  Object.assign(tools, { drawing: null, isMeasuring: false })
+  rerender(<CesiumComponent />)
+  expect(cursors()).toEqual(idle)
+})
+
+it.each([
+  ['the default cursor', {}, 'default'], ['the crosshair of the tool that takes over', { isMeasuring: true }, 'crosshair'],
+])('shows %s once the edit mode ends', async (_, next, cursor) => {
+  tools.edited = 'line'
+  const { rerender } = await show()
+  // The cursor over a segment of the edited line.
+  widget.current.canvas.style.cursor = 'crosshair'
+  Object.assign(tools, { edited: null }, next)
+  rerender(<CesiumComponent />)
+  expect(widget.current.canvas.style.cursor).toBe(cursor)
 })

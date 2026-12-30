@@ -53,23 +53,24 @@ export class PointDrawingService extends DrawingServiceBase {
   /**
    * Handles a click event to create a point feature.
    * @param screenPosition - The screen coordinates where the user clicked
+   * @returns Whether a point was saved
    */
-  handleClick(screenPosition: Cesium.Cartesian2): void {
-    this.createPoint(screenPosition);
+  handleClick(screenPosition: Cesium.Cartesian2): boolean {
+    return this.createPoint(screenPosition);
   }
 
   /**
    * Creates a point feature at the specified screen position.
    * @param screenPosition - The screen coordinates for the point
    */
-  private createPoint(screenPosition: Cesium.Cartesian2): void {
-    if (!this.viewer) return;
+  private createPoint(screenPosition: Cesium.Cartesian2): boolean {
+    if (!this.viewer) return false;
 
     const cartesian = this.pickGlobePosition(screenPosition);
 
     if (!cartesian) {
       console.warn('Could not pick position on globe');
-      return;
+      return false;
     }
 
     const name = generateFeatureName('point');
@@ -79,6 +80,7 @@ export class PointDrawingService extends DrawingServiceBase {
     if (this.onFeatureCreated) {
       this.onFeatureCreated(feature);
     }
+    return true;
   }
 
   /**

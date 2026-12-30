@@ -117,17 +117,17 @@ export class FeatureDrawingService {
     const isLine = feature?.type === 'line';
     this.lineVertexEditingService.editLine(isLine ? feature.entity : null, feature ? hexaToCesiumColor(feature.color) : undefined);
     this.shapeMoveService.editShape(feature && !isLine ? feature.entity : null);
-
-    // A drawing tool has its own cursor.
-    if (this.editedFeature && !feature && !this.currentTool) this.viewer.canvas.style.cursor = 'default';
     this.editedFeature = feature;
   }
 
+  /** Starts a drawing tool. The drawing in progress, if any, is removed. */
   startDrawing(tool: string) {
     if (!this.viewer) {
       console.error('Viewer not available');
       return;
     }
+
+    if (this.currentTool) this.discardDrawing();
 
     this.currentTool = tool;
 
@@ -226,9 +226,8 @@ export class FeatureDrawingService {
     if (!this.viewer || !this.currentTool) return;
 
     if (this.currentTool === 'point') {
-      this.pointDrawingService.handleClick(screenPosition);
-      // Auto-stop drawing after creating point
-      this.stopDrawing();
+      // A click off the globe saves no point, and the tool stays on.
+      if (this.pointDrawingService.handleClick(screenPosition)) this.stopDrawing();
     } else if (this.currentTool === 'line') {
       this.lineDrawingService.handleClick(screenPosition);
     } else if (this.currentTool === 'polygon') {
@@ -323,13 +322,16 @@ export class FeatureDrawingService {
     this.setupInteractionHandler();
   }
 
-  cancelDrawing() {
-    // Clean up drawing services
+  private discardDrawing() {
     this.lineDrawingService.cancel();
     this.polygonDrawingService.cancel();
     this.circleDrawingService.cancel();
 
     this.stopDrawing();
+  }
+
+  cancelDrawing() {
+    this.discardDrawing();
 
     // Notify cancellation
     if (this.onDrawingCancelledCallback) {
