@@ -16,6 +16,9 @@ vi.mock('services/TerrainService', () => ({
 const stac = vi.hoisted(() => ({ fetchStacItem: vi.fn() }))
 vi.mock('services/StacService', () => ({ stacService: stac }))
 
+// The real functions, with their calls counted
+vi.mock('./featureGeometry', { spy: true })
+
 import {
   fetchClippedRange,
   fetchFilePixelKm,
@@ -387,6 +390,24 @@ describe('fetchShapeStatistics', () => {
 
   describe('in strips on a wide file', () => {
     const small = box(10.01, 10.01, 10.2, 10.3)
+
+    it('cuts a shape once for all files on one grid', async () => {
+      const LOWER = { ...WIDE, bounds: [-180, -50, 180, 50], height: 51200 }
+      fetchMock.mockImplementation(async (url, init) => (url.includes('/cog/info')
+        ? json(url.includes('lower') ? LOWER : WIDE)
+        : everyStrip(b1(5))(JSON.parse(init?.body as string))))
+      vi.mocked(shapeStrips).mockClear()
+
+      const ring = box(10.01, 10.01, 10.2, 10.3)
+      const files = ['grid-a.tif', 'grid-b.tif', 'grid-lower-a.tif', 'grid-lower-b.tif']
+      const stats = await Promise.all(files.map(file => fetchShapeStatistics(file, ring)))
+
+      expect(stats.map(s => s!.mean)).toEqual([5, 5, 5, 5])
+      expect(vi.mocked(shapeStrips).mock.calls.map(([, grid]) => grid.north)).toEqual([65, 50])
+
+      await fetchShapeStatistics('grid-a.tif', box(20, 10, 20.2, 10.3))
+      expect(shapeStrips).toHaveBeenCalledTimes(3)
+    })
 
     it('posts the strips of the file grid in degrees with no warp, and merges them', async () => {
       tiler(WIDE, everyStrip(b1(5)))

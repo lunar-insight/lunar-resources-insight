@@ -221,6 +221,19 @@ function fileGrid({ bounds, width, height }: CogInfo): FileGrid {
   return { west, north, pixelWidth: (east - west) / width, pixelHeight: (north - south) / height, width, height };
 }
 
+const stripsByRing = new WeakMap<LonLat[], Map<string, ShapeStrips>>();
+
+/** A ring's strips on a file's grid, cut once per grid: the wide files share two, and a cut takes 10 to 20 ms. */
+function stripsOnGrid(ring: LonLat[], info: CogInfo): ShapeStrips {
+  const grid = fileGrid(info);
+  const key = JSON.stringify(grid);
+  const byGrid = stripsByRing.get(ring) ?? new Map<string, ShapeStrips>();
+  stripsByRing.set(ring, byGrid);
+  const shape = byGrid.get(key) ?? shapeStrips(ring, grid);
+  byGrid.set(key, shape);
+  return shape;
+}
+
 /**
  * A shape's strips read in requests of several strips each, merged by the ground
  * each holds. The requests are deferred, so the feature's single reads go first.
@@ -296,7 +309,7 @@ export async function fetchShapeStatistics(
       return null;
     });
     if (info && !isProjectedCrs(info.crs) && info.width >= WIDE_FILE_PIXELS) {
-      const shape = shapeStrips(ring, fileGrid(info));
+      const shape = stripsOnGrid(ring, info);
       if (shape.strips.length > 0) return fetchStripStatistics(filename, shape, schedule, onProgress);
     }
   }

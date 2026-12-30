@@ -1,5 +1,13 @@
 import * as Cesium from 'cesium';
 
+/**
+ * Tiles requested in one task. Starting a request takes about 1 ms, and the points
+ * spread over a large shape fall on more than 100 tiles.
+ */
+const TILES_PER_TASK = 8;
+
+const nextTask = () => new Promise(resolve => setTimeout(resolve));
+
 export class TerrainService {
   private static terrainProvider: Cesium.CesiumTerrainProvider | null = null;
 
@@ -70,7 +78,7 @@ export class TerrainService {
     }
   }
 
-  // Sample terrain heights for multiple positions
+  // Sample terrain heights for multiple positions. The heights are set on the positions given.
   static async sampleTerrainHeights(
     positions: Cesium.Cartographic[],
     level: number = 11
@@ -87,11 +95,23 @@ export class TerrainService {
     }
 
     try {
-      return await Cesium.sampleTerrain(
-        this.terrainProvider,
-        level,
-        positions
-      );
+      const provider = this.terrainProvider;
+      // Positions on one tile stay together, so each tile is requested once.
+      const byTile = new Map<string, Cesium.Cartographic[]>();
+      positions.forEach(position => {
+        const tile = String(provider.tilingScheme.positionToTileXY(position, level));
+        if (!byTile.has(tile)) byTile.set(tile, []);
+        byTile.get(tile).push(position);
+      });
+
+      const tiles = [...byTile.values()];
+      const requests: Promise<Cesium.Cartographic[]>[] = [];
+      for (let i = 0; i < tiles.length; i += TILES_PER_TASK) {
+        if (i > 0) await nextTask();
+        requests.push(Cesium.sampleTerrain(provider, level, tiles.slice(i, i + TILES_PER_TASK).flat()));
+      }
+      await Promise.all(requests);
+      return positions;
     } catch (error) {
       console.error('Failed to sample terrain:', error);
       return positions;

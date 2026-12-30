@@ -135,6 +135,7 @@ export default defineConfig(({ mode }) => ({
         'src/utils/requestRenders.ts': { 100: true },
         'src/services/pointGrids.ts': { 100: true },
         'src/services/PointValueService.ts': { 100: true },
+        'src/services/TerrainService.ts': { 100: true },
         'src/utils/layerSymbols.ts': { 100: true },
         'src/components/navigation/ChemistrySection/ChemistrySection.tsx': { 100: true },
         'src/components/viewer/ResourceBarsVisualizer/ResourceBarsVisualizer.tsx': { 100: true },
