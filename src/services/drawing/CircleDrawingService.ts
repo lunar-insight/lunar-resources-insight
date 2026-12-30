@@ -4,7 +4,8 @@ import { Feature } from 'components/navigation/FeaturesSection/types';
 import { generateFeatureName } from 'utils/context/FeaturesContext';
 
 // Cesium's own check of whether an entity is built, left out of its types.
-const { BoundingSphereState } = Cesium as unknown as { BoundingSphereState: { PENDING: number } };
+// Destructuring the Cesium namespace would put all of Cesium in the bundle.
+const BoundingSphereState = (Cesium as unknown as { BoundingSphereState: { PENDING: number } }).BoundingSphereState;
 interface EntityReadiness {
   getBoundingSphere(entity: Cesium.Entity, allowPartial: boolean, result: Cesium.BoundingSphere): number;
 }
