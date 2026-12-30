@@ -2,6 +2,7 @@ import * as Cesium from 'cesium';
 import { DrawingServiceBase } from './DrawingServiceBase';
 import { GROUND_LINE_GRANULARITY, GroundLine } from './GroundLine';
 import { LineMaterial } from './LineMaterial';
+import { showUntilBuilt } from './showUntilBuilt';
 import { Feature } from 'components/navigation/FeaturesSection/types';
 import { generateFeatureName } from 'utils/context/FeaturesContext';
 
@@ -155,6 +156,8 @@ export class PolygonDrawingService extends DrawingServiceBase {
       },
       position: this.positions[0], // Position label at first point
     });
+
+    if (this.showFeatures) showUntilBuilt(this.viewer, entity);
 
     // Create feature object
     const feature: Feature = {

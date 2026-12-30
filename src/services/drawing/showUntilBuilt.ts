@@ -1,0 +1,72 @@
+import * as Cesium from 'cesium';
+
+// Left out of Cesium's types. Destructuring the Cesium namespace would put all of
+// Cesium in the bundle.
+const BoundingSphereState = (Cesium as unknown as { BoundingSphereState: { PENDING: number } }).BoundingSphereState;
+interface FillVisualizer {
+  getBoundingSphere(entity: Cesium.Entity, result: Cesium.BoundingSphere): number;
+}
+interface EntityDisplay {
+  defaultDataSource: { _visualizers: unknown[] };
+}
+
+const STAND_IN_ID = 'stand-in';
+
+const fillGeometry = ({ polygon, ellipse, position }: Cesium.Entity, ellipsoid: Cesium.Ellipsoid) => {
+  const now = Cesium.JulianDate.now();
+  if (polygon) return new Cesium.PolygonGeometry({ polygonHierarchy: polygon.hierarchy.getValue(now), ellipsoid });
+  return new Cesium.EllipseGeometry({
+    center: position.getValue(now),
+    semiMajorAxis: ellipse.semiMajorAxis.getValue(now),
+    semiMinorAxis: ellipse.semiMinorAxis.getValue(now),
+    ellipsoid,
+  });
+};
+
+const fillColor = ({ polygon, ellipse }: Cesium.Entity): Cesium.Color =>
+  (polygon ?? ellipse).material.getValue(Cesium.JulianDate.now()).color;
+
+/**
+ * Shows a stand-in for the fill of a polygon or a circle just added, while Cesium
+ * builds it in a worker. The first fill of a session can take over ten seconds,
+ * since the worker's script loads behind the Inspector's requests. The stand-in is
+ * built once, during the next render.
+ */
+export function showUntilBuilt({ entities, dataSourceDisplay, scene }: Cesium.CesiumWidget, shape: Cesium.Entity): void {
+  // Only the fill counts: the outline of a polygon is never ready when Cesium cannot build it.
+  const isBuilding = () => {
+    if (!entities.contains(shape)) return false;
+    const visualizer = (dataSourceDisplay as unknown as EntityDisplay).defaultDataSource._visualizers
+      .find(candidate => candidate instanceof Cesium.GeometryVisualizer) as unknown as FillVisualizer;
+    return visualizer.getBoundingSphere(shape, new Cesium.BoundingSphere()) === BoundingSphereState.PENDING;
+  };
+
+  let color = fillColor(shape);
+  // First in the collection, so it is drawn below the lines.
+  const standIn: Cesium.GroundPrimitive = scene.groundPrimitives.add(new Cesium.GroundPrimitive({
+    geometryInstances: new Cesium.GeometryInstance({
+      id: STAND_IN_ID,
+      geometry: fillGeometry(shape, scene.globe.ellipsoid),
+      attributes: { color: Cesium.ColorGeometryInstanceAttribute.fromColor(color) },
+    }),
+    appearance: new Cesium.PerInstanceColorAppearance({ flat: true }),
+    asynchronous: false,
+    allowPicking: false,
+  }), 0);
+
+  // Cesium draws a fill from the render after the one that makes it ready, so the
+  // two never overlap.
+  const removeListener = scene.postRender.addEventListener(() => {
+    if (!isBuilding()) {
+      removeListener();
+      scene.groundPrimitives.remove(standIn);
+      scene.requestRender();
+      return;
+    }
+    const newColor = fillColor(shape);
+    if (Cesium.Color.equals(color, newColor)) return;
+    color = newColor;
+    standIn.getGeometryInstanceAttributes(STAND_IN_ID).color = Cesium.ColorGeometryInstanceAttribute.toValue(color);
+    scene.requestRender();
+  });
+}

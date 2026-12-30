@@ -20,7 +20,12 @@ export const pixel = (lon: number, lat: number) => new Cesium.Cartesian2(lon * P
 
 /** The vertices of the lines a drawing or a drag shows on the ground, in degrees. */
 export const groundLines = (groundPrimitives: Set<unknown>) =>
-  [...groundPrimitives].map((line: any) => line.geometryInstances.geometry._positions.map(degreesOf) as [number, number][]);
+  [...groundPrimitives].filter(primitive => primitive instanceof Cesium.GroundPolylinePrimitive)
+    .map((line: any) => line.geometryInstances.geometry._positions.map(degreesOf) as [number, number][]);
+
+/** The fills shown while Cesium builds the ones of saved shapes. */
+export const standInsOf = (groundPrimitives: Set<unknown>) =>
+  [...groundPrimitives].filter(primitive => primitive instanceof Cesium.GroundPrimitive) as Cesium.GroundPrimitive[];
 
 /** Longitude and latitude in degrees, rounded to 0.01. */
 export const degreesOf = (position: Cesium.Cartesian3 | Cesium.Cartographic): [number, number] => {
@@ -31,10 +36,12 @@ export const degreesOf = (position: Cesium.Cartesian3 | Cesium.Cartographic): [n
 export function fakeGlobe() {
   const controller = { enableInputs: true };
   const groundPrimitives = new Set<unknown>();
+  const fillState = vi.fn((_shape: Cesium.Entity) => BoundingSphereState.PENDING);
+  const geometryVisualizer = Object.assign(Object.create(Cesium.GeometryVisualizer.prototype), { getBoundingSphere: fillState });
   const viewer = {
     canvas: document.createElement('canvas'),
     entities: new Cesium.EntityCollection(),
-    dataSourceDisplay: { getBoundingSphere: vi.fn(() => BoundingSphereState.PENDING) },
+    dataSourceDisplay: { defaultDataSource: { _visualizers: [{}, geometryVisualizer] } },
     camera: { pickEllipsoid: vi.fn((): Cesium.Cartesian3 => undefined) },
     scene: {
       globe: { ellipsoid: MOON },
@@ -54,7 +61,7 @@ export function fakeGlobe() {
       }),
     },
   };
-  return { viewer: viewer as typeof viewer & Cesium.CesiumWidget, groundPrimitives, controller };
+  return { viewer: viewer as typeof viewer & Cesium.CesiumWidget, groundPrimitives, controller, fillState };
 }
 
 export const polygonEntity = (corners: Cesium.Cartesian3[]) =>

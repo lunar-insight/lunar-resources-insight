@@ -1,6 +1,6 @@
 import * as Cesium from 'cesium'
 import { PolygonDrawingService } from './PolygonDrawingService'
-import { degreesOf, fakeGlobe, groundLines, pixel } from '../globeTestUtils'
+import { degreesOf, fakeGlobe, groundLines, pixel, standInsOf } from '../globeTestUtils'
 
 const now = Cesium.JulianDate.now()
 
@@ -70,6 +70,14 @@ it('keeps the closed outline until the saved polygon is drawn', () => {
   viewer.scene.postRender.raiseEvent()
   viewer.scene.postRender.raiseEvent()
   expect(lines()).toEqual([])
+})
+
+it.each([[true, 1], [false, 0]])('with the features shown: %s, shows %i stand-in for the fill of the saved polygon', (showFeatures, count) => {
+  const { service, groundPrimitives } = drawing()
+  service.setVisibility(showFeatures, true)
+  for (const corner of [pixel(10, 0), pixel(20, 0), pixel(20, 5)]) service.handleClick(corner)
+  service.handleRightClick()
+  expect(standInsOf(groundPrimitives)).toHaveLength(count)
 })
 
 it('saves nothing with two points', () => {
