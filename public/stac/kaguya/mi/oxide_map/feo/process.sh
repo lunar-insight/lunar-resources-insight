@@ -59,6 +59,9 @@ gdal_translate \
   -co NUM_THREADS=ALL_CPUS \
   "$TMP" "$OUT"
 
+# GDAL writes CRS names that are slow to open: rename them in place.
+python3 "$(dirname "$0")/../../../../../../scripts/patch-crs-names.py" "$OUT"
+
 rm "$TMP" "$VRT"
 
 echo "Validating..."

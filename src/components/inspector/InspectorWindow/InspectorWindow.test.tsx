@@ -85,7 +85,7 @@ describe('show on the map slot', () => {
   const noValue: Record<string, Partial<LineResult>> = {
     thorium_kaguya_grs: { value: undefined, noData: 'outside', stats: undefined, profile: undefined },
   }
-  const toggle = (lineId: string) => lineOf(lineId).querySelector(`.${styles.mapToggle}`)
+  const toggle = (lineId: string) => within(lineOf(lineId)).queryByRole('button', { name: /on the map$/ })
 
   it.each([
     ['point', point],
@@ -93,7 +93,7 @@ describe('show on the map slot', () => {
     ['shape', polygon],
   ] as const)('holds the button on a %s row with a value, and an empty slot without one', async (kind, feature) => {
     await renderWindow(feature, makeResults(kind, noValue))
-    expect(within(lineOf('thorium_grs')).getByRole('button', { name: /on the map$/ })).toBe(toggle('thorium_grs'))
+    expect(toggle('thorium_grs')).not.toBeNull()
     expect(toggle('thorium_kaguya_grs')).toBeNull()
     expect(lineOf('thorium_kaguya_grs').querySelector('span[aria-hidden="true"]')).not.toBeNull()
   })

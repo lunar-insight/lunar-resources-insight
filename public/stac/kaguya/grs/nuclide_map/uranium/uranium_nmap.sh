@@ -35,6 +35,9 @@ gdal_translate \
   uranium_scaled.tif \
   uranium_nmap_COG.tif
 
+# GDAL writes CRS names that are slow to open: rename them in place.
+python3 "$(dirname "$0")/../../../../../../scripts/patch-crs-names.py" uranium_nmap_COG.tif
+
 # Step 3 - Remove intermediate file
 rm uranium_scaled.tif
 

@@ -15,6 +15,7 @@ interface DerivedIndexVisualizerProps {
   values: { [layerId: string]: number };
   nodataLayerIds?: string[];
   unavailableLayerIds?: string[];
+  unreadLayerIds?: string[];
   width?: number;
 }
 
@@ -26,9 +27,9 @@ interface DerivedIndexRow {
   value: number | null;
   position: number | null;
   gradientUrl: string;
-  // True when the layer's request failed, so no reading exists for this point.
-  // False when the server reported no data at the point.
-  isUnavailable: boolean;
+  // Shown in place of a value: N/A for no data at the point, ? for a failed
+  // request, … for a layer not read yet. Empty with a value.
+  missingLabel: string;
 }
 
 interface RowProps {
@@ -65,7 +66,7 @@ const Row: React.FC<RowProps> = ({ row }) => {
           )}
 
           {isNodata && (
-            <span className={styles.nodataLabel}>{row.isUnavailable ? '?' : 'N/A'}</span>
+            <span className={styles.nodataLabel}>{row.missingLabel}</span>
           )}
         </div>
 
@@ -79,6 +80,7 @@ export const DerivedIndexVisualizer: React.FC<DerivedIndexVisualizerProps> = ({
   values,
   nodataLayerIds = [],
   unavailableLayerIds = [],
+  unreadLayerIds = [],
   width,
 }) => {
   const { getLayerStyle } = useLayerContext();
@@ -98,25 +100,26 @@ export const DerivedIndexVisualizer: React.FC<DerivedIndexVisualizerProps> = ({
       const raw = layersConfig.layers[layerId]?.displayName ?? layerId;
       const displayName = raw.split('·')[0].trim();
       const position = normalizePosition(value, getRange(layerId));
-      const gradientUrl = colormapService.getGradientUrl(getLayerStyle(layerId)?.type ?? 'gray');
-      return [{ layerId, displayName, lowLabel: meta.lowLabel, highLabel: meta.highLabel, value, position, gradientUrl, isUnavailable: false }];
+      const gradientUrl = colormapService.getGradientUrl(getLayerStyle(layerId)?.colormap ?? 'gray');
+      return [{ layerId, displayName, lowLabel: meta.lowLabel, highLabel: meta.highLabel, value, position, gradientUrl, missingLabel: '' }];
     });
 
-    const buildValuelessRow = (layerId: string, isUnavailable: boolean): DerivedIndexRow[] => {
+    const buildValuelessRow = (layerId: string, missingLabel: string): DerivedIndexRow[] => {
       const meta = DERIVED_INDEX_BY_LAYER_ID[layerId];
       if (!meta) return [];
       const raw = layersConfig.layers[layerId]?.displayName ?? layerId;
       const displayName = raw.split('·')[0].trim();
-      const gradientUrl = colormapService.getGradientUrl(getLayerStyle(layerId)?.type ?? 'gray');
-      const row: DerivedIndexRow = { layerId, displayName, lowLabel: meta.lowLabel, highLabel: meta.highLabel, value: null, position: null, gradientUrl, isUnavailable };
+      const gradientUrl = colormapService.getGradientUrl(getLayerStyle(layerId)?.colormap ?? 'gray');
+      const row: DerivedIndexRow = { layerId, displayName, lowLabel: meta.lowLabel, highLabel: meta.highLabel, value: null, position: null, gradientUrl, missingLabel };
       return [row];
     };
 
-    const nodataRows = nodataLayerIds.flatMap(layerId => buildValuelessRow(layerId, false));
-    const unavailableRows = unavailableLayerIds.flatMap(layerId => buildValuelessRow(layerId, true));
+    const nodataRows = nodataLayerIds.flatMap(layerId => buildValuelessRow(layerId, 'N/A'));
+    const unavailableRows = unavailableLayerIds.flatMap(layerId => buildValuelessRow(layerId, '?'));
+    const unreadRows = unreadLayerIds.flatMap(layerId => buildValuelessRow(layerId, '…'));
 
-    return [...activeRows, ...nodataRows, ...unavailableRows];
-  }, [values, nodataLayerIds, unavailableLayerIds, getLayerStyle]);
+    return [...activeRows, ...nodataRows, ...unavailableRows, ...unreadRows];
+  }, [values, nodataLayerIds, unavailableLayerIds, unreadLayerIds, getLayerStyle]);
 
   if (rows.length === 0) {
     return (

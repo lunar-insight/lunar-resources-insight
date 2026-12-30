@@ -59,6 +59,7 @@ const makeViewer = () => ({
     globe: { ellipsoid: Cesium.Ellipsoid.MOON },
     primitives: { add: vi.fn(), remove: vi.fn() },
     groundPrimitives: { add: vi.fn(), remove: vi.fn() },
+    requestRender: vi.fn(),
   },
   camera: {
     pickEllipsoid: vi.fn(() => undefined),
@@ -79,6 +80,39 @@ beforeEach(() => {
   handlerState.handlers = {}
   handlerState.destroyed = false
   isSupportedState.value = true
+})
+
+describe('renders of the line', () => {
+  function measuring(mode: 'surface' | 'terrain') {
+    const viewer = makeViewer()
+    const service = new MeasurementLineService()
+    service.setViewer(viewer)
+    service.setDistanceMode(mode)
+    service.start()
+    viewer.scene.pickPosition = vi.fn(() => pointA)
+    click()
+    vi.mocked(viewer.scene.requestRender).mockClear()
+    viewer.scene.pickPosition = vi.fn(() => pointB)
+    return { renders: vi.mocked(viewer.scene.requestRender) }
+  }
+
+  it('renders the preview as the cursor moves, and once it is cancelled', () => {
+    const { renders } = measuring('surface')
+    moveTo()
+    expect(renders).toHaveBeenCalledTimes(1)
+    moveTo()
+    expect(renders).toHaveBeenCalledTimes(2)
+    rightClick()
+    expect(renders).toHaveBeenCalledTimes(3)
+  })
+
+  it('renders the line on the terrain once it is settled, and once it is removed', () => {
+    const { renders } = measuring('terrain')
+    click()
+    expect(renders).toHaveBeenCalledTimes(1)
+    rightClick()
+    expect(renders).toHaveBeenCalledTimes(2)
+  })
 })
 
 describe('start/stop lifecycle', () => {

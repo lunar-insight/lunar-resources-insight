@@ -17,7 +17,7 @@ export const COMPOUNDS: Compound[] = [
   // LUNAR SOIL OXIDES
   { id: 'FeO', formula: 'FeO', name: 'Iron(II) oxide', category: 'lunar-soil-oxides', dataType: 'map+ground' },
   { id: 'TiO₂', formula: 'TiO₂', name: 'Titanium dioxide', category: 'lunar-soil-oxides', dataType: 'map+ground' },
-  { id: 'Al₂O₃', formula: 'Al₂O₃', name: 'Aluminum oxide', category: 'lunar-soil-oxides', dataType: 'map+ground' },
+  { id: 'Al₂O₃', formula: 'Al₂O₃', name: 'Aluminium oxide', category: 'lunar-soil-oxides', dataType: 'map+ground' },
   { id: 'MgO', formula: 'MgO', name: 'Magnesium oxide', category: 'lunar-soil-oxides', dataType: 'map+ground' },
   { id: 'CaO', formula: 'CaO', name: 'Calcium oxide', category: 'lunar-soil-oxides', dataType: 'map+ground' },
   { id: 'SiO₂', formula: 'SiO₂', name: 'Silicon dioxide', category: 'lunar-soil-oxides', dataType: 'map+ground' },
@@ -39,7 +39,7 @@ export const COMPOUND_LAYER_MAP: Record<string, { id: string; displayName: strin
   'H₂O': { id: 'h2o', displayName: 'Water ice (H₂O)' },
   'FeO': { id: 'feo', displayName: 'Iron(II) oxide (FeO)' },
   'TiO₂': { id: 'tio2', displayName: 'Titanium dioxide (TiO₂)' },
-  'Al₂O₃': { id: 'al2o3', displayName: 'Aluminum oxide (Al₂O₃)' },
+  'Al₂O₃': { id: 'al2o3', displayName: 'Aluminium oxide (Al₂O₃)' },
   'MgO': { id: 'mgo', displayName: 'Magnesium oxide (MgO)' },
   'CaO': { id: 'cao', displayName: 'Calcium oxide (CaO)' },
   'SiO₂': { id: 'sio2', displayName: 'Silicon dioxide (SiO₂)' },
@@ -61,7 +61,7 @@ export const CATEGORY_INFO = {
   },
   'lunar-soil-oxides': {
     title: 'LUNAR SOIL OXIDES',
-    description: 'Lunar soil oxides are oxygen-based chemical compounds that constitute the bulk of the Moon\'s surface material. These compounds, often referred to as "Major Inorganic Oxides", represent the dominant chemical form of elements such as silicon, aluminum, iron, magnesium, calcium, and titanium. Rather than being isolated minerals, they describe the overall chemical composition of the lunar regolith and are commonly used in planetary science to analyze, compare, and map the Moon\'s surface.'
+    description: 'Lunar soil oxides are oxygen-based chemical compounds that constitute the bulk of the Moon\'s surface material. These compounds, often referred to as "Major Inorganic Oxides", represent the dominant chemical form of elements such as silicon, aluminium, iron, magnesium, calcium, and titanium. Rather than being isolated minerals, they describe the overall chemical composition of the lunar regolith and are commonly used in planetary science to analyze, compare, and map the Moon\'s surface.'
   },
   'gases-volatiles': {
     title: 'GASES AND VOLATILES',

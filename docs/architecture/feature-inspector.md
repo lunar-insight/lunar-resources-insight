@@ -29,7 +29,7 @@ under the cursor, and the tile and point serving behind the requests (see
  Inspector window, features panel, comparison view
             ^
             |
- LayerStatsService: whole Moon statistics by file (GET /cog/statistics, cached at the proxy)
+ LayerStatsService: whole Moon statistics by file (/point-index/statistics.json)
 
  popover opened
             |
@@ -184,11 +184,13 @@ unit.
 ### Whole Moon statistics
 
 `services/LayerStatsService.ts` stores statistics by file. Each layer's default
-file, its first variant, is fetched at start and retried once after a failure;
-other variants are fetched on first use. The map and the scanner read the file
-a layer shows, the Inspector the file a line reads, so neither overwrites the
-other. Opening an Inspector window retries the files still missing. The proxy
-caches these requests, since their URI names the file and the percentiles.
+file, its first variant, is loaded at start, other variants on first use. They
+come from a file served by the proxy. The tiler is asked for a raster that file
+does not hold, and once more after a failure. The map and the scanner read the
+file a layer shows, the Inspector the file a line reads, so neither overwrites
+the other. Opening an Inspector window retries the files still missing.
+`docs/architecture/tile-and-point-serving.md` describes the file and when to
+regenerate it.
 
 ### Comparison and export
 
@@ -322,4 +324,4 @@ lit, the share at the limit, a point's box, or a hint on a shape.
 | Read size and histogram bins of shape statistics | `src/services/inspector/inspectorRequests.ts` |
 | Request concurrency, edit settle time | `src/services/inspector/InspectorStore.ts` |
 | Line chart colors | `src/services/inspector/chartSelection.ts` |
-| Statistics cache | `nginx.dev.conf.template` |
+| Whole Moon statistics file | `scripts/generate-statistics.mjs` |

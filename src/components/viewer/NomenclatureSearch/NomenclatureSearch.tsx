@@ -20,8 +20,8 @@ type SearchItem =
   | { id: string; kind: 'feature'; lon: number; lat: number; diameter: number; label: string };
 
 const MAX_FEATURE_RESULTS = 50;
-const MIN_FEATURE_ALTITUDE = 5000; // meters, mirrors flyToFeature's bounds-less fallback
-const FEATURE_ALTITUDE_PADDING = 2; // mirrors calculateCameraDistance's padding factor
+const MIN_FEATURE_ALTITUDE = 5000; // meters
+const FEATURE_ALTITUDE_PADDING = 2; // same as flyToFeature's
 
 interface SearchInputProps {
   inputRef: React.RefObject<HTMLInputElement>;
@@ -193,7 +193,7 @@ const NomenclatureSearch: React.FC = () => {
     saveAsFeaturePoint(activeMarker);
   };
 
-  const handleAnalyze = () => {
+  const handleInspect = () => {
     if (!activeMarker) return;
     const existing = features.find((feature) => feature.metadata.sourceId === activeMarker.sourceId);
     const feature = existing ?? saveAsFeaturePoint(activeMarker);
@@ -306,7 +306,7 @@ const NomenclatureSearch: React.FC = () => {
             label={activeMarker.name}
             alreadySaved={savedSourceIds.has(activeMarker.sourceId)}
             onSave={handleSaveFromCallout}
-            onAnalyze={handleAnalyze}
+            onInspect={handleInspect}
             onDismiss={handleDismissMarker}
           />
         </>

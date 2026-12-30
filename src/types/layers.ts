@@ -30,6 +30,12 @@ export type LayerConfig = {
   datasetLabel?: string;
   /** Dataset name on a chart legend tag, e.g. "Prettyman". */
   datasetShort?: string;
+  /** Name in the list of maps of an entry, when datasetLabel is too long or does not say what the map shows. */
+  mapLabel?: string;
+  /** Part of the Moon the map covers, when it is not the whole Moon. */
+  region?: string;
+  /** Ticked when its entry opens. An entry with no such map opens on its first one. */
+  tickedAtOpening?: boolean;
   /** Decimals displayed for a value of this dataset. */
   decimals?: number;
   /** Layers sharing this id form one Inspector line, reading the file on the feature's side of the Moon. */

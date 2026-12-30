@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import * as Cesium from 'cesium';
 import { useViewer } from 'utils/context/ViewerContext';
+import { requestRenders } from 'utils/requestRenders';
 import { layersConfig } from 'geoConfigExporter';
 import { CheckboxWithInfo } from 'components/layout/Checkbox/CheckboxWithInfo/CheckboxWithInfo';
 import styles from './ViewerOptionsSection.module.scss';
@@ -85,6 +86,7 @@ const CHUNK_SIZE = 30;
 const STEP1_BUDGET_MS = 6;
 
 async function updateLabelsAsync(
+  scene: Cesium.Scene,
   collection: Cesium.LabelCollection,
   features: NomenclatureFeature[],
   tier: number,
@@ -153,6 +155,8 @@ async function updateLabelsAsync(
     shownLabels.set(idx, label);
     addCount++;
     if (addCount % CHUNK_SIZE === 0) {
+      // Each chunk shows as it is added, which also spreads the cost of drawing it.
+      scene.requestRender();
       await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
     }
   }
@@ -189,6 +193,7 @@ const ViewerOptionsSection: React.FC = () => {
     if (!showLunarNomenclature) {
       if (labelCollectionRef.current) {
         labelCollectionRef.current.show = false;
+        viewer.scene.requestRender();
       }
       return;
     }
@@ -212,13 +217,15 @@ const ViewerOptionsSection: React.FC = () => {
         const camPos = viewer.camera.position.clone();
         const cullingVolume = (viewer.camera.frustum as Cesium.PerspectiveFrustum)
           .computeCullingVolume(camPos, viewer.camera.direction, viewer.camera.up);
-        updateLabelsAsync(collection, features, latestTier, token, cullingVolume, camPos, moonRadiusSqRef.current, shownLabelsRef.current);
+        void updateLabelsAsync(viewer.scene, collection, features, latestTier, token, cullingVolume, camPos, moonRadiusSqRef.current, shownLabelsRef.current)
+          .then(() => requestRenders(viewer.scene));
       }, REBUILD_DEBOUNCE_MS);
     };
 
     // Re-enable: show collection and rebuild for current camera height
     if (labelCollectionRef.current && featuresRef.current) {
       labelCollectionRef.current.show = true;
+      viewer.scene.requestRender();
       currentTierRef.current = getTier(viewer.camera.positionCartographic.height);
       scheduleRebuild(labelCollectionRef.current, featuresRef.current);
       return;

@@ -1,46 +1,46 @@
 import { useState } from 'react';
 
 export function useLayerBulkVisibility(
-  selectedLayers: string[],
-  visibleLayers: Set<string>,
-  setBulkLayerVisibility: (ids: Set<string>) => void,
+  selectedEntries: string[],
+  visibleEntries: ReadonlySet<string>,
+  setVisibleEntries: (ids: Set<string>) => void,
 ) {
   const [snapshot, setSnapshot] = useState<Set<string> | null>(null);
 
   const showAll = () => {
-    const allHidden = selectedLayers.length > 0 &&
-      selectedLayers.every(id => !visibleLayers.has(id));
+    const allHidden = selectedEntries.length > 0 &&
+      selectedEntries.every(id => !visibleEntries.has(id));
 
     if (allHidden && snapshot !== null) {
-      const restored = new Set([...snapshot].filter(id => selectedLayers.includes(id)));
-      setBulkLayerVisibility(restored);
+      const restored = new Set([...snapshot].filter(id => selectedEntries.includes(id)));
+      setVisibleEntries(restored);
       setSnapshot(null);
       return;
     }
 
-    const anyHidden = selectedLayers.some(id => !visibleLayers.has(id));
+    const anyHidden = selectedEntries.some(id => !visibleEntries.has(id));
     if (!anyHidden) return;
 
-    setSnapshot(new Set(visibleLayers));
-    setBulkLayerVisibility(new Set(selectedLayers));
+    setSnapshot(new Set(visibleEntries));
+    setVisibleEntries(new Set(selectedEntries));
   };
 
   const hideAll = () => {
-    const allVisible = selectedLayers.length > 0 &&
-      selectedLayers.every(id => visibleLayers.has(id));
+    const allVisible = selectedEntries.length > 0 &&
+      selectedEntries.every(id => visibleEntries.has(id));
 
     if (allVisible && snapshot !== null) {
-      const restored = new Set([...snapshot].filter(id => selectedLayers.includes(id)));
-      setBulkLayerVisibility(restored);
+      const restored = new Set([...snapshot].filter(id => selectedEntries.includes(id)));
+      setVisibleEntries(restored);
       setSnapshot(null);
       return;
     }
 
-    const anyVisible = selectedLayers.some(id => visibleLayers.has(id));
+    const anyVisible = selectedEntries.some(id => visibleEntries.has(id));
     if (!anyVisible) return;
 
-    setSnapshot(new Set(visibleLayers));
-    setBulkLayerVisibility(new Set());
+    setSnapshot(new Set(visibleEntries));
+    setVisibleEntries(new Set());
   };
 
   return { showAll, hideAll };

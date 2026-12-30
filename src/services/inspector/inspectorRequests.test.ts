@@ -18,7 +18,6 @@ vi.mock('services/StacService', () => ({ stacService: stac }))
 
 import {
   fetchClippedRange,
-  fetchFileBounds,
   fetchFilePixelKm,
   fetchPicture,
   fetchPointValues,
@@ -30,6 +29,7 @@ import {
   type Schedule,
   type ScheduleOptions,
 } from './inspectorRequests'
+import { MOON_GEOGRAPHIC_CRS } from 'geoConfigExporter'
 import { circleRing, localShape, shapeStrips, type FileGrid, type LonLat } from './featureGeometry'
 import { CanceledError, RequestQueue } from './RequestQueue'
 import { localCrs } from './pictureGeometry'
@@ -199,7 +199,7 @@ describe('fetchPointValues', () => {
     const pointCall = fetchMock.mock.calls.find(([url]) => url.includes('/stac/point/'))![0]
     expect(pointCall).toContain('/stac/point/3,26')
     expect(pointCall).toContain('assets=iron5d&assets=feo_clementine')
-    expect(pointCall).toContain('coord_crs=IAU%3A30100')
+    expect(new URL(pointCall, 'http://host').searchParams.get('coord_crs')).toBe(MOON_GEOGRAPHIC_CRS)
   })
 
   it('sends no request for no files', async () => {
@@ -404,7 +404,7 @@ describe('fetchShapeStatistics', () => {
         type: 'FeatureCollection', features: [strip.geojson],
       })))
       const params = search(0)
-      expect(params.get('coord_crs')).toBe('IAU_2015:30100')
+      expect(params.get('coord_crs')).toBe(MOON_GEOGRAPHIC_CRS)
       expect(params.has('dst_crs')).toBe(false)
       expect(params.get('max_size')).toBe('4098')
       expect(params.get('cover_scale')).toBe('10')
@@ -540,22 +540,6 @@ describe('fetchShapeStatistics', () => {
       await new Promise(resolve => setTimeout(resolve, 0))
       expect(onProgress.mock.calls).toEqual([[0, 3], [1, 3]])
     })
-  })
-})
-
-describe('fetchFileBounds', () => {
-  it('reads bounds once per file', async () => {
-    fetchMock.mockResolvedValue(json({ bounds: [-180, -50, 180, 50], crs: 'GEOGCS["Moon"]' }))
-    expect(await fetchFileBounds('mi.tif')).toEqual([-180, -50, 180, 50])
-    expect(await fetchFileBounds('mi.tif')).toEqual([-180, -50, 180, 50])
-    expect(fetchMock).toHaveBeenCalledTimes(1)
-  })
-
-  it('forgets a failed read', async () => {
-    vi.spyOn(console, 'error').mockImplementation(() => {})
-    fetchMock.mockResolvedValueOnce(json({}, 500)).mockResolvedValueOnce(json({ bounds: [0, 0, 1, 1] }))
-    await expect(fetchFileBounds('x.tif')).rejects.toThrow()
-    expect(await fetchFileBounds('x.tif')).toEqual([0, 0, 1, 1])
   })
 })
 

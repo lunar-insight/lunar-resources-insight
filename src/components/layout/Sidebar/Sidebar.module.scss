@@ -48,40 +48,6 @@ $navigation-width: 5rem;
   height: 100%;
 }
 
-.accordionContent {
-  display: flex;
-  flex-direction: column;
-  gap: 1rem;
-}
-
-.rampContainer {
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-}
-
-.interpretationBar {
-  display: flex;
-  align-items: center;
-  gap: 0.25rem;
-  font-size: 0.7rem;
-  color: var(--text-body);
-  opacity: 0.8;
-  margin-top: 0.125rem;
-}
-
-.interpretationLabel {
-  font-weight: 600;
-  white-space: nowrap;
-}
-
-.interpretationArrow {
-  flex: 1;
-  text-align: center;
-  overflow: hidden;
-  letter-spacing: -0.05em;
-}
-
 .bulkControls {
   display: flex;
   align-items: center;

@@ -1,26 +1,203 @@
 import * as Cesium from 'cesium'
+import type { Feature } from 'components/navigation/FeaturesSection/types'
 import { FeatureDrawingService } from './FeatureDrawingService'
+import { at, circleEntity, fakeGlobe, lineEntity, pixel, polygonEntity } from './globeTestUtils'
 
-describe('the hover cursor', () => {
-  function hoverOver(picked: unknown): string {
-    const service = new FeatureDrawingService() as any
-    const canvas = document.createElement('canvas')
-    service.viewer = { canvas, scene: { pick: () => picked } }
-    service.lineVertexEditingService.handleHover = () => ({ cursor: 'default', handled: false })
-    service.handleHover(new Cesium.Cartesian2(1, 1))
-    return canvas.style.cursor
+const { LEFT_CLICK, LEFT_DOWN, LEFT_UP, MOUSE_MOVE, RIGHT_CLICK } = Cesium.ScreenSpaceEventType
+
+const featureOf = (type: Feature['type'], entity: Cesium.Entity): Feature => ({
+  id: entity.id, type, name: type, entity, color: '#FF0000FF', metadata: { createdAt: new Date(0) }, inspectorOpen: false, visible: true,
+})
+
+function globeWithService() {
+  const globe = fakeGlobe()
+  const service = new FeatureDrawingService() as any
+  const callbacks = { created: vi.fn(), cancelled: vi.fn(), line: vi.fn(), polygon: vi.fn(), circle: vi.fn() }
+  service.setViewer(globe.viewer)
+  service.setCallbacks(callbacks.created, callbacks.cancelled, callbacks.line, callbacks.polygon, callbacks.circle)
+  const input = (type: Cesium.ScreenSpaceEventType, position: Cesium.Cartesian2) =>
+    service.handler.getInputAction(type)({ position, endPosition: position })
+  const drag = (from: Cesium.Cartesian2, to: Cesium.Cartesian2) => {
+    input(LEFT_DOWN, from)
+    const isCameraOn = globe.controller.enableInputs
+    input(MOUSE_MOVE, to)
+    input(LEFT_UP, to)
+    return { isCameraOn }
   }
+  return { ...globe, service, callbacks, input, drag, cursor: () => globe.viewer.canvas.style.cursor }
+}
 
-  const entity = (options: Cesium.Entity.ConstructorOptions) => ({ id: new Cesium.Entity(options) })
-  const position = Cesium.Cartesian3.fromDegrees(10, 20, 0, Cesium.Ellipsoid.MOON)
+const polygon = () => featureOf('polygon', polygonEntity([at(10, 0), at(20, 0), at(20, 5)]))
+const circle = () => featureOf('circle', circleEntity(at(15, 0)))
+const line = () => featureOf('line', lineEntity([at(10, 0), at(20, 0), at(30, 0)]))
 
-  it('offers to grab a polygon or a circle', () => {
-    expect(hoverOver(entity({ polygon: { hierarchy: new Cesium.PolygonHierarchy([position, position, position]) } }))).toBe('grab')
-    expect(hoverOver(entity({ position, ellipse: { semiMajorAxis: 10, semiMinorAxis: 10 } }))).toBe('grab')
+describe('outside edit mode', () => {
+  it.each([['polygon', polygon], ['circle', circle], ['line', line]])('a drag that starts on a %s turns the globe', (_, make) => {
+    const { viewer, drag, input, callbacks, cursor } = globeWithService()
+    const { entity } = make()
+    viewer.scene.pick.mockReturnValue({ id: entity })
+    viewer.scene.drillPick.mockReturnValue([{ id: entity }])
+
+    expect(drag(pixel(15, 0), pixel(25, 0)).isCameraOn).toBe(true)
+    input(LEFT_DOWN, pixel(15, 0))
+    input(LEFT_UP, pixel(15, 0))
+    input(RIGHT_CLICK, pixel(20, 0))
+
+    expect(callbacks.line).not.toHaveBeenCalled()
+    expect(callbacks.polygon).not.toHaveBeenCalled()
+    expect(callbacks.circle).not.toHaveBeenCalled()
+    expect(cursor()).toBe('')
+  })
+})
+
+describe('in edit mode', () => {
+  it.each([['polygon', polygon], ['circle', circle]] as const)('a drag moves the edited %s', (type, make) => {
+    const { service, viewer, drag, callbacks } = globeWithService()
+    const feature = make()
+    service.editFeature(feature)
+    viewer.scene.drillPick.mockReturnValue([{ id: feature.entity }])
+    expect(drag(pixel(15, 0), pixel(25, 0)).isCameraOn).toBe(false)
+    expect(callbacks[type]).toHaveBeenCalledExactlyOnceWith(feature.id, expect.anything())
   })
 
-  it('keeps the default cursor elsewhere', () => {
-    expect(hoverOver(entity({ position }))).toBe('default')
-    expect(hoverOver(undefined)).toBe('default')
+  it('a drag that starts on another shape turns the globe', () => {
+    const { service, viewer, drag, callbacks } = globeWithService()
+    service.editFeature(polygon())
+    viewer.scene.drillPick.mockReturnValue([{ id: circle().entity }])
+    expect(drag(pixel(15, 0), pixel(25, 0)).isCameraOn).toBe(true)
+    expect(callbacks.circle).not.toHaveBeenCalled()
+  })
+
+  it('a drag moves a vertex of the edited line, and a right click deletes one', () => {
+    const { service, viewer, drag, input, callbacks } = globeWithService()
+    const feature = line()
+    service.editFeature(feature)
+    drag(pixel(20, 0), pixel(20, 5))
+    expect(callbacks.line).toHaveBeenCalledTimes(1)
+    viewer.scene.pick.mockReturnValue({ id: viewer.entities.values[0] })
+    input(RIGHT_CLICK, pixel(10, 0))
+    expect(callbacks.line).toHaveBeenCalledTimes(2)
+  })
+
+  it.each(['SHIFT', 'CTRL', 'ALT'] as const)('a drag ends when the button is released with %s held', key => {
+    const { service, viewer, input, callbacks, controller } = globeWithService()
+    const feature = polygon()
+    service.editFeature(feature)
+    viewer.scene.drillPick.mockReturnValue([{ id: feature.entity }])
+    input(LEFT_DOWN, pixel(15, 0))
+    input(MOUSE_MOVE, pixel(25, 0))
+    service.handler.getInputAction(LEFT_UP, Cesium.KeyboardEventModifier[key])()
+    expect(callbacks.polygon).toHaveBeenCalledTimes(1)
+    expect(controller.enableInputs).toBe(true)
+  })
+
+  it('changes nothing once editing stops', () => {
+    const { service, viewer, drag, callbacks } = globeWithService()
+    const feature = polygon()
+    viewer.scene.drillPick.mockReturnValue([{ id: feature.entity }])
+    service.editFeature(feature)
+    service.editFeature(null)
+    expect(drag(pixel(15, 0), pixel(25, 0)).isCameraOn).toBe(true)
+    expect(callbacks.polygon).not.toHaveBeenCalled()
+  })
+
+  it('shows the grab cursor over the edited shape only', () => {
+    vi.useFakeTimers()
+    try {
+      const { service, viewer, input, cursor } = globeWithService()
+      const feature = polygon()
+      service.editFeature(feature)
+      viewer.scene.drillPick.mockReturnValue([{ id: feature.entity }])
+      input(MOUSE_MOVE, pixel(15, 1))
+      expect(cursor()).toBe('grab')
+
+      // The next pick waits, since each one costs a render.
+      viewer.scene.drillPick.mockReturnValue([])
+      input(MOUSE_MOVE, pixel(40, 1))
+      expect(cursor()).toBe('grab')
+      vi.advanceTimersByTime(100)
+      input(MOUSE_MOVE, pixel(40, 1))
+      expect(cursor()).toBe('default')
+
+      viewer.scene.drillPick.mockReturnValue([{ id: feature.entity }])
+      input(LEFT_DOWN, pixel(15, 1))
+      input(MOUSE_MOVE, pixel(16, 1))
+      expect(cursor()).toBe('grabbing')
+      service.editFeature(null)
+      expect(cursor()).toBe('default')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('shows the cursors of the edited line', () => {
+    const { service, input, cursor } = globeWithService()
+    service.editFeature(line())
+    input(MOUSE_MOVE, pixel(20, 0))
+    expect(cursor()).toBe('grab')
+    input(MOUSE_MOVE, pixel(20, 20))
+    expect(cursor()).toBe('default')
+  })
+
+  it('takes over from a drawing tool, and leaves the cursor of one that takes over', () => {
+    const { service, callbacks, viewer, cursor } = globeWithService()
+    service.startDrawing('polygon')
+    service.editFeature(polygon())
+    expect(callbacks.cancelled).toHaveBeenCalledTimes(1)
+
+    service.startDrawing('polygon')
+    viewer.canvas.style.cursor = 'crosshair'
+    service.editFeature(null)
+    expect(cursor()).toBe('crosshair')
+  })
+
+  it('needs a globe, and starts again on a new one', () => {
+    const service = new FeatureDrawingService() as any
+    expect(() => service.editFeature(polygon())).not.toThrow()
+    const { viewer } = fakeGlobe()
+    service.setViewer(viewer)
+    service.setViewer(viewer)
+    service.editFeature(line())
+    expect(viewer.entities.values).toHaveLength(3)
+    const next = fakeGlobe().viewer
+    service.setViewer(next)
+    service.editFeature(line())
+    expect(next.entities.values).toHaveLength(3)
+    service.destroy()
+    expect(next.entities.values).toHaveLength(0)
+  })
+})
+
+describe('renders of what is drawn', () => {
+  const cursor = new Cesium.Cartesian2(1, 1)
+
+  function drawing(tool: string) {
+    const service = new FeatureDrawingService() as any
+    const requestRender = vi.fn()
+    service.setViewer({
+      canvas: document.createElement('canvas'),
+      entities: new Cesium.EntityCollection(),
+      scene: { requestRender, pickPosition: () => at(10, 20), globe: { ellipsoid: Cesium.Ellipsoid.MOON } },
+    })
+    service.startDrawing(tool)
+    return { service, requestRender }
+  }
+
+  it('renders the preview on a click and on each move of the cursor', () => {
+    const { service, requestRender } = drawing('circle')
+    service.handler.getInputAction(LEFT_CLICK)({ position: cursor })
+    expect(requestRender).toHaveBeenCalledTimes(1)
+    service.handler.getInputAction(MOUSE_MOVE)({ endPosition: cursor })
+    expect(requestRender).toHaveBeenCalledTimes(2)
+  })
+
+  it('renders once the drawing is cancelled, so its preview goes', () => {
+    const { service, requestRender } = drawing('circle')
+    service.cancelDrawing()
+    expect(requestRender).toHaveBeenCalledTimes(1)
+  })
+
+  it('closes without a globe', () => {
+    expect(() => new FeatureDrawingService().destroy()).not.toThrow()
   })
 })

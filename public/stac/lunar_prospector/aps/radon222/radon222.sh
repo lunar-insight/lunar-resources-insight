@@ -37,6 +37,9 @@ gdal_translate \
   radon222_scaled.tif \
   radon222_COG.tif
 
+# GDAL writes CRS names that are slow to open: rename them in place.
+python3 "$(dirname "$0")/../../../../../scripts/patch-crs-names.py" radon222_COG.tif
+
 # Step 3 - Remove intermediate file
 rm radon222_scaled.tif
 

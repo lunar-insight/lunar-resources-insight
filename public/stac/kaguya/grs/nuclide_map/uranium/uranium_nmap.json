@@ -37,7 +37,7 @@
     "observation_period_start": "2007-12-14",
     "observation_period_end": "2008-12-16",
     "measurement_depth": "few tens of centimeters (bulk subsurface, not surface)",
-    "processing:lineage": "Raw UInt16 binary (GRS_NMAP_U_071214_081216.img, detached PDS3 label) read via GDAL's PDS driver and converted to U ppm using gdal_calc.py with the label formula raw x 0.001 - 1.0, floored at 0 with numpy.maximum to remove small negative artifacts from background subtraction. Reassigned from the PDS driver's projected CRS (metres) to IAU:30100 (degrees, same sphere and grid) and written as COG via gdal_translate with DEFLATE/PREDICTOR=3 compression.",
+    "processing:lineage": "Raw UInt16 binary (GRS_NMAP_U_071214_081216.img, detached PDS3 label) read via GDAL's PDS driver and converted to U ppm using gdal_calc.py with the label formula raw x 0.001 - 1.0, floored at 0 with numpy.maximum to remove small negative artifacts from background subtraction. Reassigned from the PDS driver's projected CRS (metres) to IAU:30100 (degrees, same sphere and grid) and written as COG via gdal_translate with DEFLATE/PREDICTOR=3 compression. Last, scripts/patch-crs-names.py renames the CRS names in the file header in place, which makes the file faster to open; the CRS and the pixel values are unchanged.",
     "processing:software": {
       "GDAL": "3.12.2"
     },

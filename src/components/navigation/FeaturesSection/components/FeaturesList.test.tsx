@@ -3,30 +3,35 @@ import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { ViewerProvider } from 'utils/context/ViewerContext'
 import { FeaturesProvider, useFeaturesContext } from 'utils/context/FeaturesContext'
+import { MeasurementProvider, useMeasurementContext } from 'utils/context/MeasurementContext'
 import { InspectorProvider, useInspectorContext } from 'utils/context/InspectorContext'
 import type { Feature } from '../types'
 import { fakeStore, makeFeature, makeResults } from 'components/inspector/inspectorTestUtils'
 import { FeaturesList } from './FeaturesList'
+import { flyToFeature } from 'utils/featureUtils'
 
+vi.mock('utils/featureUtils', () => ({ flyToFeature: vi.fn() }))
 const dropState: { rowArrivals: Record<string, string> } = { rowArrivals: {} }
 vi.mock('utils/context/PointDropContext', () => ({ usePointDrop: () => dropState }))
 
 let inspector: ReturnType<typeof useInspectorContext>
 let features: ReturnType<typeof useFeaturesContext>
+let measurement: ReturnType<typeof useMeasurementContext>
 
 function Probe({ seed }: { seed: Feature[] }): null {
   features = useFeaturesContext()
   inspector = useInspectorContext()
+  measurement = useMeasurementContext()
   useEffect(() => { seed.forEach(features.addFeature) }, [])
   return null
 }
 
 function renderList(seed: Feature[], store = fakeStore()) {
   render(
-    <ViewerProvider><FeaturesProvider><InspectorProvider store={store}>
+    <ViewerProvider><FeaturesProvider><InspectorProvider store={store}><MeasurementProvider>
       <Probe seed={seed} />
       <FeaturesList />
-    </InspectorProvider></FeaturesProvider></ViewerProvider>
+    </MeasurementProvider></InspectorProvider></FeaturesProvider></ViewerProvider>
   )
   return store
 }
@@ -106,5 +111,51 @@ describe('FeaturesList', () => {
 
     await userEvent.click(within(rowOf('Hadley')).getByRole('button', { name: 'remove shape' }))
     expect(features.features).toHaveLength(0)
+  })
+
+  it('jumps to a feature, hides it, and keeps its name when a rename is canceled', async () => {
+    renderList([circle])
+    await userEvent.click(within(rowOf('Basin')).getByRole('button', { name: 'Jump to Feature' }))
+    expect(flyToFeature).toHaveBeenCalledExactlyOnceWith(null, expect.objectContaining({ id: 'c' }))
+
+    await userEvent.click(within(rowOf('Basin')).getByRole('button', { name: 'Feature Visibility' }))
+    expect(features.features[0].visible).toBe(false)
+
+    await userEvent.click(screen.getByText('Basin'))
+    await userEvent.type(screen.getByRole('textbox'), 'x{Escape}')
+    expect(features.features[0].name).toBe('Basin')
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
+  })
+
+  it('turns the edit mode of a shape on and off', async () => {
+    renderList([point, circle])
+    expect(within(rowOf('Apollo 15')).queryByRole('button', { name: 'Edit shape' })).not.toBeInTheDocument()
+
+    const edit = within(rowOf('Basin')).getByRole('button', { name: 'Edit shape' })
+    await userEvent.click(edit)
+    expect(features.editedFeatureId).toBe('c')
+    expect(edit).toHaveAttribute('aria-pressed', 'true')
+    await userEvent.click(edit)
+    expect(features.editedFeatureId).toBeNull()
+    expect(edit).toHaveAttribute('aria-pressed', 'false')
+  })
+
+  it('ends the measurement when editing starts', async () => {
+    renderList([circle])
+    act(() => measurement.toggleMeasurement())
+    await userEvent.click(within(rowOf('Basin')).getByRole('button', { name: 'Edit shape' }))
+    expect(measurement.isActive).toBe(false)
+    expect(features.editedFeatureId).toBe('c')
+  })
+
+  it('does not edit a hidden shape', () => {
+    renderList([circle])
+    const edit = within(rowOf('Basin')).getByRole('button', { name: 'Edit shape' })
+    act(() => features.toggleFeatureVisible('c'))
+    expect(edit).toBeDisabled()
+    act(() => features.toggleFeatureVisible('c'))
+    expect(edit).toBeEnabled()
+    act(() => features.toggleFeatureVisibility())
+    expect(edit).toBeDisabled()
   })
 })

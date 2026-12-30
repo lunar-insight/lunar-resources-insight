@@ -1,5 +1,7 @@
 import * as Cesium from 'cesium';
 import { DrawingServiceBase } from './DrawingServiceBase';
+import { GROUND_LINE_GRANULARITY, GroundLine } from './GroundLine';
+import { LineMaterial } from './LineMaterial';
 import { Feature } from 'components/navigation/FeaturesSection/types';
 import { generateFeatureName } from 'utils/context/FeaturesContext';
 
@@ -9,12 +11,11 @@ import { generateFeatureName } from 'utils/context/FeaturesContext';
  * and completion via right-click or double-click.
  */
 export class PolygonDrawingService extends DrawingServiceBase {
-  // Polygon drawing state
   private positions: Cesium.Cartesian3[] = [];
-  private polylineCollection: Cesium.PolylineCollection | null = null;
-  private outline: Cesium.Polyline | null = null;
-  private previewLine: Cesium.Polyline | null = null;
-  private closingLine: Cesium.Polyline | null = null;
+  // The edges between the points clicked, and the ones that close the polygon
+  // through the cursor.
+  private drawnEdges: GroundLine | null = null;
+  private closingEdges: GroundLine | null = null;
 
   /**
    * Handles a click event to add a point to the polygon.
@@ -29,47 +30,9 @@ export class PolygonDrawingService extends DrawingServiceBase {
    * @param screenPosition - The current mouse screen coordinates
    */
   handleMouseMove(screenPosition: Cesium.Cartesian2): void {
-    if (this.positions.length === 0 || !this.polylineCollection) return;
-
-    const cartesian = this.pickGlobePosition(screenPosition);
-
-    if (Cesium.defined(cartesian) && this.positions.length > 0) {
-      const lastPosition = this.positions[this.positions.length - 1];
-      const firstPosition = this.positions[0];
-
-      // Remove old preview line
-      if (this.previewLine) {
-        this.polylineCollection.remove(this.previewLine);
-      }
-
-      // Add new preview line from last point to cursor
-      this.previewLine = this.polylineCollection.add({
-        positions: (Cesium as any).PolylinePipeline.generateCartesianArc({
-          positions: [lastPosition, cartesian],
-        }),
-        width: 3,
-        material: Cesium.Material.fromType(Cesium.Material.ColorType, {
-          color: new Cesium.Color(0, 1, 1, 0.5), // Semi-transparent cyan
-        }),
-      });
-
-      // Update closing line to connect cursor back to first point (if 2+ points)
-      if (this.positions.length >= 2) {
-        if (this.closingLine) {
-          this.polylineCollection.remove(this.closingLine);
-        }
-
-        this.closingLine = this.polylineCollection.add({
-          positions: (Cesium as any).PolylinePipeline.generateCartesianArc({
-            positions: [cartesian, firstPosition],
-          }),
-          width: 3,
-          material: Cesium.Material.fromType(Cesium.Material.ColorType, {
-            color: new Cesium.Color(0, 1, 1, 0.5), // Semi-transparent cyan
-          }),
-        });
-      }
-    }
+    if (!this.closingEdges) return;
+    const cursor = this.pickGlobePosition(screenPosition);
+    if (cursor) this.closeThrough([cursor]);
   }
 
   /**
@@ -91,17 +54,10 @@ export class PolygonDrawingService extends DrawingServiceBase {
    */
   cancel(): void {
     if (!this.viewer) return;
-
-    // Remove polyline collection from primitives
-    if (this.polylineCollection) {
-      this.viewer.scene.primitives.remove(this.polylineCollection);
-      this.polylineCollection = null;
-      this.outline = null;
-      this.previewLine = null;
-      this.closingLine = null;
-    }
-
-    // Reset polygon state
+    this.drawnEdges?.remove();
+    this.closingEdges?.remove();
+    this.drawnEdges = null;
+    this.closingEdges = null;
     this.positions = [];
   }
 
@@ -132,59 +88,18 @@ export class PolygonDrawingService extends DrawingServiceBase {
       return;
     }
 
-    // Clone and add position to polygon
-    const clonedCartesian = Cesium.Cartesian3.clone(cartesian);
-    this.positions.push(clonedCartesian);
+    this.positions.push(Cesium.Cartesian3.clone(cartesian));
 
-    // Remove temp preview lines if they exist
-    if (this.previewLine && this.polylineCollection) {
-      this.polylineCollection.remove(this.previewLine);
-      this.previewLine = null;
-    }
-    if (this.closingLine && this.polylineCollection) {
-      this.polylineCollection.remove(this.closingLine);
-      this.closingLine = null;
-    }
+    this.drawnEdges ??= new GroundLine(this.viewer.scene);
+    this.closingEdges ??= new GroundLine(this.viewer.scene, Cesium.Color.CYAN.withAlpha(0.5));
+    this.drawnEdges.moveTo(this.positions);
+    this.closeThrough([]);
+  }
 
-    // Update or create polygon outline
-    if (this.outline) {
-      // Update existing outline with geodesic arcs
-      this.outline.positions = (Cesium as any).PolylinePipeline.generateCartesianArc({
-        positions: this.positions,
-      });
-    } else {
-      // Create polyline collection on first point
-      this.polylineCollection = new Cesium.PolylineCollection();
-      this.outline = this.polylineCollection.add({
-        positions: [],
-        width: 3,
-        material: Cesium.Material.fromType(Cesium.Material.ColorType, {
-          color: new Cesium.Color(0, 1, 1, 1.0), // Solid cyan
-        }),
-      });
-      this.viewer.scene.primitives.add(this.polylineCollection);
-    }
-
-    // Update closing line if we have 2+ points
-    if (this.positions.length >= 2 && this.polylineCollection) {
-      // Create/update line from last point back to first
-      const firstPosition = this.positions[0];
-      const lastPosition = this.positions[this.positions.length - 1];
-
-      if (this.closingLine) {
-        this.polylineCollection.remove(this.closingLine);
-      }
-
-      this.closingLine = this.polylineCollection.add({
-        positions: (Cesium as any).PolylinePipeline.generateCartesianArc({
-          positions: [lastPosition, firstPosition],
-        }),
-        width: 3,
-        material: Cesium.Material.fromType(Cesium.Material.ColorType, {
-          color: new Cesium.Color(0, 1, 1, 0.7), // Slightly transparent cyan
-        }),
-      });
-    }
+  /** Draws the edges from the last point back to the first, through the cursor when it has moved. */
+  private closeThrough(cursor: Cesium.Cartesian3[]): void {
+    const first = this.positions.length > 1 ? [this.positions[0]] : [];
+    this.closingEdges.moveTo([this.positions[this.positions.length - 1], ...cursor, ...first]);
   }
 
   /**
@@ -207,32 +122,23 @@ export class PolygonDrawingService extends DrawingServiceBase {
     // Generate feature name
     const name = generateFeatureName('polygon');
 
-    // Remove temp preview lines
-    if (this.previewLine && this.polylineCollection) {
-      this.polylineCollection.remove(this.previewLine);
-      this.previewLine = null;
-    }
-    if (this.closingLine && this.polylineCollection) {
-      this.polylineCollection.remove(this.closingLine);
-      this.closingLine = null;
-    }
-
-    // Remove polyline collection from primitives
-    if (this.polylineCollection) {
-      this.viewer.scene.primitives.remove(this.polylineCollection);
-      this.polylineCollection = null;
-      this.outline = null;
-    }
-
     // Create final entity with the confirmed positions
     const entity = this.viewer.entities.add({
       polygon: {
         hierarchy: new Cesium.PolygonHierarchy(this.positions),
         material: Cesium.Color.CYAN.withAlpha(0.5),
-        outline: true,
-        outlineColor: Cesium.Color.CYAN,
-        outlineWidth: 3,
         heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
+        show: this.showFeatures,
+      },
+      // The outline: Cesium draws none on a polygon clamped to the ground.
+      polyline: {
+        positions: [...this.positions, this.positions[0]],
+        width: 3,
+        material: new LineMaterial(Cesium.Color.CYAN),
+        arcType: Cesium.ArcType.GEODESIC,
+        clampToGround: true,
+        granularity: GROUND_LINE_GRANULARITY,
+        zIndex: 1,
         show: this.showFeatures,
       },
       label: {
@@ -270,7 +176,9 @@ export class PolygonDrawingService extends DrawingServiceBase {
       this.onFeatureCreated(feature);
     }
 
-    // Reset polygon state
-    this.positions = [];
+    this.drawnEdges.moveTo([...this.positions, this.positions[0]]);
+    this.drawnEdges.removeOnceReplaced();
+    this.drawnEdges = null;
+    this.cancel();
   }
 }

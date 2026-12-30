@@ -46,6 +46,8 @@ const DerivedIndices: React.FC = () => {
       className={styles.derivedIndices}
       layout="grid"
       selectionMode="multiple"
+      // Escape closes the menu and keeps the selection, which is the list of layers.
+      escapeKeyBehavior="none"
       selectedKeys={selectedKeys}
       onSelectionChange={handleSelectionChange}
       disabledKeys={DISABLED_INDEX_KEYS}

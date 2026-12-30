@@ -380,21 +380,6 @@ div.windowContent {
   }
 }
 
-// Shown on hover and focus, kept while pressed. Opacity, so it stays focusable.
-.mapToggle {
-  opacity: 0;
-
-  .datasetLine:hover &,
-  .datasetLine:focus-within &,
-  &[data-selected] {
-    opacity: 1;
-  }
-
-  @media (hover: none) {
-    opacity: 1;
-  }
-}
-
 .lineNoData .name,
 .lineNoData .value {
   color: var(--text-secondary);

@@ -136,7 +136,7 @@ export const DatasetLine = React.memo<DatasetLineProps>(({
   return (
     <div className={`${styles.datasetLine} ${hasValue ? '' : styles.lineNoData}`} data-line={line.id}>
       {chart && hasValue ? <ChartButton line={line} chart={chart} /> : isLine && <span className={styles.chartSlot} />}
-      {hasValue ? <ShowOnMapToggle line={line} file={result.file} className={styles.mapToggle} /> : <EmptySlot />}
+      {hasValue ? <ShowOnMapToggle line={line} file={result.file} /> : <EmptySlot />}
       <DatasetName line={line} />
       {graphic}
       <span className={styles.value}>{value}</span>

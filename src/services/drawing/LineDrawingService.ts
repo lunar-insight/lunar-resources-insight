@@ -1,5 +1,7 @@
 import * as Cesium from 'cesium';
 import { DrawingServiceBase } from './DrawingServiceBase';
+import { GROUND_LINE_GRANULARITY, GroundLine } from './GroundLine';
+import { LineMaterial } from './LineMaterial';
 import { Feature } from 'components/navigation/FeaturesSection/types';
 import { generateFeatureName } from 'utils/context/FeaturesContext';
 
@@ -9,11 +11,10 @@ import { generateFeatureName } from 'utils/context/FeaturesContext';
  * and completion via right-click or double-click.
  */
 export class LineDrawingService extends DrawingServiceBase {
-  // Line drawing state
   private positions: Cesium.Cartesian3[] = [];
-  private polylineCollection: Cesium.PolylineCollection | null = null;
-  private mainPolyline: Cesium.Polyline | null = null;
-  private tempPreviewLine: Cesium.Polyline | null = null;
+  // The segments between the points clicked, and the one that follows the cursor.
+  private drawnLine: GroundLine | null = null;
+  private cursorLine: GroundLine | null = null;
 
   /**
    * Handles a click event to add a point to the line.
@@ -28,29 +29,9 @@ export class LineDrawingService extends DrawingServiceBase {
    * @param screenPosition - The current mouse screen coordinates
    */
   handleMouseMove(screenPosition: Cesium.Cartesian2): void {
-    if (this.positions.length === 0 || !this.polylineCollection) return;
-
-    const cartesian = this.pickGlobePosition(screenPosition);
-
-    if (Cesium.defined(cartesian) && this.positions.length > 0) {
-      const lastPosition = this.positions[this.positions.length - 1];
-
-      // Remove old temp line
-      if (this.tempPreviewLine) {
-        this.polylineCollection.remove(this.tempPreviewLine);
-      }
-
-      // Add new temp preview line with arc positions
-      this.tempPreviewLine = this.polylineCollection.add({
-        positions: (Cesium as any).PolylinePipeline.generateCartesianArc({
-          positions: [lastPosition, cartesian],
-        }),
-        width: 3,
-        material: Cesium.Material.fromType(Cesium.Material.ColorType, {
-          color: new Cesium.Color(0, 1, 1, 0.5),
-        }),
-      });
-    }
+    if (!this.cursorLine) return;
+    const cursor = this.pickGlobePosition(screenPosition);
+    if (cursor) this.cursorLine.moveTo([this.positions[this.positions.length - 1], cursor]);
   }
 
   /**
@@ -72,16 +53,10 @@ export class LineDrawingService extends DrawingServiceBase {
    */
   cancel(): void {
     if (!this.viewer) return;
-
-    // Remove polyline collection from primitives
-    if (this.polylineCollection) {
-      this.viewer.scene.primitives.remove(this.polylineCollection);
-      this.polylineCollection = null;
-      this.mainPolyline = null;
-      this.tempPreviewLine = null;
-    }
-
-    // Reset line state
+    this.drawnLine?.remove();
+    this.cursorLine?.remove();
+    this.drawnLine = null;
+    this.cursorLine = null;
     this.positions = [];
   }
 
@@ -112,34 +87,12 @@ export class LineDrawingService extends DrawingServiceBase {
       return;
     }
 
-    // Clone and add position to line
-    const clonedCartesian = Cesium.Cartesian3.clone(cartesian);
-    this.positions.push(clonedCartesian);
+    this.positions.push(Cesium.Cartesian3.clone(cartesian));
 
-    // Remove temp preview line if it exists
-    if (this.tempPreviewLine && this.polylineCollection) {
-      this.polylineCollection.remove(this.tempPreviewLine);
-      this.tempPreviewLine = null;
-    }
-
-    // Update or create main polyline
-    if (this.mainPolyline) {
-      // Generate arc positions to follow globe curvature
-      this.mainPolyline.positions = (Cesium as any).PolylinePipeline.generateCartesianArc({
-        positions: this.positions,
-      });
-    } else {
-      // Create polyline collection on first point
-      this.polylineCollection = new Cesium.PolylineCollection();
-      this.mainPolyline = this.polylineCollection.add({
-        positions: [],
-        width: 3,
-        material: Cesium.Material.fromType(Cesium.Material.ColorType, {
-          color: new Cesium.Color(0, 1, 1, 1.0),
-        }),
-      });
-      this.viewer.scene.primitives.add(this.polylineCollection);
-    }
+    this.drawnLine ??= new GroundLine(this.viewer.scene);
+    this.cursorLine ??= new GroundLine(this.viewer.scene, Cesium.Color.CYAN.withAlpha(0.5));
+    this.drawnLine.moveTo(this.positions);
+    this.cursorLine.moveTo([]);
   }
 
   /**
@@ -162,27 +115,15 @@ export class LineDrawingService extends DrawingServiceBase {
     // Generate feature name
     const name = generateFeatureName('line');
 
-    // Remove temp preview line
-    if (this.tempPreviewLine && this.polylineCollection) {
-      this.polylineCollection.remove(this.tempPreviewLine);
-      this.tempPreviewLine = null;
-    }
-
-    // Remove polyline collection from primitives
-    if (this.polylineCollection) {
-      this.viewer.scene.primitives.remove(this.polylineCollection);
-      this.polylineCollection = null;
-      this.mainPolyline = null;
-    }
-
     // Create final entity with the confirmed positions
     const entity = this.viewer.entities.add({
       polyline: {
         positions: this.positions,
         width: 3,
-        material: Cesium.Color.CYAN,
+        material: new LineMaterial(Cesium.Color.CYAN),
         arcType: Cesium.ArcType.GEODESIC,
         clampToGround: true,
+        granularity: GROUND_LINE_GRANULARITY,
         show: this.showFeatures,
       },
       label: {
@@ -220,7 +161,8 @@ export class LineDrawingService extends DrawingServiceBase {
       this.onFeatureCreated(feature);
     }
 
-    // Reset line state
-    this.positions = [];
+    this.drawnLine.removeOnceReplaced();
+    this.drawnLine = null;
+    this.cancel();
   }
 }

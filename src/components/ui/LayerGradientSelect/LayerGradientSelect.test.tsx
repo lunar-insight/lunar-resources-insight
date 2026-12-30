@@ -2,7 +2,7 @@ import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
 const context = vi.hoisted(() => ({
-  updateStyle: vi.fn(),
+  updateColormap: vi.fn(),
   getLayerStyle: vi.fn(),
 }))
 
@@ -10,14 +10,10 @@ vi.mock('utils/context/LayerContext', () => ({
   useLayerContext: () => context,
 }))
 
-vi.mock('services/LayerStatsService', () => ({
-  layerStatsService: { getLayerStats: () => ({ min: 2, max: 40, loaded: true }) },
-}))
-
 import LayerGradientSelect from './LayerGradientSelect'
 
 beforeEach(() => {
-  context.updateStyle.mockClear()
+  context.updateColormap.mockClear()
   vi.stubGlobal('ResizeObserver', class {
     observe() {}
     unobserve() {}
@@ -37,25 +33,16 @@ describe('LayerGradientSelect', () => {
   })
 
   it('shows a stored style', () => {
-    context.getLayerStyle.mockReturnValue({ type: 'viridis', colors: [], min: 1, max: 2 })
+    context.getLayerStyle.mockReturnValue({ colormap: 'viridis' })
     render(<LayerGradientSelect layerId="feo" />)
     expect(shownValue()).toHaveTextContent(/viridis/i)
   })
 
-  it('updates the style on a change, keeping a stored range', async () => {
-    context.getLayerStyle.mockReturnValue({ type: 'gray', colors: [], min: 1, max: 2 })
+  it('changes the colors of its layer', async () => {
+    context.getLayerStyle.mockReturnValue({ colormap: 'gray' })
     render(<LayerGradientSelect layerId="feo" />)
     await userEvent.click(shownValue())
     await userEvent.click(screen.getByRole('option', { name: /viridis/i }))
-    expect(context.updateStyle).toHaveBeenCalledWith('feo', { type: 'viridis', colors: [], min: 1, max: 2 })
-    expect(shownValue()).toHaveTextContent(/viridis/i)
-  })
-
-  it('takes the range from the statistics without a stored one', async () => {
-    context.getLayerStyle.mockReturnValue(undefined)
-    render(<LayerGradientSelect layerId="feo" />)
-    await userEvent.click(shownValue())
-    await userEvent.click(screen.getByRole('option', { name: /viridis/i }))
-    expect(context.updateStyle).toHaveBeenCalledWith('feo', { type: 'viridis', colors: [], min: 2, max: 40 })
+    expect(context.updateColormap).toHaveBeenCalledWith('feo', 'viridis')
   })
 })

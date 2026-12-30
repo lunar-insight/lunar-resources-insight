@@ -5,6 +5,7 @@ export const tilerEndpoints = {
   tiles: `${mapServerUrl}/cog/tiles/MoonGeographicSphere/{z}/{x}/{y}`,
   tilejson: `${mapServerUrl}/cog/MoonGeographicSphere/tilejson.json`,
   stacPoint: `${mapServerUrl}/stac/point/{lon},{lat}`,
+  points: `${mapServerUrl}/points/{lon},{lat}`,
   info: `${mapServerUrl}/cog/info`,
   statistics: `${mapServerUrl}/cog/statistics`,
   bbox: `${mapServerUrl}/cog/bbox`,
@@ -12,12 +13,43 @@ export const tilerEndpoints = {
   colorMap: `${mapServerUrl}/colorMaps/{colormap}`
 };
 
+// The relief tiles, served by the proxy on the app's own address.
+export const terrainUrl = import.meta.env.VITE_TERRAIN_URL || '/terrain';
+
+/**
+ * The CRS of the global rasters, sent as `coord_crs`. The tiler parses a WKT
+ * without a PROJ database lookup; a code such as IAU:30100 costs one on every
+ * request (about 9 ms), and another on every move to a polar raster's CRS.
+ * It compares equal to the global rasters' CRS, so their points and shapes
+ * are read without a transform.
+ */
+export const MOON_GEOGRAPHIC_CRS =
+  'GEOGCS["Moon (2015) - Sphere - Ocentric",' +
+  'DATUM["Moon (2015) - Sphere",SPHEROID["Moon (2015) - Sphere",1737400,0]],' +
+  'PRIMEM["Reference Meridian",0],' +
+  'UNIT["degree",0.0174532925199433,AUTHORITY["EPSG","9122"]],' +
+  'AXIS["Latitude",NORTH],AXIS["Longitude",EAST]]';
+
 // The point index, a STAC item holding every raster as an asset, read by the
 // tiler from its own mount. scripts/generate-point-index.mjs writes it.
 export const pointIndexItemPath = `${workspacePath}/index/point-index.json`;
 
 // The asset keys that item holds, served by the proxy from the same directory.
 export const pointIndexAssetsUrl = `${mapServerUrl}/point-index/assets.json`;
+
+/** The values of a small raster, a file the same script writes next to that list. */
+export function pointIndexValuesUrl(assetKey: string): string {
+  return `${mapServerUrl}/point-index/values/${encodeURIComponent(assetKey)}.f32.gz`;
+}
+
+// The whole file statistics of every raster, served from that directory too.
+// scripts/generate-statistics.mjs writes it.
+export const storedStatisticsUrl = `${mapServerUrl}/point-index/statistics.json`;
+
+const STORED_STATISTICS_TIMEOUT_MS = 5000;
+
+// Same request as scripts/read-raster-statistics.py, so both give the same statistics.
+const STATISTICS_QUERY = 'bidx=1&p=2&p=15&p=85&p=95&p=98';
 
 if (mapServerUrl === undefined) {
   throw new Error('VITE_SERVER_URL is not defined in environment variables.');
@@ -128,13 +160,34 @@ export function buildCogTileUrl(filename: string, options: {
 }
 
 
-// TODO check if saved cache on app start
-export async function fetchCogInfo(filename: string): Promise<{
+export interface CogInfo {
   bounds: number[];
   crs?: string;
   width: number;
   height: number;
-}> {
+}
+
+const infoByFile = new Map<string, Promise<CogInfo>>();
+
+/** A file's bounds, CRS and size, requested once per file. A failed request is forgotten. */
+export function fetchCogInfo(filename: string): Promise<CogInfo> {
+  let request = infoByFile.get(filename);
+  if (!request) {
+    request = requestCogInfo(filename).catch(error => {
+      infoByFile.delete(filename);
+      throw error;
+    });
+    infoByFile.set(filename, request);
+  }
+  return request;
+}
+
+/** Test hook: forgets the stored file information. */
+export function resetCogInfoCache(): void {
+  infoByFile.clear();
+}
+
+async function requestCogInfo(filename: string): Promise<CogInfo> {
   const fileUrl = `${workspacePath}/${filename}`;
   const encodedFileUrl = safeEncodeURI(fileUrl);
   const url = `${tilerEndpoints.info}?url=${encodedFileUrl}`;
@@ -178,10 +231,20 @@ export async function fetchLayerBounds(filename: string, stacPath?: string): Pro
   return [-180, -90, 180, 90];
 }
 
+/** The tiler's statistics stored for each raster, by filename. Rejects when the file is missing or slow to answer. */
+export async function fetchStoredStatistics(): Promise<Record<string, CogStatistics>> {
+  const response = await fetch(storedStatisticsUrl, { signal: AbortSignal.timeout(STORED_STATISTICS_TIMEOUT_MS) });
+  if (!response.ok) throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+
+  const { files } = await response.json();
+  if (!files) throw new Error(`No files in ${storedStatisticsUrl}`);
+  return files;
+}
+
 export async function fetchCogStatistics(filename: string): Promise<CogStatistics> {
   const fileUrl = `${workspacePath}/${filename}`;
   const encodedFileUrl = safeEncodeURI(fileUrl);
-  const url = `${tilerEndpoints.statistics}?url=${encodedFileUrl}&bidx=1&p=2&p=15&p=85&p=95&p=98`;
+  const url = `${tilerEndpoints.statistics}?url=${encodedFileUrl}&${STATISTICS_QUERY}`;
 
   try {
     const response = await fetch(url);
@@ -274,6 +337,15 @@ export function getBatchedPointValueUrl(assetKeys: string[], lon: number, lat: n
   return url;
 }
 
+/**
+ * Builds the URL for reading several rasters at one coordinate from the point service
+ * (point-service/), which holds the polar and large rasters. Always in the global
+ * rasters' CRS.
+ */
+export function getPointServiceUrl(assetKeys: string[], lon: number, lat: number): string {
+  const url = tilerEndpoints.points.replace('{lon}', lon.toString()).replace('{lat}', lat.toString());
+  return `${url}?${assetKeys.map(key => `assets=${encodeURIComponent(key)}`).join('&')}`;
+}
 
 export function buildCustomColormapUrl(filename: string, colors: string[], values: number[]) {
   // Format expected by TiTiler: colormap=[(0, 0, 0), (255, 255, 255), etc]

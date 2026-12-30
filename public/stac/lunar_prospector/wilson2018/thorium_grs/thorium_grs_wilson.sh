@@ -57,6 +57,9 @@ gdal_translate \
   -co "OVERVIEWS=AUTO" \
   "$TMP_ASC" "$OUT_COG"
 
+# GDAL writes CRS names that are slow to open: rename them in place.
+python3 "$(dirname "$0")/../../../../../scripts/patch-crs-names.py" "$OUT_COG"
+
 # ── Step 4 – Remove intermediate file ───────────────────────────────────────
 rm "$TMP_ASC"
 

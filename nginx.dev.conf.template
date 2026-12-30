@@ -43,8 +43,25 @@ init_by_lua_block {
     end
 }
 
+# The point service, looked up by Docker's DNS in the background. The app starts and
+# runs without it, and finds it again at another address.
+resolver 127.0.0.11 valid=5s ipv6=off;
+resolver_timeout 1s;
+upstream point_service {
+    zone point_service 64k;
+    server point-service:8080 resolve;
+    keepalive 8;
+}
+
 server {
-    listen 5173;
+    listen 5173 ssl;
+    http2 on;
+    # Made by the certificate service of docker-compose.yml.
+    ssl_certificate     /etc/nginx/tls/certificate.pem;
+    ssl_certificate_key /etc/nginx/tls/key.pem;
+    # An http:// address on this port. Temporary, so the browser does not keep the
+    # redirect for another project on the same port.
+    error_page 497 =307 https://localhost:5173$request_uri;
     server_tokens off;
 
     # Inherited only by locations that set no header of their own, so every location
@@ -93,6 +110,16 @@ server {
         header_filter_by_lua_block { sanitize_upstream_headers() }
     }
 
+    # Scanner values of the polar and large rasters. The service names no file in its
+    # answers, so its errors pass through. When it is missing the answer comes at once.
+    location ^~ /points/ {
+        proxy_pass            http://point_service;
+        proxy_http_version    1.1;
+        proxy_set_header      Connection "";
+        proxy_connect_timeout 200ms;
+        proxy_read_timeout    5s;
+    }
+
     # Asset keys the point index holds, from a read-only mount of the directory
     # scripts/generate-point-index.mjs writes. The index itself is not served:
     # it names paths inside the tiler container and the browser never reads it.
@@ -100,6 +127,31 @@ server {
         alias /srv/point-index/assets.json;
         default_type application/json;
         # The keys change whenever the data directory does.
+        add_header Cache-Control "no-cache" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header Referrer-Policy "no-referrer" always;
+    }
+
+    # Whole file statistics of every raster, written to the same directory by
+    # scripts/generate-statistics.mjs.
+    location = /point-index/statistics.json {
+        alias /srv/point-index/statistics.json;
+        default_type application/json;
+        # A regenerated file keeps its name. An unchanged one costs a 304.
+        add_header Cache-Control "no-cache" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header Referrer-Policy "no-referrer" always;
+    }
+
+    # Values of the small rasters, from the same directory. The files are stored
+    # compressed and the browser decompresses them.
+    location ^~ /point-index/values/ {
+        alias /srv/point-index/values/;
+        types {}
+        default_type application/octet-stream;
+        # Without "always": an error body is not compressed.
+        add_header Content-Encoding "gzip";
+        # A regenerated file keeps its name. An unchanged one costs a 304.
         add_header Cache-Control "no-cache" always;
         add_header X-Content-Type-Options "nosniff" always;
         add_header Referrer-Policy "no-referrer" always;
@@ -118,10 +170,11 @@ server {
         proxy_cache_bypass $skip_cache;
         proxy_no_cache     $skip_cache;
         proxy_cache_key    $request_uri;
-        # Held for a day rather than indefinitely so a regenerated COG appears
-        # without a manual purge. Clear early with the worker user, which owns
-        # the cache directory, since the container drops CAP_DAC_OVERRIDE:
-        #   docker exec -u nobody <proxy> rm -rf /var/cache/nginx/tiler/*
+        # Held for a day, so a regenerated COG appears without a manual purge.
+        # scripts/update-rasters.mjs clears it early, as the worker user, which owns
+        # the cache directory, since the container drops CAP_DAC_OVERRIDE. The shell
+        # in the container expands the *:
+        #   docker compose exec -u nobody proxy sh -c 'rm -rf /var/cache/nginx/tiler/*'
         proxy_cache_valid  200 1d;
         proxy_cache_valid  404 1m;
         # Collapses concurrent identical requests into one upstream call.
@@ -173,6 +226,23 @@ server {
         return 404 '{"error":"no data at this location"}';
     }
 
+    # Cesium terrain (quantized mesh), from a read-only mount of the terrain directory
+    # at /srv/static/terrain, as in production.
+    location ^~ /terrain/ {
+        root /srv/static;
+        default_type application/octet-stream;
+        # Without "always": a missing tile is not cached.
+        add_header Cache-Control "public, max-age=31536000";
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header Referrer-Policy "no-referrer" always;
+
+        location ~ \.json$ {
+            add_header Cache-Control "public, max-age=300";
+            add_header X-Content-Type-Options "nosniff" always;
+            add_header Referrer-Policy "no-referrer" always;
+        }
+    }
+
     location / {
         proxy_pass http://dev:5173;
         proxy_http_version 1.1;
@@ -180,22 +250,11 @@ server {
         proxy_set_header Connection "upgrade";
         proxy_set_header Host $host;
         proxy_buffering off;
-        add_header Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'self' ws://localhost:5173 http://localhost:${TERRAIN_PORT}; worker-src 'self' blob:; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'; frame-ancestors 'none';" always;
+        add_header Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'self'; worker-src 'self' blob:; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'; frame-ancestors 'none';" always;
         add_header X-Content-Type-Options "nosniff" always;
         add_header Referrer-Policy "no-referrer" always;
     }
 
     # No-op when file is absent; populated by docker-compose.titiler-ui.yml
     include /etc/nginx/conf.d/titiler-ui*.conf;
-}
-
-server {
-    listen ${TERRAIN_PORT};
-    server_tokens off;
-    add_header X-Content-Type-Options "nosniff" always;
-
-    location / {
-        proxy_pass http://terrain:${TERRAIN_PORT};
-        proxy_set_header Host $host;
-    }
 }

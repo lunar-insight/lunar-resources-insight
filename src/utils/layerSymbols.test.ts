@@ -47,4 +47,12 @@ describe('layerSymbol and layerSymbolName', () => {
     expect([layerSymbol('x', element), layerSymbolName('x', element)]).toEqual(['Al', 'Aluminium'])
     expect([layerSymbol('bare', bare), layerSymbolName('bare', bare)]).toEqual(['bare', 'bare'])
   })
+
+  it('name an unknown compound or mineral after its key', () => {
+    const compound = { filename: '', category: 'compound' as const, compound: 'xyz' }
+    const mineral = { filename: '', category: 'mineral' as const, mineral: 'garnet' }
+
+    expect([layerSymbol('x', compound), layerSymbolName('x', compound)]).toEqual(['XYZ', 'xyz'])
+    expect([layerSymbol('x', mineral), layerSymbolName('x', mineral)]).toEqual(['gar', 'garnet'])
+  })
 })

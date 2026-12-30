@@ -17,6 +17,8 @@ interface ElementDatasetPickerProps {
   style?: React.CSSProperties;
 }
 
+// Lies on the box of a bar's symbol, drawn by the chart. A second box behind it
+// marks that the bar has several datasets.
 export const ElementDatasetPicker: React.FC<ElementDatasetPickerProps> = ({
   symbolLabel,
   candidates,
@@ -31,7 +33,9 @@ export const ElementDatasetPicker: React.FC<ElementDatasetPickerProps> = ({
       <DialogTrigger>
         <TooltipTrigger>
           <Button className={styles.trigger} aria-label={`${symbolLabel}: choose which dataset feeds this bar`}>
-            <span className="material-symbols-outlined">layers</span>
+            <svg className={styles.mark} viewBox="0 0 36 36" aria-hidden="true">
+              <path d="M10 4.2 V2 H34 V26 H31.8" />
+            </svg>
           </Button>
           <ButtonTooltip placement="top">
             {`${symbolLabel}: ${active.label} (1 of ${candidates.length} datasets). Click to change.`}

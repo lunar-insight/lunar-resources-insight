@@ -1,5 +1,6 @@
 $scroll-bar-handler-width: 1.75rem;
 $heading-item-min-height: 3rem;
+$row-padding-right: 0.7rem;
 
 .gridListLayerComponent {
   width: auto;
@@ -10,6 +11,12 @@ $heading-item-min-height: 3rem;
   position: relative;
   overflow-y: auto;
   overflow-x: hidden;
+}
+
+// An open list of maps refuses the drop of an entry and hides it from this list, so
+// it lets the pointer through while an entry is dragged.
+.gridListLayerComponent > :global(.react-aria-GridList):has(> [data-dragging]) :global([data-map-list]) {
+  pointer-events: none;
 }
 
 .disclosureWrapper {
@@ -49,7 +56,6 @@ $heading-item-min-height: 3rem;
   grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
   flex-grow: 1;
-  padding-right: 0.7rem;
   position: relative;
   overflow: hidden; // For keeping shadow inside
 
@@ -161,6 +167,8 @@ $heading-item-min-height: 3rem;
   height: auto;
   flex: 1;
   min-height: $heading-item-min-height;
+  // On the header only: an open panel reaches the right edge of the row.
+  padding-right: $row-padding-right;
   position: relative;
 
   :global(.react-aria-Heading) {
@@ -191,7 +199,8 @@ $heading-item-min-height: 3rem;
   justify-content: center;
   flex-grow: 1;
   flex-shrink: 1;
-  min-width: 8rem;
+  // The title gives way first, so the remove button stays clear of the scrollbar.
+  min-width: 0;
   padding-left: 0.25rem;
   overflow: hidden;
 }
@@ -215,23 +224,6 @@ $heading-item-min-height: 3rem;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.roleIcon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  width: 1.4rem;
-  height: 1.4rem;
-  border-radius: 50%;
-  border: 1px solid var(--role-color);
-  background: transparent;
-  color: var(--role-color);
-
-  i {
-    font-size: 0.95rem;
-  }
 }
 
 .gridListItemHeaderAccordionHeader {
@@ -305,7 +297,16 @@ $heading-item-min-height: 3rem;
 .gridListItemAccordionContentWrapperMain {
   padding-top: 0.75rem;
   padding-bottom: 0.75rem;
-  padding-right: 1.5rem;
+  // The content ends in line with the remove button of the header.
+  padding-right: $row-padding-right;
   height: auto;
   width: auto;
+
+  // The sliders span the panel; elsewhere they keep their own width.
+  :global(.color-ramp-slider-wrapper),
+  :global(.react-aria-Slider),
+  :global(.react-aria-Slider[data-orientation=horizontal]) {
+    max-width: none;
+    width: 100%;
+  }
 }

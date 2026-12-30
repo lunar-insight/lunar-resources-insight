@@ -32,6 +32,9 @@ gdal_translate \
   thorium_scaled.tif \
   thorium5d_COG.tif
 
+# GDAL writes CRS names that are slow to open: rename them in place.
+python3 "$(dirname "$0")/../../../../../../scripts/patch-crs-names.py" thorium5d_COG.tif
+
 # Step 3 - Remove intermediate file
 rm thorium_scaled.tif
 

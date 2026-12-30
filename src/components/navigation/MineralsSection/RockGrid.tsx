@@ -19,6 +19,8 @@ export const RockGrid: React.FC<RockGridProps> = ({
       className={styles.rockGrid}
       layout="grid"
       selectionMode="multiple"
+      // Escape closes the menu and keeps the selection, which is the list of layers.
+      escapeKeyBehavior="none"
       selectedKeys={selectedRocks}
       onSelectionChange={onSelectionChange}
       disabledKeys={disabledRocks}

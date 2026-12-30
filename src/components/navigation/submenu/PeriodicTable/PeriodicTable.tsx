@@ -147,6 +147,8 @@ const PeriodicTable: React.FC<PeriodicTableProps> = ({ onElementSelect, selected
         layout="grid"
         items={ALL_ELEMENTS}
         selectionMode="multiple"
+        // Escape closes the menu and keeps the selection, which is the list of layers.
+        escapeKeyBehavior="none"
         className={styles.grid}
         disabledKeys={DISABLED_KEYS}
         selectedKeys={selectedKeys}

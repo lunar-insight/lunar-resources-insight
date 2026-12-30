@@ -45,6 +45,23 @@
   const featuresContext = () => contextValue(v => Array.isArray(v.features) && v.addFeature);
   window.features = () => featuresContext()?.features ?? [];
   window.inspectorStore = () => contextValue(v => typeof v.store?.get === 'function' && typeof v.store?.sync === 'function')?.store;
+  /** The state of Layer Management and its actions. */
+  window.layers = () => contextValue(v => Array.isArray(v.selectedLayers) && v.addLayer);
+  /** The tiler's layers on the globe, the top one first. */
+  window.globeLayers = () => {
+    const { imageryLayers } = viewer();
+    const list = [];
+    for (let i = imageryLayers.length - 1; i >= 0; i--) {
+      const { show, alpha, imageryProvider } = imageryLayers.get(i);
+      const query = new URLSearchParams(imageryProvider?.url?.split('?')[1]);
+      if (!query.has('url')) continue;
+      list.push({
+        file: query.get('url').split('/').pop(), show, alpha,
+        colormap: query.get('colormap_name') ?? 'gray', rescale: query.get('rescale'), filtered: query.has('expression'),
+      });
+    }
+    return JSON.stringify(list);
+  };
   window.results = id => inspectorStore()?.get(id);
   /** Waits until a feature's Inspector results are ready; returns their status. */
   window.waitReady = async (id, timeoutMs = 120000) => {

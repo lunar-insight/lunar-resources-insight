@@ -10,3 +10,5 @@ settings.local.json
 mockups
 docs/local-only
 src/scratch/
+dev-certificate/
+*.pem

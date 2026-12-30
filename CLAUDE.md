@@ -43,7 +43,9 @@ Code added or changed is covered by tests at 100% of statements, branches, funct
 No npm package code runs on the host. Do not run `npm`, `npx`, `pnpm`, `yarn`, `vite`,
 `vitest` or anything under `node_modules` on the host, in any form; `.claude/settings.json`
 denies the common ones. Node on the host runs only scripts that use Node built-ins:
-`scripts/firefox-bidi/drive.mjs`, `scripts/generate-point-index.mjs`, `scripts/lockdiff.cjs`.
+`scripts/firefox-bidi/drive.mjs`, `scripts/lockdiff.cjs`, `scripts/update-rasters.mjs` and
+the three it runs (`generate-point-index.mjs`, `generate-statistics.mjs`,
+`check-point-service.mjs`), the check scripts and their tests.
 
 - Tests: `docker compose run --rm test`, or `docker compose run --rm test run <file>`.
   Both this and `docker compose up` start with `launch-check`; when it stops a launch,

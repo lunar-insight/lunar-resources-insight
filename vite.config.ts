@@ -86,8 +86,13 @@ export default defineConfig(({ mode }) => ({
   server: {
     host: '127.0.0.1',
     open: true,
+    // Polling detects saved files on the Windows bind mounts. At the default
+    // intervals (100 ms, 300 ms for binary files) it delays Vite's own file reads,
+    // and large images such as the skybox take over a minute to load.
     watch: {
       usePolling: true,
+      interval: 1000,
+      binaryInterval: 3000,
     },
   },
   test: {
@@ -96,6 +101,8 @@ export default defineConfig(({ mode }) => ({
     // App tests only; scripts/tests runs with node --test.
     include: ['src/**/*.{test,spec}.?(c|m)[jt]s?(x)'],
     setupFiles: ['./src/setupTests.ts'],
+    // Each run starts in a new container, so a module cache on disk is never reused.
+    fsModuleCache: false,
     // Runs with --coverage. The test container is read-only apart from /tmp, so
     // the report prints to the terminal.
     coverage: {
@@ -103,8 +110,8 @@ export default defineConfig(({ mode }) => ({
       reportsDirectory: '/tmp/coverage',
       reporter: ['text'],
       include: ['src/**/*.{ts,tsx}'],
-      exclude: ['src/**/*.{test,spec}.?(c|m)[jt]s?(x)', 'src/**/*TestUtils.tsx', 'src/setupTests.ts', 'src/scratch/**', 'src/**/*.d.ts'],
-      // The mini viewer stays fully covered, file by file.
+      exclude: ['src/**/*.{test,spec}.?(c|m)[jt]s?(x)', 'src/**/*TestUtils.{ts,tsx}', 'src/setupTests.ts', 'src/scratch/**', 'src/**/*.d.ts'],
+      // These files stay fully covered, file by file.
       thresholds: {
         'src/services/inspector/featureGeometry.ts': { 100: true },
         'src/services/inspector/inspectorRequests.ts': { 100: true },
@@ -119,6 +126,46 @@ export default defineConfig(({ mode }) => ({
         'src/components/inspector/ShowOnMap/**': { 100: true },
         'src/components/inspector/MiniViewer/**': { 100: true },
         'src/components/inspector/InspectorWindow/**': { 100: true },
+        'src/utils/layerEntries.ts': { 100: true },
+        'src/utils/layerState.ts': { 100: true },
+        'src/utils/context/LayerContext.tsx': { 100: true },
+        'src/services/GlobeLayers.ts': { 100: true },
+        'src/components/viewer/CompassWidget/CompassWidget.tsx': { 100: true },
+        'src/components/viewer/CesiumComponent/skyBox.ts': { 100: true },
+        'src/utils/requestRenders.ts': { 100: true },
+        'src/services/pointGrids.ts': { 100: true },
+        'src/services/PointValueService.ts': { 100: true },
+        'src/utils/layerSymbols.ts': { 100: true },
+        'src/components/navigation/ChemistrySection/ChemistrySection.tsx': { 100: true },
+        'src/components/viewer/ResourceBarsVisualizer/ResourceBarsVisualizer.tsx': { 100: true },
+        'src/components/viewer/DerivedIndexVisualizer/DerivedIndexVisualizer.tsx': { 100: true },
+        'src/components/layout/Slider/**': { 100: true },
+        'src/components/layout/Checkbox/RangeFilterCheckbox/**': { 100: true },
+        'src/components/layout/Checkbox/GradientLockCheckbox/**': { 100: true },
+        'src/components/layout/EntryMaps/**': { 100: true },
+        'src/components/layout/Sidebar/Sidebar.tsx': { 100: true },
+        'src/components/ui/VariantSelector/VariantSelector.tsx': { 100: true },
+        'src/components/ui/ElementDatasetPicker/**': { 100: true },
+        'src/components/navigation/submenu/Compound/Compound.tsx': { 100: true },
+        'src/components/navigation/MineralsSection/MineralsSection.tsx': { 100: true },
+        'src/components/navigation/MineralsSection/MineralGrid.tsx': { 100: true },
+        'src/components/navigation/MineralsSection/RockGrid.tsx': { 100: true },
+        'src/components/navigation/submenu/DerivedIndices/DerivedIndices.tsx': { 100: true },
+        'src/utils/mapLines.ts': { 100: true },
+        'src/hooks/useStacItems.ts': { 100: true },
+        'src/services/LineVertexEditingService.ts': { 100: true },
+        'src/services/ShapeMoveService.ts': { 100: true },
+        'src/services/drawing/GroundLine.ts': { 100: true },
+        'src/services/drawing/LineDrawingService.ts': { 100: true },
+        'src/services/drawing/PolygonDrawingService.ts': { 100: true },
+        'src/services/drawing/LineMaterial.ts': { 100: true },
+        'src/utils/lunarTerrainBounds.ts': { 100: true },
+        'src/utils/globeRotation.ts': { 100: true },
+        'src/utils/featureUtils.ts': { 100: true },
+        'src/services/drawing/DrawingUtils.ts': { 100: true },
+        'src/components/navigation/FeaturesSection/FeaturesSection.tsx': { 100: true },
+        'src/components/navigation/FeaturesSection/components/FeatureEditButton.tsx': { 100: true },
+        'src/components/navigation/FeaturesSection/components/FeaturesList.tsx': { 100: true },
       },
     },
     // The Inspector window tests take about 2 s alone and over 5 s (the default)
@@ -128,7 +175,7 @@ export default defineConfig(({ mode }) => ({
     env: {
       VITE_SERVER_URL: '',
       VITE_WORKSPACE_PATH: '/data',
-      VITE_TERRAIN_URL: 'http://localhost:3001',
+      VITE_TERRAIN_URL: '/terrain',
     },
   },
 }))

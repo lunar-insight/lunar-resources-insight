@@ -1,17 +1,36 @@
 import React, { useState, useCallback, useRef, useEffect } from 'react'
 import {
   getBatchedPointValueUrl,
+  getPointServiceUrl,
   layersConfig,
+  MOON_GEOGRAPHIC_CRS,
   pointIndexAssetKey,
   pointIndexAssetsUrl,
 } from '../geoConfigExporter';
 import * as Cesium from 'cesium';
 import { ScanIndicator } from '../components/viewer/ScanIndicator/ScanIndicator';
 import { pickGround } from '../utils/pickGround';
-import { tree } from 'd3';
+import { PointGrids } from './pointGrids';
 
 // A 404 names an asset the index does not hold. A retry returns the same.
 class UnknownAssetError extends Error {}
+
+// Null is no data. An asset that could not be read is absent.
+type AssetValues = Map<string, number | null>;
+type AnswerReader = (data: any) => AssetValues;
+
+const numberOrNull = (value: unknown) => (typeof value === 'number' ? value : null);
+
+const readPointServiceAnswer: AnswerReader = data =>
+  new Map(Object.entries(data.values).map(([assetKey, value]) => [assetKey, numberOrNull(value)]));
+
+// The tiler returns the asset name in `band_descriptions`, and b1, b2 and so on
+// in `band_names`. The fallback covers rio-tiler versions that put the asset
+// name in `band_names`.
+const readTilerAnswer: AnswerReader = data => {
+  const bandNames: string[] = data.band_descriptions ?? data.band_names;
+  return new Map(bandNames.map((name, index) => [name, numberOrNull(data.values[index])]));
+};
 
 export interface PointValueCallbackData {
   values: {[layerId: string]: number};
@@ -30,17 +49,25 @@ export class PointValueService {
   private isMouseTrackingEnabled: boolean = true;
   private isLeftButtonDown: boolean = false;
   private lastFetchTime: number = 0;
-  private fetchThrottleMs: number = 100; // in ms, between requests. Can be 16, 33, 50-100
+  // Least time between two readings sent for the cursor.
+  private readonly minSendIntervalMs: number = 100;
   private pendingFetch: NodeJS.Timeout | null = null;
-  // Aborts the batch still running for a previous cursor position when a newer
-  // batch starts, so the fresh position is not queued behind stale requests.
+  // Set while a reading runs. At most one runs at a time: the tiler goes on
+  // computing an aborted request, so aborting on every move would queue them.
   private inFlightAbort: AbortController | null = null;
+  // The cursor moved while a reading ran, so another follows its answer.
+  private readingQueued: boolean = false;
+  // Ends the wait of each request about to be sent again.
+  private retryWaits: Set<() => void> = new Set();
   // Coordinates of the last batch that resolved with every layer answering.
   // Picking is deterministic for a given screen pixel, camera and terrain, so
   // exact equality skips repeat requests for a point already sampled.
   private lastResolvedPosition: { lon: number; lat: number } | null = null;
   private readonly maxFetchAttempts: number = 2;
   private readonly retryDelayMs: number = 150;
+  // Past this, a request counts as failed. It leaves room for a slow but valid
+  // reading: at new places on a hard drive, some take 3 s while tiles load.
+  private readonly requestTimeoutMs: number = 5000;
   private scanIndicator: ScanIndicator = new ScanIndicator();
   private callbacks: Array<(data: PointValueCallbackData) => void> = [];
   private layerBounds: Map<string, Cesium.Rectangle> = new Map();
@@ -49,6 +76,11 @@ export class PointValueService {
   // be absent and every selected layer is requested.
   private indexAssetKeys: Set<string> | null = null;
   private indexAssetKeysRequest: Promise<void> | null = null;
+  // The polar and large rasters, read by the point service. The tiler reads the
+  // others, and every raster while the list is not loaded.
+  private pointServiceKeys: Set<string> = new Set();
+  // Values of the small rasters, read without the tiler once loaded.
+  private pointGrids: PointGrids = new PointGrids();
   // While set, the scanner reads this spot, not the cursor's, whether or
   // not mouse tracking is enabled.
   private heldPosition: { lon: number; lat: number } | null = null;
@@ -64,15 +96,19 @@ export class PointValueService {
 
   setSelectedLayers(layers: string[]) {
     this.selectedLayers = layers;
+    this.loadPointGrids(layers);
     // The new selection has no values yet, so the current point needs sampling
     // again even though it was already resolved for the previous selection.
     this.lastResolvedPosition = null;
+    // A running reading answers for the previous selection.
+    this.abortInFlight();
+    this.clearPendingFetch();
 
     // Opening a window changes the selection while the cursor is stationary.
     // Nothing else dispatches until the next mouse event.
     const hasPosition = this.heldPosition !== null || (this.isMouseTrackingEnabled && this.currentMousePosition !== null);
     if (layers.length > 0 && this.isActive && hasPosition) {
-      this.throttledFetchPointValues();
+      this.executeFetch();
     }
   }
 
@@ -95,6 +131,7 @@ export class PointValueService {
       lat: Cesium.Math.toDegrees(cartographic.latitude),
     };
     this.lastResolvedPosition = null;
+    this.abortInFlight();
     this.clearPendingFetch();
 
     if (this.isActive) {
@@ -119,7 +156,7 @@ export class PointValueService {
       this.notifyValuesUpdate({}, true);
     } else if (this.currentMousePosition) {
       this.scanIndicator.updatePosition(this.currentMousePosition);
-      this.throttledFetchPointValues();
+      this.executeFetch();
     } else {
       this.scanIndicator.hide();
     }
@@ -186,34 +223,32 @@ export class PointValueService {
         if (this.heldPosition) return;
         this.scanIndicator.updatePosition(event.endPosition);
 
-        this.throttledFetchPointValues();
+        this.requestReading();
       }
     }, Cesium.ScreenSpaceEventType.MOUSE_MOVE);
   }
-  
-  private throttledFetchPointValues() {
-    const now = Date.now();
-    const timeSinceLastFetch = now - this.lastFetchTime;
 
-    if (this.pendingFetch) {
-      clearTimeout(this.pendingFetch);
-      this.pendingFetch = null;
+  // Reads at the cursor once the running reading has answered and the send
+  // interval has passed. The position is taken when the reading is sent, so
+  // moves made while waiting collapse into one reading.
+  private requestReading() {
+    if (this.inFlightAbort) {
+      this.readingQueued = true;
+      this.retryWaits.forEach(end => end());
+      return;
     }
+    if (this.pendingFetch) return;
 
-    // A batch already running for an older position does not block this one.
-    // executeFetch aborts it, so the throttle interval is the only thing
-    // pacing requests.
-    if (timeSinceLastFetch >= this.fetchThrottleMs) {
+    const delay = this.lastFetchTime + this.minSendIntervalMs - Date.now();
+    if (delay <= 0) {
       this.executeFetch();
-    } else {
-      const delay = Math.max(this.fetchThrottleMs - timeSinceLastFetch, 10);
-      this.pendingFetch = setTimeout(() => {
-        this.pendingFetch = null;
-        if (this.isActive && this.canSample()) {
-          this.throttledFetchPointValues();
-        }
-      }, delay);
+      return;
     }
+    // Every action that stops sampling clears this timer.
+    this.pendingFetch = setTimeout(() => {
+      this.pendingFetch = null;
+      this.executeFetch();
+    }, delay);
   }
 
   private executeFetch() {
@@ -224,6 +259,7 @@ export class PointValueService {
   private abortInFlight() {
     this.inFlightAbort?.abort();
     this.inFlightAbort = null;
+    this.readingQueued = false;
   }
 
   disableMouseTracking() {
@@ -234,11 +270,7 @@ export class PointValueService {
       this.scanIndicator.hide();
       this.notifyValuesUpdate({}, true);
       this.abortInFlight();
-
-      if (this.pendingFetch) {
-        clearTimeout(this.pendingFetch);
-        this.pendingFetch = null;
-      }
+      this.clearPendingFetch();
     }
   }
 
@@ -257,7 +289,7 @@ export class PointValueService {
     this.lastResolvedPosition = null;
     if (this.currentMousePosition && this.isActive) {
       this.scanIndicator.updatePosition(this.currentMousePosition);
-      this.throttledFetchPointValues(); // Immediate fetch on recovery
+      this.requestReading();
     }
   }
       
@@ -272,6 +304,9 @@ export class PointValueService {
       })
       .then(data => {
         this.indexAssetKeys = new Set<string>(data?.assets ?? []);
+        this.pointServiceKeys = new Set<string>(data?.pointService ?? []);
+        this.pointGrids.setGrids(data?.grids ?? {});
+        this.loadPointGrids(this.selectedLayers);
       })
       .catch(error => {
         console.warn('Failed to load the point index asset list:', error);
@@ -281,33 +316,30 @@ export class PointValueService {
     return this.indexAssetKeysRequest;
   }
 
+  // Until a layer's values are loaded, and when they fail to, its readings come
+  // from the tiler.
+  private loadPointGrids(layerIds: string[]) {
+    layerIds.forEach(layerId => {
+      const assetKey = this.assetKeyForLayer(layerId);
+      if (assetKey) void this.pointGrids.load(assetKey);
+    });
+  }
+
   start() {
     if (this.isActive || !this.viewer) return;
 
     void this.loadIndexAssetKeys();
     this.isActive = true;
-
-    // Continous render for animation
-    this.viewer.scene.requestRenderMode = false;
   }
 
   stop() {
     if (!this.isActive) return;
 
     this.isActive = false;
-
-    if (this.viewer) {
-      this.viewer.scene.requestRenderMode = true;
-    }
-
     this.scanIndicator.hide();
     this.abortInFlight();
     this.lastResolvedPosition = null;
-
-    if (this.pendingFetch) {
-      clearTimeout(this.pendingFetch);
-      this.pendingFetch = null;
-    }
+    this.clearPendingFetch();
   }
 
   private getCurrentPosition(): { lon: number; lat: number } | null {
@@ -330,18 +362,14 @@ export class PointValueService {
 
   // Set layer bounds for bounds checking
   async setLayerBounds(layerId: string, bounds: number[]): Promise<void> {
-    try {
-      // bounds format: [west, south, east, north] in degrees
-      const rectangle = Cesium.Rectangle.fromDegrees(
-        bounds[0], // west
-        bounds[1], // south  
-        bounds[2], // east
-        bounds[3]  // north
-      );
-      this.layerBounds.set(layerId, rectangle);
-    } catch (error) {
-      console.warn(`Failed to set bounds for layer ${layerId}:`, error);
-    }
+    // bounds format: [west, south, east, north] in degrees
+    const rectangle = Cesium.Rectangle.fromDegrees(
+      bounds[0], // west
+      bounds[1], // south
+      bounds[2], // east
+      bounds[3]  // north
+    );
+    this.layerBounds.set(layerId, rectangle);
   }
 
   // Check if a position is within the bounds of a specific layer
@@ -352,46 +380,50 @@ export class PointValueService {
       return true;
     }
 
-    try {
-      const cartographic = Cesium.Cartographic.fromDegrees(lon, lat);
-      return Cesium.Rectangle.contains(bounds, cartographic);
-    } catch (error) {
-      console.warn(`Error checking bounds for layer ${layerId}:`, error);
-      return true; // Falback to allow request on error
-    }
+    const cartographic = Cesium.Cartographic.fromDegrees(lon, lat);
+    return Cesium.Rectangle.contains(bounds, cartographic);
   }
 
-  private async fetchPointValues(): Promise<void> {
+  // The position to read and the selected layers covering it. Where there is
+  // nothing to read, applies the display rules of that case and returns null.
+  private locateReading(): { position: { lon: number; lat: number }; layers: string[] } | null {
     if (!this.canSample()) {
       this.scanIndicator.hide();
       this.notifyValuesUpdate({}, true);
-      return;
+      return null;
     }
 
     const position = this.getCurrentPosition();
     if (!position) {
       this.scanIndicator.hide();
-      return;
+      return null;
     }
 
     if (this.selectedLayers.length === 0) {
       this.notifyValuesUpdate({}, true);
-      return;
+      return null;
     }
 
     // The tiler fails the whole request when one asset does not cover the
     // point, so a layer outside its raster is omitted.
-    const selection = this.selectedLayers;
-    const layersWithinBounds = selection.filter(layerId =>
+    const layers = this.selectedLayers.filter(layerId =>
       this.isPositionWithinLayerBounds(layerId, position.lon, position.lat)
     );
 
-    if (layersWithinBounds.length === 0) {
+    if (layers.length === 0) {
       // No layer have data at this position
       this.lastResolvedPosition = position;
       this.notifyValuesUpdate({}, false);
-      return;
+      return null;
     }
+
+    return { position, layers };
+  }
+
+  private async fetchPointValues(): Promise<void> {
+    const target = this.locateReading();
+    if (!target) return;
+    const { position, layers: layersWithinBounds } = target;
 
     if (
       this.lastResolvedPosition !== null &&
@@ -405,6 +437,8 @@ export class PointValueService {
     // the layers it answers for.
     const layersByAsset = new Map<string, string[]>();
     const unavailableLayerIds: string[] = [];
+    const values: {[layerId: string]: number} = {};
+    let isReadInApp = false;
 
     layersWithinBounds.forEach(layerId => {
       const assetKey = this.assetKeyForLayer(layerId);
@@ -412,12 +446,18 @@ export class PointValueService {
         unavailableLayerIds.push(layerId);
         return;
       }
+      const value = this.pointGrids.valueAt(assetKey, position.lon, position.lat);
+      if (value !== undefined) {
+        isReadInApp = true;
+        if (value !== null) values[layerId] = value;
+        return;
+      }
       const layers = layersByAsset.get(assetKey);
       if (layers) layers.push(layerId);
       else layersByAsset.set(assetKey, [layerId]);
     });
 
-    if (layersByAsset.size === 0) {
+    if (layersByAsset.size === 0 && !isReadInApp) {
       this.notifyValuesUpdate({}, false, unavailableLayerIds);
       return;
     }
@@ -426,44 +466,59 @@ export class PointValueService {
     const controller = new AbortController();
     this.inFlightAbort = controller;
 
-    const values: {[layerId: string]: number} = {};
+    // Values read in the app wait for the requests, so that every value shown
+    // belongs to one position. Without a request they still arrive after the
+    // caller returns: a change of selection renews its subscription after it.
+    const { lon, lat } = position;
+    const assetKeys = [...layersByAsset.keys()];
+    const serviceKeys = assetKeys.filter(key => this.pointServiceKeys.has(key));
+    const tilerKeys = assetKeys.filter(key => !this.pointServiceKeys.has(key));
+    const [serviceValues, tilerValues] = await Promise.all([
+      this.fetchAssetValues(
+        serviceKeys, () => getPointServiceUrl(serviceKeys, lon, lat), readPointServiceAnswer, controller.signal
+      ),
+      this.fetchAssetValues(
+        tilerKeys, () => getBatchedPointValueUrl(tilerKeys, lon, lat, { coord_crs: MOON_GEOGRAPHIC_CRS }),
+        readTilerAnswer, controller.signal
+      ),
+    ]);
 
-    try {
-      const assetValues = await this.fetchAssetValues(
-        [...layersByAsset.keys()], position.lon, position.lat, controller.signal
-      );
+    // The action that aborted this reading sent its own, or stopped sampling.
+    if (controller.signal.aborted) return;
+    this.inFlightAbort = null;
 
-      // A newer batch superseded this one, so these results describe a position
-      // the cursor has already left.
-      if (controller.signal.aborted) return;
+    // Discards results for requests that outlive tracking being disabled,
+    // so a stale response can't overwrite the paused notification.
+    if (!this.canSample()) return;
 
-      // Discards results for requests that outlive tracking being disabled,
-      // so a stale response can't overwrite the paused notification.
-      if (!this.canSample()) return;
+    const assetValues = new Map([...serviceValues, ...tilerValues]);
+    layersByAsset.forEach((layerIds, assetKey) => {
+      const value = assetValues.get(assetKey);
+      if (value === undefined) unavailableLayerIds.push(...layerIds);
+      else if (value !== null) layerIds.forEach(layerId => { values[layerId] = value; });
+    });
 
-      layersByAsset.forEach((layerIds, assetKey) => {
-        const value = assetValues.get(assetKey);
-        if (typeof value !== 'number') return;
-        layerIds.forEach(layerId => { values[layerId] = value; });
-      });
-    } catch (error) {
-      if (controller.signal.aborted) return;
-      if (!this.canSample()) return;
-
-      console.error('Error fetching lunar point values:', error);
-      // A failed request leaves every layer it named without a reading.
-      layersByAsset.forEach(layerIds => unavailableLayerIds.push(...layerIds));
+    // The cursor moved during the reading. Off the Moon or off every layer,
+    // this answer is for a spot the cursor has left.
+    if (this.readingQueued && !this.locateReading()) {
+      this.readingQueued = false;
+      return;
     }
 
     // Only a batch where every layer answered marks the point as sampled.
     // Leaving it unmarked after a failure lets the next mouse event retry it.
-    // A batch for a selection that has since changed leaves it unmarked too,
-    // so the new selection is read at the same point.
-    if (unavailableLayerIds.length === 0 && this.selectedLayers === selection) {
+    // A change of selection aborts the running reading, so this batch read
+    // the current selection.
+    if (unavailableLayerIds.length === 0) {
       this.lastResolvedPosition = position;
     }
 
     this.notifyValuesUpdate(values, false, unavailableLayerIds);
+
+    if (this.readingQueued) {
+      this.readingQueued = false;
+      this.requestReading();
+    }
   }
 
   private assetKeyForLayer(layerId: string): string | null {
@@ -472,84 +527,95 @@ export class PointValueService {
   }
 
   /**
-   * Reads every asset at one coordinate in one request. Values map back by
-   * asset name. An asset with no data at that coordinate returns null in its
-   * own position.
+   * Reads the named assets in one request. An asset with no data at that
+   * coordinate returns null, one that could not be read is absent: every asset
+   * when the request fails. No request is sent when no asset is named. An answer
+   * without every asset is asked for again once, as a failed request is.
    */
   private async fetchAssetValues(
-    assetKeys: string[], lon: number, lat: number, signal?: AbortSignal
-  ): Promise<Map<string, number | null>> {
-    const url = getBatchedPointValueUrl(assetKeys, lon, lat, { coord_crs: 'IAU:30100' });
+    assetKeys: string[], buildUrl: () => string, readAnswer: AnswerReader, signal: AbortSignal
+  ): Promise<AssetValues> {
+    if (assetKeys.length === 0) return new Map();
+    const url = buildUrl();
+    let values: AssetValues = new Map();
 
-    let lastError: unknown = null;
-
-    for (let attempt = 1; attempt <= this.maxFetchAttempts; attempt++) {
+    for (let attempt = 1; ; attempt++) {
+      let failure: unknown = null;
       try {
-        const response = await fetch(url, { signal });
-
-        if (response.status === 404) {
-          throw new UnknownAssetError('the point index does not hold every requested asset');
-        }
-
-        if (!response.ok) {
-          throw new Error(`HTTP ${response.status}: ${response.statusText}`);
-        }
-
-        const data = await response.json();
-        // The tiler returns the asset name in `band_descriptions`, and b1, b2
-        // and so on in `band_names`. The fallback covers rio-tiler versions
-        // that put the asset name in `band_names`.
-        const bandNames: string[] = data?.band_descriptions ?? data?.band_names ?? [];
-        const bandValues: unknown[] = data?.values ?? [];
-
-        const valuesByAsset = new Map<string, number | null>();
-        bandNames.forEach((name, index) => {
-          const value = bandValues[index];
-          valuesByAsset.set(name, typeof value === 'number' ? value : null);
-        });
-
-        return valuesByAsset;
+        // What an earlier attempt read stays valid: the position is the same.
+        values = new Map([...values, ...await this.requestAssetValues(url, readAnswer, signal)]);
+        if (assetKeys.every(key => values.has(key))) return values;
       } catch (error) {
-        // An aborted request was superseded, so it is not retried and never
-        // counts towards the unavailable layers.
-        if (signal?.aborted) throw error;
-        if (error instanceof UnknownAssetError) throw error;
-
-        lastError = error;
-        if (attempt < this.maxFetchAttempts) {
-          await new Promise(resolve => setTimeout(resolve, this.retryDelayMs));
-        }
+        failure = error;
+      }
+      // An aborted reading gave way to a newer action, so it is not retried.
+      if (signal.aborted) return values;
+      const isLast = failure instanceof UnknownAssetError || attempt >= this.maxFetchAttempts;
+      if (isLast || !(await this.waitToRetry(signal))) {
+        if (failure && !signal.aborted) console.error('Error fetching lunar point values:', failure);
+        return values;
       }
     }
+  }
 
-    throw new Error(`Failed to fetch point values: ${lastError instanceof Error ? lastError.message : 'Unknown error'}`);
+  // False once the cursor has moved: the next reading then replaces this one
+  // sooner than a retry would answer. A hold ignores the cursor, so it retries.
+  private async waitToRetry(signal: AbortSignal): Promise<boolean> {
+    if (this.readingQueued) return false;
+    await new Promise<void>(resolve => {
+      const end = () => {
+        clearTimeout(timer);
+        this.retryWaits.delete(end);
+        resolve();
+      };
+      const timer = setTimeout(end, this.retryDelayMs);
+      this.retryWaits.add(end);
+    });
+    return !signal.aborted && !this.readingQueued;
+  }
+
+  // One request, aborted past the time limit. A timeout counts as a failure,
+  // an abort of `signal` as a newer action.
+  private async requestAssetValues(
+    url: string, readAnswer: AnswerReader, signal: AbortSignal
+  ): Promise<AssetValues> {
+    const request = new AbortController();
+    const abort = () => request.abort();
+    signal.addEventListener('abort', abort);
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      abort();
+    }, this.requestTimeoutMs);
+
+    try {
+      const response = await fetch(url, { signal: request.signal });
+
+      if (response.status === 404) {
+        throw new UnknownAssetError('the point index does not hold every requested asset');
+      }
+
+      if (!response.ok) {
+        throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+      }
+
+      return readAnswer(await response.json());
+    } catch (error) {
+      if (timedOut) throw new Error(`no answer within ${this.requestTimeoutMs} ms`);
+      throw error;
+    } finally {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', abort);
+    }
   }
 
   updateActiveFilename(layerId: string, filename: string) {
     this.activeFilenames.set(layerId, filename);
+    if (this.selectedLayers.includes(layerId)) this.loadPointGrids([layerId]);
   }
 
   clearActiveFilename(layerId: string) {
     this.activeFilenames.delete(layerId);
-  }
-
-  // Clean up
-  destroy() {
-    this.stop();
-    this.callbacks = [];
-    this.scanIndicator.destroy();
-    this.layerBounds.clear();
-    this.activeFilenames.clear();
-
-    if (this.pendingFetch) {
-      clearTimeout(this.pendingFetch);
-      this.pendingFetch = null;
-    }
-
-    if (this.mouseMoveHandler) {
-      this.mouseMoveHandler.destroy();
-      this.mouseMoveHandler = null;
-    }
   }
 }
 

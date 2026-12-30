@@ -7,6 +7,7 @@ vi.mock('geoConfigExporter', () => ({
         displayName: 'Mg# Magnesium Number · Clementine CNN (Qiu 2025)',
         units: 'Mg# (0 to 1)',
       },
+      unnamed_index: { category: 'derived-index' },
     },
   },
 }))
@@ -14,6 +15,7 @@ vi.mock('geoConfigExporter', () => ({
 vi.mock('components/navigation/submenu/DerivedIndices/data', () => ({
   DERIVED_INDEX_BY_LAYER_ID: {
     mg_number: { lowLabel: 'Mare', highLabel: 'Highland', range: [0, 1] as [number, number] },
+    unnamed_index: { lowLabel: 'Low', highLabel: 'High', range: [0, 1] as [number, number] },
   },
 }))
 
@@ -76,6 +78,17 @@ describe('DerivedIndexVisualizer — active row', () => {
 })
 
 describe('DerivedIndexVisualizer — nodata row', () => {
+  it('shows a question mark for a failed reading', () => {
+    render(<DerivedIndexVisualizer values={{}} unavailableLayerIds={['mg_number']} />)
+    expect(screen.getByText('?')).toBeInTheDocument()
+  })
+
+  it('shows an ellipsis for a layer not read yet', () => {
+    render(<DerivedIndexVisualizer values={{}} unreadLayerIds={['mg_number']} />)
+    expect(screen.getByText('…')).toBeInTheDocument()
+    expect(screen.queryByText('N/A')).not.toBeInTheDocument()
+  })
+
   it('shows N/A for a nodata layer', () => {
     render(<DerivedIndexVisualizer values={{}} nodataLayerIds={['mg_number']} />)
     expect(screen.getByText('N/A')).toBeInTheDocument()
@@ -93,8 +106,32 @@ describe('DerivedIndexVisualizer — nodata row', () => {
 })
 
 describe('DerivedIndexVisualizer — unknown layer IDs', () => {
-  it('silently skips layer IDs not in DERIVED_INDEX_BY_LAYER_ID', () => {
-    render(<DerivedIndexVisualizer values={{ unknown_layer: 0.5 }} />)
+  it.each([
+    { state: 'a value', props: { values: { unknown_layer: 0.5 } } },
+    { state: 'no value', props: { values: {}, nodataLayerIds: ['unknown_layer'] } },
+  ])('silently skips layer IDs not in DERIVED_INDEX_BY_LAYER_ID, with $state', ({ props }) => {
+    render(<DerivedIndexVisualizer {...props} />)
     expect(screen.getByText(/no derived index layers/i)).toBeInTheDocument()
+  })
+})
+
+describe('DerivedIndexVisualizer: layer without a display name', () => {
+  it.each([
+    { state: 'a value', props: { values: { unnamed_index: 0.5 } }, text: '0.500' },
+    { state: 'no value', props: { values: {}, nodataLayerIds: ['unnamed_index'] }, text: 'N/A' },
+  ])('is named after its id, with $state', ({ props, text }) => {
+    render(<DerivedIndexVisualizer {...props} />)
+    expect(screen.getByText('unnamed_index')).toBeInTheDocument()
+    expect(screen.getByText(text)).toBeInTheDocument()
+  })
+})
+
+describe('DerivedIndexVisualizer: width', () => {
+  it('is the one given, or none', () => {
+    const { container, rerender } = render(<DerivedIndexVisualizer values={{ mg_number: 0.65 }} width={270} />)
+    expect(container.firstElementChild).toHaveStyle({ width: '270px' })
+
+    rerender(<DerivedIndexVisualizer values={{ mg_number: 0.65 }} />)
+    expect(container.firstElementChild).not.toHaveAttribute('style', expect.stringContaining('width'))
   })
 })

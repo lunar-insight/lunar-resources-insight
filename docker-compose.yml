@@ -1,7 +1,7 @@
 networks:
   frontend:
     internal: true
-  terrain-net:
+  point-service-net:
     internal: true
   proxy-out:
   planetcantile-net:
@@ -84,30 +84,48 @@ services:
     tmpfs:
       - /tmp
       - /app/node_modules/.vite:uid=1000,gid=1000  # Vitest's cache
+    environment:
+      - XDG_DATA_HOME=/tmp           # Vitest writes its API token here at each start
     mem_limit: 4g
     network_mode: none
     entrypoint: ["./node_modules/.bin/vitest"]
     command: ["run"]
 
-  terrain:
-    image: node:24.22.0-alpine@sha256:44fce696f38ba8c987c4db89954051000bbd05ffd8d8659ba15ed4a8602e937f
+  # Reads the values of the polar and large rasters for the scanner. A change in
+  # point-service/ needs `docker compose restart point-service`.
+  point-service:
+    image: node:26.15.0-alpine@sha256:86e5f875d14818ce8131f24a3e8936c20694140045b8f03b645e60534852424e
     working_dir: /app
     volumes:
-      - ./terrain-server.js:/app/terrain-server.js:ro
-      - ${TERRAIN_PATH}:/terrain:ro
+      - ./point-service:/app:ro
+      - ${DATA_PATH}:/data:ro
     environment:
-      - TERRAIN_PORT=${TERRAIN_PORT}
-      - TERRAIN_PATH=/terrain
-      - TERRAIN_HOST=0.0.0.0
+      - PARALLEL_READS=1             # a hard drive; more on an SSD (need to test how many)
     user: "node"
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     read_only: true
-    tmpfs: [/tmp]
     pids_limit: 128
     mem_limit: 512m
-    networks: [terrain-net]
-    command: node terrain-server.js
+    networks: [point-service-net]
+    restart: on-failure
+    command: node server.mjs
+
+  # Makes the HTTPS certificate of localhost in dev-certificate/ (git-ignored) when it
+  # is missing or about to expire. Logs: docker compose logs certificate
+  certificate:
+    image: openresty/openresty:1.31.9.1-2-alpine@sha256:604c8c67ac5531f564c4ad282a8c3bb137c5a5ecb6caefb6e4354fae9d96b637
+    volumes:
+      - ./scripts/make-dev-certificate.sh:/make-dev-certificate.sh:ro
+      - ./dev-certificate:/certificate
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    read_only: true
+    pids_limit: 32
+    mem_limit: 128m
+    network_mode: none
+    command: sh /make-dev-certificate.sh /certificate
 
   proxy:
     build:
@@ -115,26 +133,32 @@ services:
       dockerfile: Dockerfile.proxy
     volumes:
       - ./nginx.dev.conf.template:/etc/nginx/templates/default.conf.template:ro
-      # Point index output directory. Only assets.json is served from it.
+      # Output directory of the point index and statistics scripts. Only assets.json,
+      # statistics.json and values/ are served from it.
       - ${DATA_PATH}/index:/srv/point-index:ro
+      - ${TERRAIN_PATH}:/srv/static/terrain:ro
+      - ./dev-certificate:/etc/nginx/tls:ro
       - tiler-cache:/var/cache/nginx
     # Writable paths: the generated config, the pid file and temp files.
     tmpfs: [/tmp, /etc/nginx/conf.d, /var/run/openresty]
     read_only: true
     pids_limit: 128
     mem_limit: 512m
-    environment:
-      - TERRAIN_PORT=${TERRAIN_PORT}
-    # Bound to localhost: other machines on the network cannot reach the dev app,
-    # the terrain server or, through the proxy, the tiler.
+    # Bound to localhost: other machines on the network cannot reach the dev app or,
+    # through the proxy, the tiler.
     ports:
       - "127.0.0.1:5173:5173"
-      - "127.0.0.1:${TERRAIN_PORT}:${TERRAIN_PORT}"
-    networks: [frontend, terrain-net, proxy-out, planetcantile-net]
+    networks: [frontend, point-service-net, proxy-out, planetcantile-net]
     # nginx exits when a tiler host does not resolve yet, as when both projects start
     # together; Docker retries until the tiler is up.
     restart: on-failure
     cap_drop: [ALL]
     cap_add: [CHOWN, SETUID, SETGID]
     security_opt: [no-new-privileges:true]
-    depends_on: [dev, terrain]
+    depends_on:
+      dev:
+        condition: service_started
+      point-service:
+        condition: service_started
+      certificate:
+        condition: service_completed_successfully

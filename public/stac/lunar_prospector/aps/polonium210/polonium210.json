@@ -56,7 +56,7 @@
     "grid_note": "336 equal-area pixels, ~300 km (longitude) × ~450 km (latitude) at equator. Within the 720×360 binary container, each cell value is repeated across all 0.5° pixels covering that cell.",
     "observation_period_start": "1998-01-16",
     "observation_period_end": "1999-07-31",
-    "processing:lineage": "Raw INT16 binary (polonium210.dat) scaled ÷1000 via gdal_calc.py to obtain ²¹⁰Po counts/s as Float32. Binary values are 1000× the ASCII count rate values. Data acquired during high- and low-altitude mission phases (Lawson et al. 2002). Written as COG via gdal_translate with DEFLATE/PREDICTOR=3 compression.",
+    "processing:lineage": "Raw INT16 binary (polonium210.dat) scaled ÷1000 via gdal_calc.py to obtain ²¹⁰Po counts/s as Float32. Binary values are 1000× the ASCII count rate values. Data acquired during high- and low-altitude mission phases (Lawson et al. 2002). Written as COG via gdal_translate with DEFLATE/PREDICTOR=3 compression. Last, scripts/patch-crs-names.py renames the CRS names in the file header in place, which makes the file faster to open; the CRS and the pixel values are unchanged.",
     "processing:software": {
       "GDAL": "3.8.4"
     },

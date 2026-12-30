@@ -95,7 +95,8 @@ test('decide: a high advisory stops the launch and offers the bypass', () => {
   const result = decide({ ...clean, blocking: ['vite (high)'] }, scanned());
   assert.equal(result.blocked, true);
   assert.ok(result.err.some((l) => l.includes('vite (high)')));
-  assert.ok(result.err.some((l) => l.includes('--no-deps')));
+  // The proxy needs the certificate, which --no-deps does not make.
+  assert.match(result.err.join('\n'), /up certificate\n.*--no-deps dev point-service proxy/);
 });
 
 test('decide: a malicious package stops the launch with no bypass', () => {

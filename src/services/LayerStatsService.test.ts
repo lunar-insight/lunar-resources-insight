@@ -2,9 +2,11 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import type { CogStatistics } from 'geoConfigExporter'
 
 const fetchCogStatistics = vi.fn<(filename: string) => Promise<CogStatistics>>()
+const fetchStoredStatistics = vi.fn<() => Promise<Record<string, CogStatistics>>>()
 
 vi.mock('../geoConfigExporter', () => ({
   fetchCogStatistics: (filename: string) => fetchCogStatistics(filename),
+  fetchStoredStatistics: () => fetchStoredStatistics(),
   layersConfig: {
     layers: {
       basemap: { filename: 'basemap.tif', category: 'basemap' },
@@ -121,6 +123,9 @@ describe('LayerStatsService', () => {
 
   beforeEach(() => {
     fetchCogStatistics.mockReset()
+    // No stored statistics: the tiler is asked for every file
+    fetchStoredStatistics.mockReset().mockRejectedValue(new Error('HTTP 404'))
+    vi.spyOn(console, 'warn').mockReset().mockImplementation(() => {})
     service = new LayerStatsService(0)
   })
 
@@ -134,6 +139,46 @@ describe('LayerStatsService', () => {
     expect(service.getLayerStats('thorium').loaded).toBe(true)
   })
 
+  it('reads the stored statistics once and asks the tiler for nothing', async () => {
+    fetchStoredStatistics.mockResolvedValue({
+      'basemap.tif': band(), 'fe.tif': band({ max: 7, valid_percent: 24.5 }), 'th_fine.tif': band(), 'th_coarse.tif': band({ max: 20 }),
+    })
+    await service.initialize()
+    await service.setActiveFile('thorium', 'th_coarse.tif')
+    await service.retryMissing(['fe.tif', 'th_coarse.tif'])
+
+    expect(service.getFileStats('fe.tif')).toEqual({
+      min: 0, max: 7, mean: 50, stddev: 10, median: 50, histogram: [[1], [0, 100]],
+      percentile_2: 2, percentile_15: 15, percentile_85: 85, percentile_95: 95, percentile_98: 98,
+      validPercent: 24.5, loaded: true,
+    })
+    expect(service.getLayerStats('thorium').max).toBe(20)
+    expect(fetchStoredStatistics).toHaveBeenCalledTimes(1)
+    expect(fetchCogStatistics).not.toHaveBeenCalled()
+    expect(console.warn).not.toHaveBeenCalled()
+  })
+
+  it('asks the tiler for the files without stored statistics, and names them', async () => {
+    fetchStoredStatistics.mockResolvedValue({ 'basemap.tif': band(), 'th_fine.tif': band(), 'fe.tif': {} })
+    fetchCogStatistics.mockResolvedValue(band({ max: 7 }))
+    await service.initialize()
+    await service.setActiveFile('thorium', 'th_coarse.tif')
+
+    expect(fetchCogStatistics.mock.calls).toEqual([['fe.tif'], ['th_coarse.tif']])
+    expect(service.getFileStats('fe.tif').max).toBe(7)
+    expect(vi.mocked(console.warn).mock.calls.map(([text]) => text.split(' ')[0])).toEqual(['fe.tif', 'th_coarse.tif'])
+  })
+
+  it('asks the tiler for every file when there are no stored statistics, with one warning', async () => {
+    fetchCogStatistics.mockResolvedValue(band())
+    await service.initialize()
+
+    expect(fetchCogStatistics).toHaveBeenCalledTimes(3)
+    expect(service.isFileLoaded('fe.tif')).toBe(true)
+    expect(fetchStoredStatistics).toHaveBeenCalledTimes(1)
+    expect(console.warn).toHaveBeenCalledTimes(1)
+  })
+
   it('stores statistics by file, so two variants of one layer keep their own', async () => {
     fetchCogStatistics.mockImplementation(async f => band({ max: f === 'th_fine.tif' ? 10 : 20 }))
     await service.initialize()
@@ -142,6 +187,13 @@ describe('LayerStatsService', () => {
     expect(service.getFileStats('th_fine.tif').max).toBe(10)
     expect(service.getFileStats('th_coarse.tif').max).toBe(20)
     expect(service.getLayerStats('thorium').max).toBe(20)
+  })
+
+  it('keeps the share of pixels holding a value', async () => {
+    fetchCogStatistics.mockResolvedValue(band({ valid_percent: 24.5 }))
+    await service.ensureFileStats('fe.tif')
+
+    expect(service.getFileStats('fe.tif').validPercent).toBe(24.5)
   })
 
   it('needs no request when switching back to a variant already read', async () => {

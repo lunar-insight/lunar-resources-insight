@@ -2,12 +2,14 @@ import React, { useState } from 'react';
 import { Button, GridList, GridListItem } from 'react-aria-components';
 import { useFeaturesContext } from 'utils/context/FeaturesContext';
 import { useViewer } from 'utils/context/ViewerContext';
+import { useMeasurementContext } from 'utils/context/MeasurementContext';
 import { useFeatureResults, useInspectorContext } from 'utils/context/InspectorContext';
 import { usePointDrop } from 'utils/context/PointDropContext';
 import RemoveItemButton from 'components/layout/Button/RemoveItemButton/RemoveItemButton';
 import { Checkbox } from 'components/layout/Checkbox/Checkbox/Checkbox';
 import { FeatureColorButton } from './FeatureColorButton';
 import { FeatureVisibilityButton } from './FeatureVisibilityButton';
+import { FeatureEditButton } from './FeatureEditButton';
 import { FeatureInspectButton } from './FeatureInspectButton';
 import { FeatureJumpButton } from './FeatureJumpButton';
 import { FeatureNameEditor } from './FeatureNameEditor';
@@ -55,11 +57,21 @@ const FeatureStatus: React.FC<{ feature: Feature }> = ({ feature }) => {
 };
 
 export const FeaturesList: React.FC = () => {
-  const { features, removeFeature, toggleFeatureInspector, toggleFeatureVisible, renameFeature } = useFeaturesContext();
+  const {
+    features, removeFeature, toggleFeatureInspector, toggleFeatureVisible, renameFeature,
+    editedFeatureId, toggleFeatureEditing, showFeatures,
+  } = useFeaturesContext();
   const { comparedIds, toggleCompared, setComparisonOpen } = useInspectorContext();
   const { viewer } = useViewer();
+  const { isActive: isMeasuring, toggleMeasurement } = useMeasurementContext();
   const { rowArrivals } = usePointDrop();
   const [editingFeatureId, setEditingFeatureId] = useState<string | null>(null);
+
+  const handleToggleEditing = (featureId: string) => {
+    // The measurement and the edit mode need the same clicks.
+    if (isMeasuring) toggleMeasurement();
+    toggleFeatureEditing(featureId);
+  };
 
   const handleStartEdit = (featureId: string, e: React.MouseEvent) => {
     e.preventDefault();
@@ -93,7 +105,7 @@ export const FeaturesList: React.FC = () => {
         selectionMode="none"
         className={styles.featuresList}
         aria-label="Features list"
-        dependencies={[editingFeatureId, comparedIds, rowArrivals]}
+        dependencies={[editingFeatureId, editedFeatureId, showFeatures, isMeasuring, comparedIds, rowArrivals]}
       >
         {(feature) => {
           const isEditing = editingFeatureId === feature.id;
@@ -144,6 +156,15 @@ export const FeaturesList: React.FC = () => {
                   </span>
 
                   <div className={styles.featureActions}>
+                    {/* A point moves with a drag at any time. */}
+                    {feature.type !== 'point' && (
+                      <FeatureEditButton
+                        isSelected={editedFeatureId === feature.id}
+                        isDisabled={!showFeatures || !feature.visible}
+                        onChange={() => handleToggleEditing(feature.id)}
+                      />
+                    )}
+
                     <FeatureJumpButton
                       onPress={() => flyToFeature(viewer, feature)}
                     />

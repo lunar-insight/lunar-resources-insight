@@ -73,6 +73,8 @@ export const FeatureNameEditor: React.FC<FeatureNameEditorProps> = ({
   };
 
   const handleKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
+    // Keys stay out of the GridList: its typeahead swallows a letter that starts a feature name.
+    e.stopPropagation();
     if (e.key === 'Enter') {
       e.preventDefault();
       handleSave();

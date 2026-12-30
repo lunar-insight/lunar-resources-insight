@@ -3,11 +3,15 @@ import * as Cesium from 'cesium';
 import { Feature } from 'components/navigation/FeaturesSection/types';
 import { useViewer } from './ViewerContext';
 import { hexaToCesiumColor } from 'utils/colorUtils';
+import { LineMaterial } from 'services/drawing/LineMaterial';
 import { formatCoordinateFeatureName, COORDINATE_FEATURE_NAME_PATTERN } from 'utils/featurePointNaming';
+import { globeRotation } from 'utils/globeRotation';
 
 interface FeaturesContextType {
   features: Feature[];
   activeDrawingTool: string | null;
+  /** The feature in edit mode, the only one the mouse can change on the globe. */
+  editedFeatureId: string | null;
   addFeature: (feature: Feature) => void;
   removeFeature: (id: string) => void;
   renameFeature: (id: string, newName: string) => void;
@@ -17,6 +21,8 @@ interface FeaturesContextType {
   updateCircleCenter: (id: string, newCenter: Cesium.Cartographic) => void;
   updateFeatureColor: (id: string, newColor: string) => void;
   setActiveDrawingTool: (tool: string | null) => void;
+  toggleFeatureEditing: (id: string) => void;
+  stopFeatureEditing: () => void;
   toggleFeatureInspector: (id: string) => void;
   openFeatureInspector: (id: string) => void;
   toggleFeatureVisible: (id: string) => void;
@@ -51,9 +57,18 @@ export const generateFeatureName = (
   }
 };
 
+/**
+ * Assigns a property only when its value changes. At each assignment, Cesium
+ * takes the shape out of its batch and builds the batch again.
+ */
+const assign = <T, K extends keyof T>(graphics: T, name: K, property: T[K] & Cesium.Property) => {
+  if (!property.equals(graphics[name] as Cesium.Property)) graphics[name] = property;
+};
+
 export const FeaturesProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
   const [features, setFeatures] = useState<Feature[]>([]);
-  const [activeDrawingTool, setActiveDrawingTool] = useState<string | null>(null);
+  const [activeDrawingTool, setDrawingTool] = useState<string | null>(null);
+  const [editedFeatureId, setEditedFeatureId] = useState<string | null>(null);
   const [showFeatures, setShowFeatures] = useState<boolean>(true);
   const [showLabels, setShowLabels] = useState<boolean>(true);
   const { viewer } = useViewer();
@@ -64,7 +79,24 @@ export const FeaturesProvider: React.FC<{ children: ReactNode }> = ({ children }
     setFeatures(prev => prev.some(f => f.id === feature.id) ? prev : [...prev, feature]);
   }, []);
 
+  const setActiveDrawingTool = useCallback((tool: string | null) => {
+    setDrawingTool(tool);
+    if (tool) setEditedFeatureId(null);
+  }, []);
+
+  const toggleFeatureEditing = useCallback((id: string) => {
+    setEditedFeatureId(prev => prev === id ? null : id);
+  }, []);
+
+  const stopFeatureEditing = useCallback(() => setEditedFeatureId(null), []);
+
+  // A feature that leaves the globe leaves edit mode.
+  const leaveEditing = useCallback((id: string) => {
+    setEditedFeatureId(prev => prev === id ? null : prev);
+  }, []);
+
   const removeFeature = useCallback((id: string) => {
+    leaveEditing(id);
     setFeatures(prev => {
       const feature = prev.find(f => f.id === id);
       if (feature && viewer) {
@@ -72,7 +104,7 @@ export const FeaturesProvider: React.FC<{ children: ReactNode }> = ({ children }
       }
       return prev.filter(f => f.id !== id);
     });
-  }, [viewer]);
+  }, [viewer, leaveEditing]);
 
   const renameFeature = useCallback((id: string, newName: string) => {
     const trimmedName = newName.trim();
@@ -127,12 +159,13 @@ export const FeaturesProvider: React.FC<{ children: ReactNode }> = ({ children }
       prev.map(f => {
         if (f.id !== id) return f;
 
-        // Calculate delta for shifting related metadata points
         const oldCenter = f.metadata.centerPosition || f.metadata.center;
         if (!oldCenter) return { ...f, metadata: { ...f.metadata, center: newCenter, centerPosition: newCenter } };
 
-        const deltaLon = newCenter.longitude - oldCenter.longitude;
-        const deltaLat = newCenter.latitude - oldCenter.latitude;
+        const { MOON } = Cesium.Ellipsoid;
+        const rotate = globeRotation(MOON.cartographicToCartesian(oldCenter), MOON.cartographicToCartesian(newCenter));
+        const movePoints = (points: Cesium.Cartographic[]) =>
+          points.map(point => MOON.cartesianToCartographic(rotate(MOON.cartographicToCartesian(point))));
 
         const updatedMetadata = { ...f.metadata };
 
@@ -143,15 +176,11 @@ export const FeaturesProvider: React.FC<{ children: ReactNode }> = ({ children }
           updatedMetadata.centerPosition = newCenter;
         }
 
-        // Shift related points based on circle type
+        // The points the circle was drawn from move with it
         if (f.type === 'two-point-circle' && f.metadata.diameterEndpoints) {
-          updatedMetadata.diameterEndpoints = f.metadata.diameterEndpoints.map(ep =>
-            new Cesium.Cartographic(ep.longitude + deltaLon, ep.latitude + deltaLat, ep.height)
-          );
+          updatedMetadata.diameterEndpoints = movePoints(f.metadata.diameterEndpoints);
         } else if (f.type === 'three-point-circle' && f.metadata.circumferencePoints) {
-          updatedMetadata.circumferencePoints = f.metadata.circumferencePoints.map(cp =>
-            new Cesium.Cartographic(cp.longitude + deltaLon, cp.latitude + deltaLat, cp.height)
-          );
+          updatedMetadata.circumferencePoints = movePoints(f.metadata.circumferencePoints);
         }
 
         return { ...f, metadata: updatedMetadata };
@@ -184,15 +213,17 @@ export const FeaturesProvider: React.FC<{ children: ReactNode }> = ({ children }
   }, []);
 
   const toggleFeatureVisible = useCallback((id: string) => {
+    leaveEditing(id);
     setFeatures(prev =>
       prev.map(f =>
         f.id === id ? { ...f, visible: !f.visible } : f
       )
     );
-  }, []);
+  }, [leaveEditing]);
 
   const toggleFeatureVisibility = useCallback(() => {
     setShowFeatures(prev => !prev);
+    setEditedFeatureId(null);
   }, []);
 
   const toggleLabelVisibility = useCallback(() => {
@@ -219,22 +250,22 @@ export const FeaturesProvider: React.FC<{ children: ReactNode }> = ({ children }
 
         // Control shape visibility
         if (entity.point) {
-          entity.point.show = new Cesium.ConstantProperty(shouldShowFeature);
+          assign(entity.point, 'show', new Cesium.ConstantProperty(shouldShowFeature));
         }
         if (entity.polyline) {
-          entity.polyline.show = new Cesium.ConstantProperty(shouldShowFeature);
+          assign(entity.polyline, 'show', new Cesium.ConstantProperty(shouldShowFeature));
         }
         if (entity.polygon) {
-          entity.polygon.show = new Cesium.ConstantProperty(shouldShowFeature);
+          assign(entity.polygon, 'show', new Cesium.ConstantProperty(shouldShowFeature));
         }
         if (entity.ellipse) {
-          entity.ellipse.show = new Cesium.ConstantProperty(shouldShowFeature);
+          assign(entity.ellipse, 'show', new Cesium.ConstantProperty(shouldShowFeature));
         }
 
         // Control label visibility (depends on features being visible)
         if (entity.label) {
-          entity.label.show = new Cesium.ConstantProperty(shouldShowFeature && showLabels);
-          entity.label.text = new Cesium.ConstantProperty(feature.name);
+          assign(entity.label, 'show', new Cesium.ConstantProperty(shouldShowFeature && showLabels));
+          assign(entity.label, 'text', new Cesium.ConstantProperty(feature.name));
         }
       });
     }
@@ -249,26 +280,29 @@ export const FeaturesProvider: React.FC<{ children: ReactNode }> = ({ children }
 
         // Apply color based on feature type
         if (entity.point) {
-          entity.point.color = new Cesium.ConstantProperty(cesiumColor);
+          assign(entity.point, 'color', new Cesium.ConstantProperty(cesiumColor));
           // Keep white outline for better visibility/contrast
         }
 
         if (entity.polyline) {
-          entity.polyline.material = new Cesium.ColorMaterialProperty(cesiumColor);
+          const material = entity.polyline.material as LineMaterial;
+          if (!Cesium.Color.equals(material.lineColor, cesiumColor)) {
+            material.lineColor = cesiumColor;
+            viewer.scene.requestRender();
+          }
         }
 
         if (entity.polygon) {
           // Use semi-transparent fill (50% alpha) for better map readability
           const fillColor = cesiumColor.withAlpha(cesiumColor.alpha * 0.5);
-          entity.polygon.material = new Cesium.ColorMaterialProperty(fillColor);
-          entity.polygon.outlineColor = new Cesium.ConstantProperty(cesiumColor);
+          assign(entity.polygon, 'material', new Cesium.ColorMaterialProperty(fillColor));
         }
 
         if (entity.ellipse) {
           // Use semi-transparent fill (50% alpha) for better map readability
           const fillColor = cesiumColor.withAlpha(cesiumColor.alpha * 0.5);
-          entity.ellipse.material = new Cesium.ColorMaterialProperty(fillColor);
-          entity.ellipse.outlineColor = new Cesium.ConstantProperty(cesiumColor);
+          assign(entity.ellipse, 'material', new Cesium.ColorMaterialProperty(fillColor));
+          assign(entity.ellipse, 'outlineColor', new Cesium.ConstantProperty(cesiumColor));
         }
       });
     }
@@ -277,6 +311,7 @@ export const FeaturesProvider: React.FC<{ children: ReactNode }> = ({ children }
   const value: FeaturesContextType = {
     features,
     activeDrawingTool,
+    editedFeatureId,
     addFeature,
     removeFeature,
     renameFeature,
@@ -286,6 +321,8 @@ export const FeaturesProvider: React.FC<{ children: ReactNode }> = ({ children }
     updateCircleCenter,
     updateFeatureColor,
     setActiveDrawingTool,
+    toggleFeatureEditing,
+    stopFeatureEditing,
     toggleFeatureInspector,
     openFeatureInspector,
     toggleFeatureVisible,

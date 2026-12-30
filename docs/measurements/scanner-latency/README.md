@@ -1,10 +1,10 @@
 # Scanner point-value latency
 
-Measured 2026-08-15.
+Measured 2026-08-15, 2026-12-13 and 2026-12-22.
 
 Latency of the chemistry scanner path, from the cursor resting on a point to
 its values reaching the chart. Covers the `/cog/point` endpoint in isolation,
-its behaviour while the tiler renders tiles, and a comparison of two client
+its behaviour while the tiler renders tiles, and a comparison of client
 dispatch strategies.
 
 ## Environment
@@ -33,6 +33,25 @@ Both scripts require the development stack to be running. They target
 ```
 node docs/measurements/scanner-latency/point-latency.mjs
 node docs/measurements/scanner-latency/dispatch-comparison.mjs
+```
+
+The Python scripts of the 2026-12-13 section run inside the tile container,
+from the repository root:
+
+```
+docker exec -i planetcantile-planetcantile-1 python - < docs/measurements/scanner-latency/pacing-latency.py
+docker exec -i planetcantile-planetcantile-1 python - < docs/measurements/scanner-latency/pacing-repeat.py
+docker exec -i planetcantile-planetcantile-1 python - < docs/measurements/scanner-latency/interval-sweep.py
+```
+
+The scripts of the two 2026-12-22 sections run on the host, from the repository root.
+The first two write a plan for the Firefox driver and give their commands in their
+header:
+
+```
+python docs/measurements/scanner-latency/app-readings.py plan.json [large]
+python docs/measurements/scanner-latency/point-service-readings.py plan.json <seed>
+node docs/measurements/scanner-latency/value-files-parity.mjs <DATA_PATH>/index
 ```
 
 ## Endpoint latency, no tile caching
@@ -280,6 +299,157 @@ reading the value. Per-asset work is the larger share and recurs regardless of
 how the requests are grouped, which is why batching reduces a scan by about a
 third while removing no reads.
 
+## One scan at a time, 2026-12-13
+
+The setup differs from the sections above. The point queries go to their own
+tiler instance with one uvicorn worker. Requests leave the tile container
+straight for that instance, with no proxy and no browser. Each scan is one
+`/stac/point` request on the point index item. Coarse maps are the 2-degree and
+5-degree element maps; fine maps are the six Shi 2026 Kaguya MI oxide maps.
+
+One request alone, median of 20, with the range for fine maps
+(`pacing-latency.py`):
+
+| layers | coarse maps | fine maps |
+|---|---|---|
+| 1 | 49ms | 82ms |
+| 3 | 91ms | |
+| 6 | 146ms | 475ms (299ms to 699ms) |
+| 12 | 264ms | |
+
+A simulated cursor moves, then stops. `abort` sends a scan every 100ms and
+aborts the one running. `wait` sends the next scan once the previous one has
+answered, at most every 100ms, at the cursor's latest position. The rows for 4,
+5, 6 and 12 coarse layers are three 4-second runs of `pacing-repeat.py`; the
+others are one 6-second run of `pacing-latency.py`.
+
+| layers | abort: values per second | abort: last value after the stop | wait: values per second | wait: last value after the stop |
+|---|---|---|---|---|
+| 1 | 10 | 0.08s | 10 | 0.07s |
+| 3 | 9.5 | 0.17s | 9.8 | 0.13s |
+| 4 | 0 | 0.3s | 9 | 0.2s |
+| 5 | 0 | 0.9s to 1.2s | 7.7 | 0.2s |
+| 6 | 0 | 1.0s to 2.6s | 6.5 | 0.2s |
+| 6 fine | 0 | 3.9s | 5.8 | 0.3s |
+| 12 | 0 | 3.6s to 6.1s | 3.5 | 0.3s |
+
+Aborting every 200ms shows values at six coarse layers (5 per second, last value
+0.15s after the stop), and none again once a scan takes over 200ms.
+
+Aborting closes the client's connection only. The tiler finishes the request:
+a one-layer request takes 48ms alone and 771ms right after ten aborted
+twelve-layer requests.
+
+The shortest fixed interval, from `interval-sweep.py`. One request at a time
+along a path, median and 95th percentile:
+
+| layers | median | 95th percentile |
+|---|---|---|
+| 1 coarse | 44ms | 70ms |
+| 2 coarse | 62ms | 66ms |
+| 3 coarse | 80ms | 85ms |
+| 4 coarse | 98ms | 129ms |
+| 6 coarse | 134ms | 146ms |
+| 6 fine, 1 degree between requests | 154ms | 299ms |
+| 6 fine, 4.4 degrees between requests | 391ms | 627ms |
+
+A request every N ms, none aborted, share answered within the interval:
+
+| interval | 6 coarse maps | 6 fine maps, 1 degree between requests |
+|---|---|---|
+| 200ms | 100% | 98% |
+| 175ms | 95% | 95% |
+| 160ms | 100% | 88% |
+| 150ms | 98% | 0%, delay grows slightly |
+| 140ms | 48%, delay grows | 0%, delay grows |
+| 100ms | 0%, delay reaches 1.5s | 0%, delay reaches 2.4s |
+
+While the tile instance renders four tiles at a time, six coarse maps answer
+within the interval 88% of the time at 200ms and 42% at 160ms.
+
+## Small rasters read in the app, 2026-12-22
+
+The app holds the values of the 58 small rasters, from one value file each, and
+requests only the 20 polar and large ones. Measured in the app with
+`app-readings.py`, through the proxy, in headless Firefox. The point instance
+reads the assets of a batch in sequence (`RIO_TILER_MAX_THREADS=0`), and the
+request CRS is sent as WKT. The row `4 polar` uses positions between 62 and 85
+degrees north; `large` is the Shi 2026 Kaguya MI maps, and `12 mixed` holds two
+Kaguya MI maps.
+
+Time from a hold to its values, 20 positions read once beforehand, median of each
+run:
+
+| layers | read by the tiler | small ones read in the app | requests left |
+|---|---|---|---|
+| 6 coarse | 99ms, 110ms | under 1ms | none |
+| 12 mixed | 207ms, 237ms | 74ms to 92ms | 2 layers |
+| 6 coarse + 4 polar | 168ms, 190ms | 86ms to 114ms | 4 layers |
+| 6 coarse + 1 large | 151ms | 49ms, 53ms | 1 layer |
+| 6 coarse + 7 large | 336ms | 244ms, 251ms | 7 layers |
+
+The right column holds three runs for the first three rows, two for the others. A
+file copy read the disk during the 92ms run, whose 90th percentile is 217ms against
+85ms and 98ms in the two others.
+
+Readings per second while the cursor moves for 3 seconds, one figure per pass. The
+100ms between two readings allows 10:
+
+| layers | read by the tiler | small ones read in the app |
+|---|---|---|
+| 6 coarse | 6.4, 6.5 | 9.1 to 9.7 |
+| 12 mixed | 3.7, 2.7 | 8.9 to 9.7 |
+| 6 coarse + 4 polar | 4.1, 4.2 | 8.5 to 8.9 |
+| 6 coarse + 1 large | 5.6, 5.7 | 9.6 to 9.8 |
+| 6 coarse + 7 large | 2.2, 1.8 | 2.9 to 3.7 |
+
+The 875 values of the 100 held positions are identical in both columns, and no
+reading failed in the timed passes.
+
+The 58 value files take 4.09 MB, the largest 1.4 MB. `value-files-parity.mjs`
+compares them with `/stac/point` at random positions and on cell edges: no
+difference in 6032 readings per run, over two runs with different positions.
+
+## Point service, 2026-12-22
+
+The point service of this repository keeps the 20 polar and large rasters open and
+answers the scanner for them. Measured in the app with `point-service-readings.py`,
+through the proxy, in headless Firefox. Both variants run in turn in one page, at
+different positions, and differ only by where the app sends its request. The rasters are
+on a hard drive (`PARALLEL_READS=1`). `large` is the Shi 2026 Kaguya MI maps, and
+`4 polar` uses positions between 66 and 85 degrees north.
+
+Time from a hold to its values, median of 10 or 11 positions, one figure for each of two
+runs:
+
+| layers | new position, tiler | new position, point service | read before, tiler | read before, point service |
+|---|---|---|---|---|
+| 1 large | 58ms, 57ms | 30ms, 31ms | 41ms, 46ms | 6ms, 9ms |
+| 2 large | 105ms, 118ms | 63ms, 62ms | 66ms, 70ms | 7ms, 6ms |
+| 3 large | 155ms, 158ms | 92ms, 91ms | 92ms, 100ms | 6ms, 10ms |
+| 7 large | 338ms, 358ms | 191ms, 194ms | 196ms, 202ms | 8ms, 7ms |
+| 6 coarse + 7 large | 370ms, 342ms | 196ms, 196ms | 218ms, 201ms | 5ms, 8ms |
+| 4 polar | 79ms, 74ms | 20ms, 21ms | 88ms, 75ms | 12ms, 9ms |
+
+Readings per second while the cursor moves for 3 seconds, each figure over another area
+except the last of the rows for 7 large, which repeats the second area. The 100ms between
+two readings allows 10:
+
+| layers | pass | tiler | point service |
+|---|---|---|---|
+| 1 large | first | 9.8, 9.8 | 9.8, 9.9 |
+| 1 large | same path again | 9.8, 9.8 | 9.8, 9.8 |
+| 7 large | first | 2.9, 3.2, 2.7, 4.1 | 7.2, 4.2, 7.5, 5.6 |
+| 7 large | same path again | 3.7, 3.2, 4.1, 4.3 | 9.9, 4.8, 9.9, 7.7 |
+
+The low figures of the point service, 4.2 to 7.7, come from one area. In the repeat over
+that area its median request takes 4ms, so the page sets the pace there and not the
+service. The tiler's median request takes 224ms to 363ms in the same runs.
+
+No reading failed. The service holds 155 MB after the runs. At the same positions, the
+values and classes of the 20 rasters are identical through both, over 320 values.
+`scripts/check-point-service.mjs` finds no difference with the tiler at 1455 positions.
+
 ## Findings
 
 1. The point endpoint is not the bottleneck. It answers in about 60ms when the
@@ -303,11 +473,16 @@ third while removing no reads.
    different states, caching the repeat visit and isolation the first, so
    neither replaces the other.
 
-5. Client-side request cancellation does not reduce latency. When the tiler is
-   idle a batch completes within the 100ms throttle interval, leaving nothing to
-   cancel. When the tiler is loaded, cancellation does not stop work already
-   running in a worker. The replacement batch queues behind that work, and the
-   abandoned work adds load.
+5. Aborting a request does not stop it on the tiler, so aborting and resending
+   adds load without reducing latency. A scan under the 100ms send interval
+   leaves nothing to abort. From four coarse layers on, a scan takes 100ms or
+   more: aborting every 100ms then shows no value while the cursor moves, and
+   the aborted scans delay the last one, by up to 6.1s at twelve layers.
+   Sending the next scan once the previous one has answered, at most every
+   100ms, shows 9 values per second at four layers and 3.5 at twelve, with the
+   last value 0.2s to 0.3s after the cursor stops. No fixed interval fits
+   instead: six coarse layers need about 160ms on an idle tiler, more than
+   200ms while tiles render, and six fine maps about 400ms on a fast move.
 
 6. Request failures are not a factor in scanner latency. Every point request
    across these runs returned a response, and none failed. The unavailable
@@ -332,6 +507,9 @@ third while removing no reads.
    `docs/measurements/point-index/` measures that term, which rio-tiler 9.4.3
    removes.
 
+   The scanner's batches to the tiler hold only the layers that neither the app nor the
+   point service reads. The point service takes its layers in one request too.
+
 8. Raster storage does not account for point query latency. Serving the layers
    from container RAM, the fastest storage available, returns under 10 percent
    against the Windows bind mount. At 51 KB to 125 KB per file the read is
@@ -344,10 +522,24 @@ third while removing no reads.
    rendering can occupy, so raising it increases the CPU available to the
    workload that starves point queries.
 
+10. Reading the small rasters in the app removes their share of a scan. Six coarse
+    layers need no request and follow the cursor at the send interval. With polar or
+    large layers selected too, the scan costs what those layers cost.
+
+11. Keeping the polar and large rasters open removes most of their cost. On a hard
+    drive, seven large layers take about 190ms at a new position against about 350ms
+    through the tiler, and under 10ms near a position already read against about 200ms.
+    What is left at a new position is the reading and the decompression of one block per
+    layer. With seven large layers, a moving cursor gets 1.3 to 2.8 times as many readings. One
+    large layer already followed the cursor at the send interval through the tiler. With
+    the service, the send interval or the drawing of the page sets the pace once the
+    blocks are read. Finding 5 holds for the layers the tiler still reads.
+
 ## Harness limitation
 
-Both scripts use Node's `fetch`, which does not apply the browser's limit of six
-connections per origin. Because the app serves tiles and point queries from one
-origin over HTTP/1.1, the browser adds connection queueing that these
+Except for `app-readings.py` and `point-service-readings.py`, which run in the app, the
+scripts use Node's `fetch` or Python's `http.client`, neither of which applies
+the browser's limit of six connections per origin. Because the app serves tiles
+and point queries from one origin over HTTP/1.1, the browser adds connection queueing that these
 measurements do not capture. Figures here describe tiler contention only and
 understate latency in the running app.

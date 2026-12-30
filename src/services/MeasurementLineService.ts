@@ -1,5 +1,6 @@
 import * as Cesium from 'cesium';
 import { DrawingUtils } from './drawing/DrawingUtils';
+import { GROUND_LINE_GRANULARITY } from './drawing/GroundLine';
 import { DistanceMode } from 'utils/context/MeasurementContext';
 
 // Drives the two-point line measurement tool. Placement (before both points
@@ -213,11 +214,13 @@ export class MeasurementLineService {
         }),
       });
     }
+    this.viewer.scene.requestRender();
   }
 
   private removeFloatingLine(): void {
     if (this.floatingLineCollection && this.viewer) {
       this.viewer.scene.primitives.remove(this.floatingLineCollection);
+      this.viewer.scene.requestRender();
     }
     this.floatingLineCollection = null;
     this.floatingLine = null;
@@ -239,6 +242,7 @@ export class MeasurementLineService {
         geometry: new Cesium.GroundPolylineGeometry({
           positions: [this.committed[0], this.committed[1]],
           width: 3,
+          granularity: GROUND_LINE_GRANULARITY,
         }),
       }),
       appearance: new Cesium.PolylineMaterialAppearance({
@@ -248,11 +252,13 @@ export class MeasurementLineService {
       }),
     });
     this.viewer.scene.groundPrimitives.add(this.groundPrimitive);
+    this.viewer.scene.requestRender();
   }
 
   private removeGroundLine(): void {
     if (this.groundPrimitive && this.viewer) {
       this.viewer.scene.groundPrimitives.remove(this.groundPrimitive);
+      this.viewer.scene.requestRender();
     }
     this.groundPrimitive = null;
   }

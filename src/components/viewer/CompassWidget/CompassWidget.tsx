@@ -20,34 +20,17 @@ const CompassWidget: React.FC = () => {
   const arrowGroupRef = useRef<SVGGElement>(null);
 
   useEffect(() => {
-    if (!viewer || !arrowGroupRef.current) return;
+    if (!viewer) return;
 
-    let animationFrameId: number;
-
-    // Update compass rotation in real-time using direct DOM manipulation
     const updateRotation = () => {
-      if (!viewer || !arrowGroupRef.current) return;
-
-      const heading = viewer.camera.heading;
-      const rotationDegrees = -Cesium.Math.toDegrees(heading);
-
-      // Direct DOM manipulation
-      arrowGroupRef.current.setAttribute('transform', `rotate(${rotationDegrees} 40 40)`);
-
-      viewer.scene.requestRender();
-
-      // Continue updating on every frame
-      animationFrameId = requestAnimationFrame(updateRotation);
+      const rotationDegrees = -Cesium.Math.toDegrees(viewer.camera.heading);
+      arrowGroupRef.current!.setAttribute('transform', `rotate(${rotationDegrees} 40 40)`);
     };
 
-    // Start continuous updates
     updateRotation();
-
-    return () => {
-      if (animationFrameId) {
-        cancelAnimationFrame(animationFrameId);
-      }
-    };
+    // A camera change makes Cesium render, so the arrow follows the heading
+    // without requesting renders of its own.
+    return viewer.scene.preRender.addEventListener(updateRotation);
   }, [viewer]);
 
   /**

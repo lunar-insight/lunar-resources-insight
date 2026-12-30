@@ -1,8 +1,7 @@
 import './LayerGradientSelect.scss'
-import React, { useState, useEffect, useRef } from 'react'
+import React, { memo, useCallback, useState, useEffect, useRef } from 'react'
 import { Select, Button, Label, ListBox, ListBoxItem, Popover, SelectValue, ListBoxSection, Header } from "react-aria-components";
 import { useLayerContext } from 'utils/context/LayerContext';
-import { layerStatsService } from 'services/LayerStatsService';
 import { getFormattedColormaps } from 'geoConfigExporter';
 import { colormapService } from 'services/ColormapService';
 
@@ -16,21 +15,15 @@ interface LayerGradientSelectProps {
   layerId: string;
 }
 
-const LayerGradientSelect: React.FC<LayerGradientSelectProps> = ({ layerId }) => {
-  const { updateStyle, getLayerStyle } = useLayerContext();
+interface GradientSelectProps {
+  colormap: string;
+  onChange: (colormap: string) => void;
+}
+
+// Renders apart from the layer context: the list holds every colormap, and is built even while closed.
+const GradientSelect = memo(({ colormap, onChange }: GradientSelectProps) => {
   const buttonRef = useRef<HTMLButtonElement>(null);
   const [buttonWidth, setButtonWidth] = useState<number>(0);
-  const [selectedLayerGradient, setSelectedLayerGradient] = useState<string>('gray');
-
-  // When the component mount
-  useEffect(() => {
-    const currentStyle = getLayerStyle(layerId);
-    if (currentStyle?.type) {
-      setSelectedLayerGradient(currentStyle.type);
-    } else {
-      setSelectedLayerGradient('gray');
-    }
-  }, [layerId, getLayerStyle]);
 
   useEffect(() => {
     const updateButtonWidth = () => {
@@ -51,23 +44,6 @@ const LayerGradientSelect: React.FC<LayerGradientSelectProps> = ({ layerId }) =>
       resizeObserver.disconnect();
     };
   }, []);
-
-  const handleGradientChange = (selectedValue: string) => {
-    try {
-      const stats = layerStatsService.getLayerStats(layerId);
-      const currentStyle = getLayerStyle(layerId)
-
-      updateStyle(layerId, {
-        type: selectedValue,
-        colors: [],
-        min: currentStyle?.min !== undefined ? currentStyle.min : stats.min,
-        max: currentStyle?.max !== undefined ? currentStyle.max : stats.max
-      });
-      setSelectedLayerGradient(selectedValue);
-    } catch (error) {
-      console.error('Error when loading gradient:', error);
-    }
-  };
 
   const gradients = getFormattedColormaps();
 
@@ -90,15 +66,15 @@ const LayerGradientSelect: React.FC<LayerGradientSelectProps> = ({ layerId }) =>
   return (
     <Select
       className="layer-gradient-select"
-      onSelectionChange={(value) => handleGradientChange(value.toString())}
-      selectedKey={selectedLayerGradient}
+      onSelectionChange={(value) => onChange(value.toString())}
+      selectedKey={colormap}
     >
       <Label>Select a gradient</Label>
       <Button 
         ref={buttonRef}
         className="layer-gradient-select__button"
         style={{
-          '--selected-layer-gradient': `url('${getGradientUrl(selectedLayerGradient)}')`,
+          '--selected-layer-gradient': `url('${getGradientUrl(colormap)}')`,
         } as React.CSSProperties}
       >
         <div className="layer-gradient-select__selected-value-wrapper">
@@ -135,6 +111,13 @@ const LayerGradientSelect: React.FC<LayerGradientSelectProps> = ({ layerId }) =>
       </Popover>
     </Select>
   );
+});
+
+const LayerGradientSelect: React.FC<LayerGradientSelectProps> = ({ layerId }) => {
+  const { updateColormap, getLayerStyle } = useLayerContext();
+  const handleChange = useCallback((colormap: string) => updateColormap(layerId, colormap), [layerId, updateColormap]);
+
+  return <GradientSelect colormap={getLayerStyle(layerId)?.colormap ?? 'gray'} onChange={handleChange} />;
 };
 
 export default LayerGradientSelect;

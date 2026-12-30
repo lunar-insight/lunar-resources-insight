@@ -56,4 +56,13 @@ describe('PeriodicTable selection', () => {
     await userEvent.keyboard('{Control>}a{/Control}')
     expect(onElementSelect).not.toHaveBeenCalled()
   })
+
+  it('keeps the selection on Escape and lets the key reach the modal', async () => {
+    const onKeyDown = vi.fn()
+    render(<div onKeyDown={onKeyDown}>{table(['Thorium', 'Iron'])}</div>)
+    option('Thorium').focus()
+    await userEvent.keyboard('{Escape}')
+    expect(onElementSelect).not.toHaveBeenCalled()
+    expect(onKeyDown).toHaveBeenCalledWith(expect.objectContaining({ key: 'Escape' }))
+  })
 })

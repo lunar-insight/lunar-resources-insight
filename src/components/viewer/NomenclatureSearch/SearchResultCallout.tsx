@@ -12,7 +12,7 @@ interface SearchResultCalloutProps {
   label: string;
   alreadySaved: boolean;
   onSave: () => void;
-  onAnalyze: () => void;
+  onInspect: () => void;
   onDismiss: () => void;
 }
 
@@ -25,7 +25,7 @@ const SearchResultCallout: React.FC<SearchResultCalloutProps> = ({
   label,
   alreadySaved,
   onSave,
-  onAnalyze,
+  onInspect,
   onDismiss,
 }) => {
   const elementRef = useRef<HTMLDivElement>(null);
@@ -52,8 +52,8 @@ const SearchResultCallout: React.FC<SearchResultCalloutProps> = ({
               Save
             </Button>
           )}
-          <Button className={styles.primaryButton} onPress={onAnalyze}>
-            Analyze
+          <Button className={styles.primaryButton} onPress={onInspect}>
+            Inspect
           </Button>
           <TooltipTrigger>
             <Button

@@ -1,4 +1,5 @@
 import type { Feature } from 'components/navigation/FeaturesSection/types';
+import { fetchLayerBounds } from 'geoConfigExporter';
 import {
   boundsIntersect,
   featureAreaKm2,
@@ -25,7 +26,6 @@ import {
 } from './inspectorStatistics';
 import {
   fetchClippedRange,
-  fetchFileBounds,
   fetchPointValues,
   fetchResolutionKm,
   fetchShapeStatistics,
@@ -115,7 +115,7 @@ export const MIN_AREA_KM2 = 1e-6;
 
 export const defaultDependencies = (): InspectorDependencies => ({
   lines: inspectorLines,
-  fetchBounds: fetchFileBounds,
+  fetchBounds: fetchLayerBounds,
   fetchResolution: fetchResolutionKm,
   fetchClip: fetchClippedRange,
   fetchPointValues,

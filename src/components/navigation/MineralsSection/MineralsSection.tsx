@@ -6,6 +6,7 @@ import { DataSourceLegend } from 'components/ui/DataSourceLegend/DataSourceLegen
 import { useZIndex } from 'utils/ZIndexProvider';
 import { useLayerContext } from 'utils/context/LayerContext';
 import { getLayersByMineral, layersConfig } from 'geoConfigExporter';
+import { entryOfLayer } from 'utils/layerEntries';
 import { RockGrid } from './RockGrid';
 import { MineralGrid } from './MineralGrid';
 import { ROCKS, MINERALS } from './data';
@@ -14,6 +15,11 @@ import { ROCKS, MINERALS } from './data';
 function mapLayerIds(mineralId: string): string[] {
   const mineral = MINERALS.find(m => m.id === mineralId);
   return (mineral?.mapMinerals ?? []).flatMap(getLayersByMineral);
+}
+
+// Entries of a mineral in Layer Management, such as "mineral:olivine"
+function mapEntries(mineralId: string): string[] {
+  return [...new Set(mapLayerIds(mineralId).map(id => entryOfLayer(id)))];
 }
 
 // An entry with no map layer cannot be selected
@@ -27,7 +33,7 @@ const DISABLED_ROCK_KEYS = new Set(
 const MineralsSection: React.FC = () => {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const { registerModal, unregisterModal } = useZIndex();
-  const { selectedLayers, addLayer, removeLayer } = useLayerContext();
+  const { selectedLayers, selectedEntries, addLayer, addEntry, removeLayer, removeEntry } = useLayerContext();
 
   // Hover state for bidirectional highlighting
   const [hoveredRockId, setHoveredRockId] = useState<string | null>(null);
@@ -40,9 +46,9 @@ const MineralsSection: React.FC = () => {
   );
   const selectedMinerals = useMemo(
     () => new Set<Key>(
-      MINERALS.filter(mineral => mapLayerIds(mineral.id).some(id => selectedLayers.includes(id))).map(mineral => mineral.id)
+      MINERALS.filter(mineral => mapEntries(mineral.id).some(id => selectedEntries.includes(id))).map(mineral => mineral.id)
     ),
-    [selectedLayers]
+    [selectedEntries]
   );
 
   // Compute minerals to highlight when rock is hovered
@@ -95,12 +101,12 @@ const MineralsSection: React.FC = () => {
     if (keys === 'all') return;
     MINERALS.forEach(mineral => {
       if (keys.has(mineral.id) && !selectedMinerals.has(mineral.id)) {
-        mapLayerIds(mineral.id).forEach(layerId => addLayer(layerId));
+        mapEntries(mineral.id).forEach(entryId => addEntry(entryId));
       } else if (!keys.has(mineral.id) && selectedMinerals.has(mineral.id)) {
-        mapLayerIds(mineral.id).forEach(layerId => removeLayer(layerId));
+        mapEntries(mineral.id).forEach(entryId => removeEntry(entryId));
       }
     });
-  }, [selectedMinerals, addLayer, removeLayer]);
+  }, [selectedMinerals, addEntry, removeEntry]);
 
   return (
     <>
