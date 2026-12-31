@@ -9,11 +9,11 @@ function editing(shape: Cesium.Entity) {
   const globe = fakeGlobe()
   const onPolygonMoved = vi.fn()
   const onCircleMoved = vi.fn()
-  const service = new ShapeMoveService(onPolygonMoved, onCircleMoved)
+  const onDrag = vi.fn()
+  const service = new ShapeMoveService(onPolygonMoved, onCircleMoved, onDrag)
   service.setViewer(globe.viewer)
   service.editShape(shape)
-  globe.viewer.scene.drillPick.mockReturnValue([{ id: new Cesium.Entity() }, { id: shape }])
-  return { ...globe, service, onPolygonMoved, onCircleMoved }
+  return { ...globe, service, onPolygonMoved, onCircleMoved, onDrag }
 }
 
 const outlineOf = (shape: Cesium.Entity) => shape.polyline.positions.getValue(now).map(degreesOf)
@@ -24,7 +24,7 @@ const edgesOf = (corners: Cesium.Cartesian3[]) =>
 
 it('moves the edited polygon and keeps its vertices', () => {
   const polygon = polygonEntity(corners)
-  const { service, onPolygonMoved, controller, groundPrimitives } = editing(polygon)
+  const { service, onPolygonMoved, onDrag, controller, groundPrimitives } = editing(polygon)
 
   service.handleLeftDown(pixel(15, 1))
   expect(service.isDragging).toBe(true)
@@ -42,6 +42,8 @@ it('moves the edited polygon and keeps its vertices', () => {
   service.handleLeftUp()
   expect(onPolygonMoved).toHaveBeenCalledExactlyOnceWith(polygon.id, expect.any(Array))
   expect(onPolygonMoved.mock.calls[0][1].map(degreesOf)).toEqual(verticesOf(polygon))
+  expect(onDrag).toHaveBeenCalledTimes(2)
+  expect(onDrag.mock.lastCall[0].map(degreesOf)).toEqual(verticesOf(polygon))
   expect(verticesOf(polygon)).toHaveLength(3)
   expect(verticesOf(polygon)[0][0]).toBeCloseTo(12, 0)
   expect(outlineOf(polygon)).toEqual([...verticesOf(polygon), verticesOf(polygon)[0]])
@@ -62,6 +64,8 @@ it.each<[string, [number, number][], [number, number], [number, number]]>([
   const before = vertices.map(([lon, lat]) => at(lon, lat))
   const polygon = polygonEntity(before)
   const { service, onPolygonMoved } = editing(polygon)
+  // The grab is on a vertex, on the limit of the inside.
+  vi.spyOn(service, 'isOver').mockReturnValue(true)
 
   service.handleLeftDown(pixel(...grabbed))
   service.handleMouseMove(pixel(...target))
@@ -147,9 +151,8 @@ it('saves nothing for a press that does not move the shape', () => {
 })
 
 it('leaves the camera a press away from the edited shape', () => {
-  const { service, controller, viewer } = editing(polygonEntity(corners))
-  viewer.scene.drillPick.mockReturnValue([{ id: polygonEntity(corners) }, { primitive: {} }])
-  service.handleLeftDown(pixel(15, 1))
+  const { service, controller } = editing(polygonEntity(corners))
+  service.handleLeftDown(pixel(12, 4))
   service.handleMouseMove(pixel(25, 1))
   service.handleLeftUp()
   expect(service.isDragging).toBe(false)
@@ -168,7 +171,30 @@ it('picks nothing without an edited shape', () => {
   const { service, viewer } = editing(polygonEntity(corners))
   service.editShape(null)
   expect(service.isOver(pixel(15, 1))).toBe(false)
-  expect(viewer.scene.drillPick).not.toHaveBeenCalled()
+  expect(viewer.scene.globe.pick).not.toHaveBeenCalled()
+})
+
+it('finds a circle up to its radius, and nothing off the globe', () => {
+  // 30 km is 0.99 degrees.
+  const { service, viewer } = editing(circleEntity(at(30, 0), 30_000))
+  expect(service.isOver(pixel(30.9, 0))).toBe(true)
+  expect(service.isOver(pixel(30.8, 0.8))).toBe(false)
+  viewer.scene.globe.pick.mockReturnValue(undefined)
+  expect(service.isOver(pixel(30, 0))).toBe(false)
+})
+
+it('moves a shape by its label, or by what shows of a tiny one', () => {
+  const circle = circleEntity(at(30, 0), 100)
+  const { service, viewer, onCircleMoved } = editing(circle)
+  expect(service.isOver(pixel(30.2, 0))).toBe(false)
+  viewer.scene.drillPick.mockReturnValue([{ id: new Cesium.Entity() }, { id: circle }])
+  service.handleLeftDown(pixel(30.2, 0))
+  service.handleMouseMove(pixel(35, 0))
+  service.handleLeftUp()
+  expect(onCircleMoved).toHaveBeenCalledOnce()
+
+  service.editShape(null)
+  expect(service.isDrawnAt(pixel(30.2, 0))).toBe(false)
 })
 
 it('undoes the drag in progress when editing stops', () => {

@@ -1,7 +1,9 @@
 import * as Cesium from 'cesium';
 import { GroundLine } from './drawing/GroundLine';
 import { DrawingUtils } from './drawing/DrawingUtils';
+import { pathThrough, setVertices, showShape, verticesOf } from './drawing/shapeVertices';
 import { globeRotation } from 'utils/globeRotation';
+import { pickGround } from 'utils/pickGround';
 
 const CIRCLE_OUTLINE_POINTS = 64;
 
@@ -45,6 +47,8 @@ export class ShapeMoveService {
   constructor(
     private readonly onPolygonMoved: (id: string, positions: Cesium.Cartographic[]) => void,
     private readonly onCircleMoved: (id: string, center: Cesium.Cartographic) => void,
+    /** Called at each step of a drag, with the polygon's vertices or the circle's center. */
+    private readonly onDrag: (points: Cesium.Cartesian3[]) => void,
   ) {}
 
   setViewer(viewer: Cesium.CesiumWidget | null): void {
@@ -64,13 +68,30 @@ export class ShapeMoveService {
     return this.drag !== null;
   }
 
-  /** Whether the edited shape is under the cursor, also when another shape covers it. */
+  /**
+   * Whether the cursor is inside the edited shape, also when another shape covers it.
+   * Found from its geometry, since Cesium picks no fill that it is still building.
+   */
   isOver(position: Cesium.Cartesian2): boolean {
+    if (!this.shape) return false;
+    const ground = pickGround(this.viewer, position);
+    if (!ground) return false;
+    const { ellipsoid } = this.viewer.scene.globe;
+    if (this.shape.polygon) return DrawingUtils.isInside(ground, verticesOf(this.shape), ellipsoid);
+    const radius: number = this.shape.ellipse.semiMajorAxis.getValue(now());
+    return Cesium.Cartesian3.angleBetween(ground, this.shape.position.getValue(now())) * ellipsoid.maximumRadius <= radius;
+  }
+
+  /**
+   * Whether the edited shape is drawn under the cursor, its label included. It finds a
+   * shape too small on screen to have the cursor inside it. Costs a hidden render.
+   */
+  isDrawnAt(position: Cesium.Cartesian2): boolean {
     return this.shape !== null && this.viewer.scene.drillPick(position).some(picked => picked.id === this.shape);
   }
 
   handleLeftDown(position: Cesium.Cartesian2): void {
-    if (!this.isOver(position)) return;
+    if (!this.isOver(position) && !this.isDrawnAt(position)) return;
     const grabbedAt = DrawingUtils.pickGlobePosition(this.viewer, position);
     if (!grabbedAt) return;
 
@@ -79,7 +100,7 @@ export class ShapeMoveService {
       entity,
       pressedAt: Cesium.Cartesian2.clone(position),
       grabbedAt: Cesium.Cartesian3.clone(grabbedAt),
-      points: entity.polygon ? entity.polygon.hierarchy.getValue(now()).positions : [entity.position.getValue(now())],
+      points: entity.polygon ? verticesOf(entity) : [entity.position.getValue(now())],
       movedPoints: null,
       outline: null,
       labelPosition: entity.position,
@@ -99,11 +120,12 @@ export class ShapeMoveService {
 
     if (!drag.outline) {
       drag.outline = new GroundLine(this.viewer.scene);
-      this.showShape(drag, false);
+      showShape(drag.entity, false);
     }
     drag.outline.moveTo(this.outlineCorners(drag));
     // The label follows the drag.
     drag.entity.position = new Cesium.ConstantPositionProperty(drag.movedPoints[0]);
+    this.onDrag(drag.movedPoints);
   }
 
   /** Saves the shape where it was dropped. A press that did not move it saves nothing. */
@@ -116,8 +138,7 @@ export class ShapeMoveService {
     const { ellipsoid } = this.viewer.scene.globe;
     const saved = drag.movedPoints.map(point => ellipsoid.cartesianToCartographic(point));
     if (drag.entity.polygon) {
-      drag.entity.polygon.hierarchy = new Cesium.ConstantProperty(new Cesium.PolygonHierarchy(drag.movedPoints));
-      drag.entity.polyline.positions = new Cesium.ConstantProperty(this.outlineCorners(drag));
+      setVertices(drag.entity, drag.movedPoints);
       this.onPolygonMoved(drag.entity.id, saved);
     } else {
       this.onCircleMoved(drag.entity.id, saved[0]);
@@ -133,21 +154,15 @@ export class ShapeMoveService {
   private endDrag(): void {
     if (this.drag.outline) {
       this.drag.outline.remove();
-      this.showShape(this.drag, true);
+      showShape(this.drag.entity, true);
     }
     this.drag = null;
     this.viewer.scene.screenSpaceCameraController.enableInputs = true;
   }
 
   private outlineCorners({ entity, movedPoints }: ShapeDrag): Cesium.Cartesian3[] {
-    if (entity.polygon) return [...movedPoints, movedPoints[0]];
+    if (entity.polygon) return pathThrough(entity, movedPoints);
     const radius: number = entity.ellipse.semiMajorAxis.getValue(now());
     return circleOutline(movedPoints[0], radius, this.viewer.scene.globe.ellipsoid);
-  }
-
-  private showShape({ entity }: ShapeDrag, show: boolean): void {
-    for (const part of entity.polygon ? [entity.polygon, entity.polyline] : [entity.ellipse]) {
-      part.show = new Cesium.ConstantProperty(show);
-    }
   }
 }

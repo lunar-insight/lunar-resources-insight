@@ -1,7 +1,7 @@
 import * as Cesium from 'cesium';
 import { pointValueService } from './PointValueService';
 import { Feature } from 'components/navigation/FeaturesSection/types';
-import { LineVertexEditingService } from './LineVertexEditingService';
+import { VertexEditingService } from './VertexEditingService';
 import { PointDrawingService } from './drawing/PointDrawingService';
 import { LineDrawingService } from './drawing/LineDrawingService';
 import { PolygonDrawingService } from './drawing/PolygonDrawingService';
@@ -21,8 +21,10 @@ export class FeatureDrawingService {
   private onCircleUpdatedCallback: ((id: string, center: Cesium.Cartographic) => void) | null = null;
   private showFeatures: boolean = true;
   private showLabels: boolean = true;
+
   // Throttles the pick of the hover cursor, which costs a hidden render pass.
   private lastHoverPickTime = 0;
+  private isOverDrawnShape = false;
   private static readonly HOVER_PICK_THROTTLE_MS = 100;
 
   // Drawing services
@@ -33,7 +35,7 @@ export class FeatureDrawingService {
 
   // Editing of the feature in edit mode. Without one, presses go to the camera.
   private editedFeature: Feature | null = null;
-  private lineVertexEditingService: LineVertexEditingService;
+  private vertexEditingService: VertexEditingService;
   private shapeMoveService: ShapeMoveService;
 
   constructor() {
@@ -41,10 +43,12 @@ export class FeatureDrawingService {
     this.lineDrawingService = new LineDrawingService();
     this.polygonDrawingService = new PolygonDrawingService();
     this.circleDrawingService = new CircleDrawingService();
-    this.lineVertexEditingService = new LineVertexEditingService((id, positions) => this.onLineUpdatedCallback?.(id, positions));
+    this.vertexEditingService = new VertexEditingService((shape, positions) =>
+      (shape.polygon ? this.onPolygonUpdatedCallback : this.onLineUpdatedCallback)?.(shape.id, positions));
     this.shapeMoveService = new ShapeMoveService(
       (id, positions) => this.onPolygonUpdatedCallback?.(id, positions),
       (id, center) => this.onCircleUpdatedCallback?.(id, center),
+      points => this.vertexEditingService.moveMarkers(points),
     );
   }
 
@@ -59,7 +63,7 @@ export class FeatureDrawingService {
     this.circleDrawingService.setViewer(viewer);
 
     if (viewerChanged) {
-      this.lineVertexEditingService.setViewer(viewer);
+      this.vertexEditingService.setViewer(viewer);
       this.shapeMoveService.setViewer(viewer);
       this.editedFeature = null;
       this.setupInteractionHandler();
@@ -107,17 +111,18 @@ export class FeatureDrawingService {
 
   /**
    * The feature in edit mode, or null for none. Only this feature reacts to a
-   * press: a polygon or a circle moves with a drag, and a line has its vertices
-   * edited. Editing cancels a drawing in progress.
+   * press: a line and a polygon have their vertices edited, and a drag elsewhere on
+   * a polygon or on a circle moves it. Editing cancels a drawing in progress.
    */
   editFeature(feature: Feature | null) {
     if (!this.viewer) return;
     if (feature && this.currentTool) this.cancelDrawing();
 
-    const isLine = feature?.type === 'line';
-    this.lineVertexEditingService.editLine(isLine ? feature.entity : null, feature ? hexaToCesiumColor(feature.color) : undefined);
-    this.shapeMoveService.editShape(feature && !isLine ? feature.entity : null);
+    const hasVertices = feature?.type === 'line' || feature?.type === 'polygon';
+    this.vertexEditingService.editShape(hasVertices ? feature.entity : null, feature ? hexaToCesiumColor(feature.color) : undefined);
+    this.shapeMoveService.editShape(feature && feature.type !== 'line' ? feature.entity : null);
     this.editedFeature = feature;
+    this.isOverDrawnShape = false;
   }
 
   /** Starts a drawing tool. The drawing in progress, if any, is removed. */
@@ -252,12 +257,11 @@ export class FeatureDrawingService {
     this.handler = new Cesium.ScreenSpaceEventHandler(this.viewer.canvas);
 
     this.handler.setInputAction((click: Cesium.ScreenSpaceEventHandler.PositionedEvent) => {
-      this.lineVertexEditingService.handleLeftDown(click.position);
-      this.shapeMoveService.handleLeftDown(click.position);
+      if (!this.vertexEditingService.handleLeftDown(click.position)) this.shapeMoveService.handleLeftDown(click.position);
     }, Cesium.ScreenSpaceEventType.LEFT_DOWN);
 
     this.handler.setInputAction((movement: Cesium.ScreenSpaceEventHandler.MotionEvent) => {
-      this.lineVertexEditingService.handleMouseMove(movement.endPosition);
+      this.vertexEditingService.handleMouseMove(movement.endPosition);
       this.shapeMoveService.handleMouseMove(movement.endPosition);
       this.handleHover(movement.endPosition);
     }, Cesium.ScreenSpaceEventType.MOUSE_MOVE);
@@ -266,34 +270,35 @@ export class FeatureDrawingService {
     const { SHIFT, CTRL, ALT } = Cesium.KeyboardEventModifier;
     for (const modifier of [undefined, SHIFT, CTRL, ALT]) {
       this.handler.setInputAction(() => {
-        this.lineVertexEditingService.handleLeftUp();
+        this.vertexEditingService.handleLeftUp();
         this.shapeMoveService.handleLeftUp();
       }, Cesium.ScreenSpaceEventType.LEFT_UP, modifier);
     }
 
     // Right-click handler
     this.handler.setInputAction((click: Cesium.ScreenSpaceEventHandler.PositionedEvent) => {
-      this.lineVertexEditingService.handleRightClick(click.position);
+      this.vertexEditingService.handleRightClick(click.position);
     }, Cesium.ScreenSpaceEventType.RIGHT_CLICK);
   }
 
   /** Sets the cursor over the feature in edit mode. Out of this mode, the globe keeps its own. */
   private handleHover(position: Cesium.Cartesian2) {
     if (!this.editedFeature) return;
+    this.viewer.canvas.style.cursor = this.cursorOver(position);
+  }
 
-    if (this.editedFeature.type === 'line') {
-      this.viewer.canvas.style.cursor = this.lineVertexEditingService.handleHover(position) ?? 'default';
-      return;
-    }
-    if (this.shapeMoveService.isDragging) {
-      this.viewer.canvas.style.cursor = 'grabbing';
-      return;
-    }
+  private cursorOver(position: Cesium.Cartesian2): string {
+    if (this.shapeMoveService.isDragging) return 'grabbing';
+    const vertexCursor = this.vertexEditingService.handleHover(position);
+    if (vertexCursor) return vertexCursor;
+    if (this.shapeMoveService.isOver(position)) return 'grab';
 
     const now = Date.now();
-    if (now - this.lastHoverPickTime < FeatureDrawingService.HOVER_PICK_THROTTLE_MS) return;
-    this.lastHoverPickTime = now;
-    this.viewer.canvas.style.cursor = this.shapeMoveService.isOver(position) ? 'grab' : 'default';
+    if (now - this.lastHoverPickTime >= FeatureDrawingService.HOVER_PICK_THROTTLE_MS) {
+      this.lastHoverPickTime = now;
+      this.isOverDrawnShape = this.shapeMoveService.isDrawnAt(position);
+    }
+    return this.isOverDrawnShape ? 'grab' : 'default';
   }
 
   /** Ends a line or a polygon. One that could not be saved is cancelled, which releases its tool button. */

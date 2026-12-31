@@ -15,8 +15,8 @@ How a saved line, polygon or circle is changed with the mouse on the globe: the 
    v
  FeaturesSection --> FeatureDrawingService.editFeature
    |                   presses and moves on the globe
-   +--> LineVertexEditingService: a line's vertices
-   +--> ShapeMoveService: a polygon or a circle
+   +--> VertexEditingService: the vertices of a line or a polygon
+   +--> ShapeMoveService: a polygon or a circle, as a whole
           |  GroundLine replaces the shape during a drag
           v
         saved on release --> FeaturesContext --> Inspector
@@ -38,11 +38,17 @@ A filled shape on the ground takes seconds to build at each change of geometry, 
 
 A drag starts once the cursor has moved past Cesium's click tolerance, and a press that stays below it saves nothing. The camera's inputs are off from the press to the release.
 
-`ShapeMoveService` looks for the edited shape among everything under the cursor, so a circle covered by a polygon can still be moved.
+A press on a polygon goes to `VertexEditingService` first. When no vertex or edge is within reach, it goes to `ShapeMoveService`, so a drag from the inside moves the polygon. The vertex markers follow it. From the inside, an edge is caught only when the opposite one is over 3 times further, and the reach of the vertices shrinks inside a tiny or thin polygon, so there is always a middle to move it from.
+
+`ShapeMoveService` finds from the geometry of the edited shape whether the cursor is on it. The label moves it too. A circle covered by a polygon can still be moved, and so can a new shape whose fill Cesium has not built yet. The stand-in for that fill (see `src/services/drawing/showUntilBuilt.ts`) is hidden during a drag and drawn again at the new place.
 
 A shape moves with the shortest rotation around the globe's center that takes the grabbed point to the cursor. Its edges and angles stay the same at any distance and near the poles. Its orientation follows the great circle of the move, not north: a long move away from the equator turns it relative to north, and a move across a pole turns its north side to the south. The rotation is computed from the start of the drag, so the path between the start and the end does not count.
 
-`LineVertexEditingService` shows a marker on each vertex of the edited line. A drag from a marker moves the vertex, a drag from a segment adds one, and a right click on a marker deletes it. The globe menu leaves that right click to the service.
+`VertexEditingService` shows a marker on each vertex of the edited line or polygon. A drag from a marker moves the vertex, a drag from an edge adds one, and a right click on a marker deletes it. The globe menu leaves that right click to the service.
+
+A line keeps at least 2 vertices and a polygon 3. A change that leaves a polygon without an area is not saved, since Cesium stops rendering the globe on such a polygon.
+
+The distance from the cursor to a vertex or an edge is measured on screen, in pixels. The shapes are drawn on the terrain, and their vertices are not all stored at its height, so the service takes the height of the ground under the cursor for all of them. The result is exact where the cursor is on the shape, which is where it counts, and costs one terrain lookup for each move of the mouse. What is behind the globe is left out, although its markers show through. A marker just past the horizon can still be used, since it is seen.
 
 ## Configuration reference
 
@@ -50,7 +56,7 @@ A shape moves with the shortest rotation around the globe's center that takes th
 |---|---|
 | Edit mode state | `src/utils/context/FeaturesContext.tsx` |
 | Movement that starts a drag | `src/services/drawing/DrawingUtils.ts` |
-| Distances that catch a vertex or a segment | `src/services/LineVertexEditingService.ts` |
+| Distances that catch a vertex or an edge | `src/services/VertexEditingService.ts` |
 | Rotation that moves a shape | `src/utils/globeRotation.ts` |
-| Pace of the cursor's shape check | `src/services/FeatureDrawingService.ts` |
+| Pace of the check for the label of a shape | `src/services/FeatureDrawingService.ts` |
 | Look of the outline | `src/services/drawing/GroundLine.ts` |

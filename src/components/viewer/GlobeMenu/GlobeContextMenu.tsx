@@ -7,7 +7,7 @@ import { useMeasurementContext } from 'utils/context/MeasurementContext';
 import { GLOBE_POPUP_ATTRIBUTE, useGlobePopup, type GlobeMenuPopup } from 'utils/context/GlobePopupContext';
 import { usePointDrop } from 'utils/context/PointDropContext';
 import { DrawingUtils } from 'services/drawing/DrawingUtils';
-import { LineVertexEditingService } from 'services/LineVertexEditingService';
+import { VertexEditingService } from 'services/VertexEditingService';
 import { sampleElevation } from 'services/inspector/inspectorRequests';
 import { formatCoordinatePair } from 'utils/featurePointNaming';
 import { useCopyCoordinates } from 'hooks/useCopyCoordinates';
@@ -39,14 +39,14 @@ function useMenuElevation(menu: GlobeMenuPopup | null): number | null | undefine
  * The menu a right click on the ground opens: the coordinate and the
  * elevation, then "Create point" and "Copy coordinates". A right click that
  * an active tool uses (finishing a line or polygon, canceling a measurement,
- * deleting a line vertex) opens nothing. Cesium fires RIGHT_CLICK only when
+ * deleting a vertex of the edited shape) opens nothing. Cesium fires RIGHT_CLICK only when
  * the mouse moved less than its click tolerance, so a right-drag zoom never
  * opens it. Must be mounted inside .viewerContainer, since the click position
  * is relative to the canvas.
  */
 const GlobeContextMenu: React.FC = () => {
   const { viewer } = useViewer();
-  const { features, activeDrawingTool } = useFeaturesContext();
+  const { editedFeatureId, activeDrawingTool } = useFeaturesContext();
   const { isActive: isMeasuring } = useMeasurementContext();
   const { popup, openMenu, closePopup, closeMenuKeepingHold } = useGlobePopup();
   const { dropPoint } = usePointDrop();
@@ -56,11 +56,11 @@ const GlobeContextMenu: React.FC = () => {
   const elevation = useMenuElevation(menu);
 
   // Read by the Cesium handlers, which are set up once per viewer.
-  const stateRef = useRef({ activeDrawingTool, isMeasuring, hasLines: false, openMenu });
+  const stateRef = useRef({ activeDrawingTool, isMeasuring, isEditing: false, openMenu });
   stateRef.current = {
     activeDrawingTool,
     isMeasuring,
-    hasLines: features.some(feature => feature.type === 'line'),
+    isEditing: editedFeatureId !== null,
     openMenu,
   };
 
@@ -69,12 +69,12 @@ const GlobeContextMenu: React.FC = () => {
 
     const handler = new Cesium.ScreenSpaceEventHandler(viewer.canvas);
     // Checked at the press, before the vertex editing's own click handler
-    // deletes the vertex. Picking only runs when a line exists.
+    // deletes the vertex. Picking only runs in edit mode.
     let pressedOnVertex = false;
 
     handler.setInputAction((event: Cesium.ScreenSpaceEventHandler.PositionedEvent) => {
-      pressedOnVertex = stateRef.current.hasLines
-        && LineVertexEditingService.isVertexMarker(viewer.scene.pick(event.position));
+      pressedOnVertex = stateRef.current.isEditing
+        && VertexEditingService.pickMarker(viewer, event.position) !== null;
     }, Cesium.ScreenSpaceEventType.RIGHT_DOWN);
 
     handler.setInputAction((event: Cesium.ScreenSpaceEventHandler.PositionedEvent) => {

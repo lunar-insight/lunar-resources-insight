@@ -13,6 +13,8 @@ Object.assign((Cesium as any).ContextLimits, { _minimumAliasedLineWidth: 1, _max
 export const { BoundingSphereState } = Cesium as unknown as { BoundingSphereState: { PENDING: number; DONE: number } };
 
 const PIXELS_PER_DEGREE = 10;
+// The view is tilted: ground 100 m higher shows 1 pixel further along the latitudes.
+const PIXELS_PER_METER = 0.01;
 const { MOON } = Cesium.Ellipsoid;
 
 export const at = (lon: number, lat: number) => Cesium.Cartesian3.fromDegrees(lon, lat, 0, MOON);
@@ -33,7 +35,10 @@ export const degreesOf = (position: Cesium.Cartesian3 | Cesium.Cartographic): [n
   return [longitude, latitude].map(angle => Math.round(Cesium.Math.toDegrees(angle) * 100) / 100 + 0) as [number, number];
 };
 
-export function fakeGlobe() {
+/** A globe whose terrain is flat, at `terrainHeight` meters. */
+export function fakeGlobe(terrainHeight = 0) {
+  const groundAt = (screen: { x: number; y: number }) => Cesium.Cartesian3.fromDegrees(
+    screen.x / PIXELS_PER_DEGREE, (screen.y - terrainHeight * PIXELS_PER_METER) / PIXELS_PER_DEGREE, terrainHeight, MOON);
   const controller = { enableInputs: true };
   const groundPrimitives = new Set<unknown>();
   const fillState = vi.fn((_shape: Cesium.Entity) => BoundingSphereState.PENDING);
@@ -42,9 +47,13 @@ export function fakeGlobe() {
     canvas: document.createElement('canvas'),
     entities: new Cesium.EntityCollection(),
     dataSourceDisplay: { defaultDataSource: { _visualizers: [{}, geometryVisualizer] } },
-    camera: { pickEllipsoid: vi.fn((): Cesium.Cartesian3 => undefined) },
+    camera: {
+      pickEllipsoid: vi.fn((): Cesium.Cartesian3 => undefined),
+      getPickRay: (screen: Cesium.Cartesian2) => screen,
+      positionWC: Cesium.Cartesian3.multiplyByScalar(at(20, 0), 1000, new Cesium.Cartesian3()),
+    },
     scene: {
-      globe: { ellipsoid: MOON },
+      globe: { ellipsoid: MOON, pick: vi.fn(groundAt) },
       screenSpaceCameraController: controller,
       requestRender: vi.fn(),
       postRender: new Cesium.Event(),
@@ -54,10 +63,11 @@ export function fakeGlobe() {
       },
       pick: vi.fn((): unknown => undefined),
       drillPick: vi.fn((): unknown[] => []),
-      pickPosition: vi.fn((screen: Cesium.Cartesian2) => at(screen.x / PIXELS_PER_DEGREE, screen.y / PIXELS_PER_DEGREE)),
+      pickPosition: vi.fn(groundAt),
       cartesianToCanvasCoordinates: vi.fn((position: Cesium.Cartesian3) => {
-        const { longitude, latitude } = MOON.cartesianToCartographic(position);
-        return pixel(Cesium.Math.toDegrees(longitude), Cesium.Math.toDegrees(latitude));
+        const { longitude, latitude, height } = MOON.cartesianToCartographic(position);
+        const place = pixel(Cesium.Math.toDegrees(longitude), Cesium.Math.toDegrees(latitude));
+        return new Cesium.Cartesian2(place.x, place.y + height * PIXELS_PER_METER);
       }),
     },
   };

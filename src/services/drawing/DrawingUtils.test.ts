@@ -20,6 +20,18 @@ it.each([
   expect(DrawingUtils.hasArea([...corners], Cesium.Ellipsoid.MOON)).toBe(expected)
 })
 
+it.each<[string, [number, number], [number, number][], boolean]>([
+  ['inside', [17, 1], [[10, 0], [20, 0], [20, 5]], true],
+  ['beside', [12, 4], [[10, 0], [20, 0], [20, 5]], false],
+  ['in the notch of', [15, 6], [[10, 0], [20, 0], [20, 10], [15, 3], [10, 10]], false],
+  ['north of a parallel, under the great circle that closes', [10, 40.2], [[0, 40], [20, 40], [10, 30]], true],
+  ['inside, over 180 degrees,', [-179, 1], [[170, -5], [-170, -5], [-170, 5], [170, 5]], true],
+  ['inside, on a pole,', [0, 90], [[0, 80], [120, 80], [-120, 80]], true],
+  ['on the other side of the globe from', [-163, -1], [[10, 0], [20, 0], [20, 5]], false],
+])('tells that a position is %s a polygon', (_, position, corners, expected) => {
+  expect(DrawingUtils.isInside(at(...position), corners.map(corner => at(...corner)), Cesium.Ellipsoid.MOON)).toBe(expected)
+})
+
 it('picks the terrain, then the ellipsoid', () => {
   const { viewer } = fakeGlobe()
   expect(DrawingUtils.pickGlobePosition(viewer, pixel(20, 10))).toEqual(at(20, 10))

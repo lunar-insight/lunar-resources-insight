@@ -45,11 +45,18 @@ const fillGeometry = ({ polygon, ellipse, position }: Cesium.Entity, ellipsoid: 
 const fillColor = ({ polygon, ellipse }: Cesium.Entity): Cesium.Color =>
   (polygon ?? ellipse).material.getValue(Cesium.JulianDate.now()).color;
 
+/** The property that changes when the shape is edited or moved. */
+const fillPlace = ({ polygon, position }: Cesium.Entity): unknown => (polygon ? polygon.hierarchy : position);
+
+const isFillShown = ({ polygon, ellipse }: Cesium.Entity): boolean =>
+  (polygon ?? ellipse).show?.getValue(Cesium.JulianDate.now()) ?? true;
+
 /**
  * Shows a stand-in for the fill of a polygon or a circle just added, while Cesium
  * builds it in a worker. The first fill of a session can take over ten seconds,
  * since the worker's script loads behind the Inspector's requests. The stand-in is
- * built once, during the next render.
+ * built during the next render, and again when the shape is edited before its fill is
+ * ready. It is hidden with the shape.
  */
 export function showUntilBuilt({ entities, dataSourceDisplay, scene }: Cesium.CesiumWidget, shape: Cesium.Entity): void {
   // Only the fill counts: the outline of a polygon is never ready when Cesium cannot build it.
@@ -61,15 +68,33 @@ export function showUntilBuilt({ entities, dataSourceDisplay, scene }: Cesium.Ce
   };
 
   let color = fillColor(shape);
+  let place = fillPlace(shape);
   // First in the collection, so it is drawn below the lines.
-  const standIn: Cesium.GroundPrimitive = scene.groundPrimitives.add(createStandIn(fillGeometry(shape, scene.globe.ellipsoid), color), 0);
+  const addStandIn = (): Cesium.GroundPrimitive =>
+    scene.groundPrimitives.add(createStandIn(fillGeometry(shape, scene.globe.ellipsoid), color), 0);
+  let standIn = addStandIn();
 
   // Cesium draws a fill from the render after the one that makes it ready, so the
   // two never overlap.
   const removeListener = scene.postRender.addEventListener(() => {
+    // Cesium builds no fill while the shape is hidden, as during a drag.
+    const isHidden = entities.contains(shape) && !isFillShown(shape);
+    if (standIn.show === isHidden) {
+      standIn.show = !isHidden;
+      scene.requestRender();
+    }
+    if (isHidden) return;
     if (!isBuilding()) {
       removeListener();
       scene.groundPrimitives.remove(standIn);
+      scene.requestRender();
+      return;
+    }
+    if (fillPlace(shape) !== place) {
+      place = fillPlace(shape);
+      color = fillColor(shape);
+      scene.groundPrimitives.remove(standIn);
+      standIn = addStandIn();
       scene.requestRender();
       return;
     }

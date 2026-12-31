@@ -55,6 +55,22 @@ export class DrawingUtils {
     return Math.abs(area) > perimeter * MIN_SHAPE_WIDTH_M;
   }
 
+  /** Whether a position on the globe is inside a polygon, on the plane Cesium fills it on. */
+  static isInside(position: Cesium.Cartesian3, corners: Cesium.Cartesian3[], ellipsoid: Cesium.Ellipsoid): boolean {
+    const tangentPlane = Cesium.EllipsoidTangentPlane.fromPoints(corners, ellipsoid);
+    // The other side of the globe projects on the same plane.
+    if (Cesium.Cartesian3.dot(position, tangentPlane.plane.normal) <= 0) return false;
+    const { x, y } = tangentPlane.projectPointOntoPlane(position);
+    const flatCorners = tangentPlane.projectPointsOntoPlane(corners);
+    let isInside = false;
+    flatCorners.forEach((corner, i) => {
+      const next = flatCorners[(i + 1) % flatCorners.length];
+      if (corner.y > y === next.y > y) return;
+      if (x < corner.x + ((y - corner.y) / (next.y - corner.y)) * (next.x - corner.x)) isInside = !isInside;
+    });
+    return isInside;
+  }
+
   /** Whether the cursor has moved far enough from the press to drag. */
   static isDrag(pressedAt: Cesium.Cartesian2, position: Cesium.Cartesian2): boolean {
     return Cesium.Cartesian2.distance(pressedAt, position) >= CLICK_TOLERANCE_PX;

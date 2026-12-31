@@ -1,4 +1,5 @@
 import * as Cesium from 'cesium'
+import { setVertices, showShape } from './shapeVertices'
 import { showUntilBuilt } from './showUntilBuilt'
 import { at, BoundingSphereState, circleEntity, degreesOf, fakeGlobe, polygonEntity, standInsOf } from '../globeTestUtils'
 
@@ -62,6 +63,38 @@ it('goes away with a shape removed before its fill is built', () => {
   render()
   expect(standIns()).toEqual([])
   expect(fillState(shape)).toBe(PENDING)
+})
+
+it.each<[string, () => Cesium.Entity, (shape: Cesium.Entity) => void, (geometry: any) => unknown, unknown]>([
+  ['polygon', () => polygonEntity(CORNERS), shape => setVertices(shape, [at(30, 0), at(40, 0), at(40, 5)]),
+    geometry => geometry._polygonHierarchy.positions.map(degreesOf), [[30, 0], [40, 0], [40, 5]]],
+  ['circle', () => circleEntity(at(10, 0)), shape => { shape.position = new Cesium.ConstantPositionProperty(at(30, 0)) },
+    geometry => degreesOf(geometry._center), [30, 0]],
+])('is hidden while a %s is dragged, and drawn where it is dropped', (_, make, drop, placeOf, expected) => {
+  const { shape, viewer, fillState, render, standIns } = shown(make())
+  const [first] = standIns()
+  showShape(shape, false)
+  // Cesium has nothing to build for a hidden shape.
+  fillState.mockReturnValue(DONE)
+  render()
+  render()
+  expect(standIns()).toEqual([first])
+  expect(first.show).toBe(false)
+  expect(viewer.scene.requestRender).toHaveBeenCalledOnce()
+
+  drop(shape)
+  showShape(shape, true)
+  fillState.mockReturnValue(PENDING)
+  render()
+  const [second] = standIns()
+  expect(standIns()).toHaveLength(1)
+  expect(second).not.toBe(first)
+  expect(second.show).toBe(true)
+  expect(placeOf(instanceOf(second).geometry)).toEqual(expected)
+
+  fillState.mockReturnValue(DONE)
+  render()
+  expect(standIns()).toEqual([])
 })
 
 it('takes the new color of the shape', () => {

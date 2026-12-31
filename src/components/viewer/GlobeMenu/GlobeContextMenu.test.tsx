@@ -23,7 +23,7 @@ vi.mock('cesium', async (importOriginal) => {
 const viewerState: { viewer: unknown } = { viewer: null }
 vi.mock('utils/context/ViewerContext', () => ({ useViewer: () => viewerState }))
 
-const featuresState: { features: { type: string }[]; activeDrawingTool: string | null } = { features: [], activeDrawingTool: null }
+const featuresState: { editedFeatureId: string | null; activeDrawingTool: string | null } = { editedFeatureId: null, activeDrawingTool: null }
 vi.mock('utils/context/FeaturesContext', () => ({ useFeaturesContext: () => featuresState }))
 
 const measurementState = { isActive: false }
@@ -53,13 +53,15 @@ import { GlobePopupProvider } from 'utils/context/GlobePopupContext'
 import GlobeContextMenu from './GlobeContextMenu'
 
 const position = Cesium.Cartesian3.fromDegrees(-32.08816, -18.2145371, 0, Cesium.Ellipsoid.MOON)
-const vertexMarker = { id: new Cesium.Entity({ properties: { _isVertexMarker: true } }) }
+const vertexMarker = { id: new Cesium.Entity({ position, properties: { _isVertexMarker: true } }) }
+const above = Cesium.Cartesian3.multiplyByScalar(position, 3, new Cesium.Cartesian3())
 
 function fakeViewer() {
   return {
     canvas: document.createElement('canvas'),
-    scene: { pick: vi.fn((): unknown => undefined) },
-    camera: { moveStart: new Cesium.Event() },
+    scene: { pick: vi.fn((): unknown => undefined), globe: { ellipsoid: Cesium.Ellipsoid.MOON } },
+    camera: { moveStart: new Cesium.Event(), positionWC: above, getPickRay: vi.fn(), pickEllipsoid: vi.fn() },
+    entities: new Cesium.EntityCollection(),
   }
 }
 
@@ -77,7 +79,7 @@ const renderMenu = () => render(<GlobePopupProvider><GlobeContextMenu /></GlobeP
 beforeEach(() => {
   Object.keys(inputActions).forEach(key => delete inputActions[key])
   viewerState.viewer = fakeViewer()
-  featuresState.features = []
+  featuresState.editedFeatureId = null
   featuresState.activeDrawingTool = null
   measurementState.isActive = false
   pickGlobePosition.mockReset().mockReturnValue(position)
@@ -121,7 +123,7 @@ describe('opening', () => {
     expect(screen.queryByRole('menu')).not.toBeInTheDocument()
   })
 
-  it('leaves the right click to a drawing tool, a measurement and a line vertex', () => {
+  it('leaves the right click to a drawing tool, a measurement and a vertex', () => {
     const { rerender } = renderMenu()
     const update = (change: () => void) => {
       change()
@@ -137,7 +139,7 @@ describe('opening', () => {
     rightClick()
     update(() => {
       measurementState.isActive = false
-      featuresState.features = [{ type: 'line' }]
+      featuresState.editedFeatureId = 'polygon'
     })
     viewer().scene.pick.mockReturnValue(vertexMarker)
     rightClick()
@@ -145,12 +147,21 @@ describe('opening', () => {
     expect(screen.queryByRole('menu')).not.toBeInTheDocument()
   })
 
-  it('picks only when a line exists', () => {
+  it('opens where a vertex behind the globe shows through', () => {
+    featuresState.editedFeatureId = 'polygon'
+    renderMenu()
+    viewer().scene.pick.mockReturnValue(vertexMarker)
+    viewer().camera.positionWC = Cesium.Cartesian3.negate(above, new Cesium.Cartesian3())
+    rightClick()
+    expect(screen.getByRole('menu')).toBeInTheDocument()
+  })
+
+  it('picks only in edit mode', () => {
     const { rerender } = renderMenu()
     rightClick()
     expect(viewer().scene.pick).not.toHaveBeenCalled()
 
-    featuresState.features = [{ type: 'line' }]
+    featuresState.editedFeatureId = 'polygon'
     rerender(<GlobePopupProvider><GlobeContextMenu /></GlobePopupProvider>)
     rightClick()
     expect(viewer().scene.pick).toHaveBeenCalledTimes(1)

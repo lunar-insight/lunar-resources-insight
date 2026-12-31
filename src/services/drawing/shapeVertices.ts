@@ -1,0 +1,25 @@
+import * as Cesium from 'cesium';
+
+/** The vertices of a line or a polygon. */
+export const verticesOf = (shape: Cesium.Entity): Cesium.Cartesian3[] => {
+  const now = Cesium.JulianDate.now();
+  return shape.polygon ? shape.polygon.hierarchy.getValue(now).positions : shape.polyline.positions.getValue(now);
+};
+
+/** The path drawn through these vertices of the shape: a polygon closes on its first one. */
+export const pathThrough = (shape: Cesium.Entity, vertices: Cesium.Cartesian3[]): Cesium.Cartesian3[] =>
+  shape.polygon ? [...vertices, vertices[0]] : vertices;
+
+/** Gives a line or a polygon new vertices. Its label stays at the first one. */
+export const setVertices = (shape: Cesium.Entity, vertices: Cesium.Cartesian3[]): void => {
+  if (shape.polygon) shape.polygon.hierarchy = new Cesium.ConstantProperty(new Cesium.PolygonHierarchy(vertices));
+  shape.polyline.positions = new Cesium.ConstantProperty(pathThrough(shape, vertices));
+  shape.position = new Cesium.ConstantPositionProperty(vertices[0]);
+};
+
+/** Shows or hides a shape, and leaves its label. */
+export const showShape = (shape: Cesium.Entity, show: boolean): void => {
+  for (const part of [shape.polygon, shape.polyline, shape.ellipse]) {
+    if (part) part.show = new Cesium.ConstantProperty(show);
+  }
+};
