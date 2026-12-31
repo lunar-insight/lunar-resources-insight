@@ -191,13 +191,15 @@ export class FeatureDrawingService {
         Cesium.ScreenSpaceEventType.MOUSE_MOVE
       );
 
-      // Setup right-click to finish
+      // A right click finishes a line or a polygon, and cancels a circle, which its last click finishes
       this.handler.setInputAction(
         () => {
           if (this.currentTool === 'line') {
             this.endDrawing(this.lineDrawingService.handleRightClick());
           } else if (this.currentTool === 'polygon') {
             this.endDrawing(this.polygonDrawingService.handleRightClick());
+          } else {
+            this.cancelDrawing();
           }
         },
         Cesium.ScreenSpaceEventType.RIGHT_CLICK

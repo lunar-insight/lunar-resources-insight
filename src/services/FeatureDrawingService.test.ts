@@ -187,6 +187,30 @@ describe('the end of a drawing', () => {
   })
 })
 
+describe('a right click with a circle tool', () => {
+  const [first, second] = [pixel(10, 0), pixel(20, 0)]
+
+  it.each([
+    ['circle', []], ['circle', [first]],
+    ['two-point-circle', []], ['two-point-circle', [first]],
+    ['three-point-circle', []], ['three-point-circle', [first]], ['three-point-circle', [first, second]],
+  ])('removes the unfinished %s and leaves the tool (clicks: %j)', (tool, clicks) => {
+    const { service, viewer, groundPrimitives, callbacks, input } = globeWithService()
+    service.startDrawing(tool)
+    clicks.forEach(place => input(LEFT_CLICK, place))
+    input(MOUSE_MOVE, pixel(20, 5))
+    expect(viewer.entities.values.length > 0).toBe(clicks.length > 0)
+
+    input(RIGHT_CLICK, pixel(20, 5))
+    expect(viewer.entities.values).toHaveLength(0)
+    expect(groundPrimitives.size).toBe(0)
+    expect(callbacks.cancelled).toHaveBeenCalledOnce()
+    expect(callbacks.created).not.toHaveBeenCalled()
+    // The globe takes presses again.
+    expect(service.handler.getInputAction(LEFT_DOWN)).toBeDefined()
+  })
+})
+
 describe('a tool picked during a drawing', () => {
   const escape = () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
 
