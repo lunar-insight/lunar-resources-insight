@@ -41,6 +41,7 @@ vi.mock('hooks/useLoadingScreen', () => ({ default: vi.fn() }))
 vi.mock('../BottomRightControls/BottomRightControls', () => ({ default: (): null => null }))
 vi.mock('../TopRightControls/TopRightControls', () => ({ default: (): null => null }))
 
+import { applyLunarTerrainBounds } from 'utils/lunarTerrainBounds'
 import CesiumComponent from './CesiumComponent'
 
 beforeEach(() => {
@@ -51,6 +52,13 @@ beforeEach(() => {
 
 /** The component, once its terrain has loaded. */
 const show = () => act(async () => render(<CesiumComponent />))
+
+// Creating the viewer starts the download of Earth's terrain heights unless they are
+// already set, and a ground primitive built on its first frame stops the globe without them.
+it('sets the terrain bounds of the Moon before it creates the viewer', async () => {
+  await show()
+  expect(applyLunarTerrainBounds).toHaveBeenCalledBefore(Cesium.CesiumWidget as any)
+})
 
 it('loads the sky box of the globe', async () => {
   await show()
