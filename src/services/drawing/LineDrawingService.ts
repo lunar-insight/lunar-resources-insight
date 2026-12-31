@@ -1,7 +1,7 @@
 import * as Cesium from 'cesium';
-import { DrawingServiceBase } from './DrawingServiceBase';
 import { GROUND_LINE_GRANULARITY, GroundLine } from './GroundLine';
 import { LineMaterial } from './LineMaterial';
+import { PathDrawingService } from './PathDrawingService';
 import { Feature } from 'components/navigation/FeaturesSection/types';
 import { generateFeatureName } from 'utils/context/FeaturesContext';
 
@@ -10,8 +10,7 @@ import { generateFeatureName } from 'utils/context/FeaturesContext';
  * Handles multi-point line drawing with geodesic arcs, mouse movement preview,
  * and completion via right-click or double-click.
  */
-export class LineDrawingService extends DrawingServiceBase {
-  private positions: Cesium.Cartesian3[] = [];
+export class LineDrawingService extends PathDrawingService {
   // The segments between the points clicked, and the one that follows the cursor.
   private drawnLine: GroundLine | null = null;
   private cursorLine: GroundLine | null = null;
@@ -47,6 +46,7 @@ export class LineDrawingService extends DrawingServiceBase {
    * @returns Whether a line was saved
    */
   handleDoubleClick(): boolean {
+    if (this.removeRepeatedPoint()) this.drawnLine.moveTo(this.positions);
     return this.finishLine();
   }
 
@@ -59,7 +59,7 @@ export class LineDrawingService extends DrawingServiceBase {
     this.cursorLine?.remove();
     this.drawnLine = null;
     this.cursorLine = null;
-    this.positions = [];
+    this.clearPoints();
   }
 
   /**
@@ -74,22 +74,7 @@ export class LineDrawingService extends DrawingServiceBase {
    * @param screenPosition - The screen coordinates for the new point
    */
   private addPoint(screenPosition: Cesium.Cartesian2): void {
-    if (!this.viewer) return;
-
-    const cartesian = this.pickGlobePosition(screenPosition);
-
-    if (!cartesian) {
-      console.warn('Could not pick position on globe');
-      return;
-    }
-
-    // Check for duplicate position
-    const lastPosition = this.positions[this.positions.length - 1];
-    if (lastPosition && Cesium.Cartesian3.equals(lastPosition, cartesian)) {
-      return;
-    }
-
-    this.positions.push(Cesium.Cartesian3.clone(cartesian));
+    if (!this.viewer || !this.addClickedPoint(screenPosition)) return;
 
     this.drawnLine ??= new GroundLine(this.viewer.scene);
     this.cursorLine ??= new GroundLine(this.viewer.scene, Cesium.Color.CYAN.withAlpha(0.5));

@@ -60,6 +60,87 @@ it.each(['handleRightClick', 'handleDoubleClick'] as const)('saves a polygon and
   expect(onCreated.mock.calls[0][0].metadata.positions.map(degreesOf)).toEqual(corners)
 })
 
+const savedCorners = (viewer: Cesium.CesiumWidget) =>
+  viewer.entities.values[0].polygon.hierarchy.getValue(now).positions.map(degreesOf)
+
+it('adds no corner with the second click of a double click that moved by a pixel', () => {
+  const { service, viewer, lines } = drawing()
+  for (const corner of [pixel(10, 0), pixel(20, 0), pixel(20, 5), pixel(20.1, 5)]) service.handleClick(corner)
+  service.handleDoubleClick()
+  expect(savedCorners(viewer)).toEqual([[10, 0], [20, 0], [20, 5]])
+  expect(lines()).toEqual([[[10, 0], [20, 0], [20, 5], [10, 0]]])
+})
+
+it('adds no corner with a double click whose two clicks each slip by a few pixels', () => {
+  const { service, viewer } = drawing()
+  for (const corner of [pixel(10, 0), pixel(20, 0), pixel(20, 5), pixel(20.9, 5)]) service.handleClick(corner)
+  service.handleDoubleClick()
+  expect(savedCorners(viewer)).toEqual([[10, 0], [20, 0], [20, 5]])
+})
+
+it('keeps the corner of a double click on the place an older corner had on screen before the globe moved', () => {
+  const { service, viewer } = drawing()
+  for (const corner of [pixel(10, 0), pixel(20, 0), pixel(20, 5)]) service.handleClick(corner)
+  viewer.scene.cartesianToCanvasCoordinates.mockReturnValue(pixel(60, 40))
+  service.handleClick(pixel(20.1, 5))
+  service.handleDoubleClick()
+  expect(savedCorners(viewer)).toEqual([[10, 0], [20, 0], [20, 5], [20.1, 5]])
+})
+
+it.each([
+  ['a right click', [pixel(20.1, 5)], 'handleRightClick'],
+  ['a double click that did not move', [pixel(20.1, 5), pixel(20.1, 5)], 'handleDoubleClick'],
+] as const)('keeps two corners placed a pixel apart when %s finishes the polygon', (_, clicks, finish) => {
+  const { service, viewer } = drawing()
+  for (const corner of [pixel(10, 0), pixel(20, 0), pixel(20, 5), ...clicks]) service.handleClick(corner)
+  service[finish]()
+  expect(savedCorners(viewer)).toEqual([[10, 0], [20, 0], [20, 5], [20.1, 5]])
+})
+
+it('keeps the corner of a double click whose first click missed the globe', () => {
+  const { service, viewer } = drawing()
+  service.handleClick(pixel(10, 0))
+  service.handleClick(pixel(20, 0))
+  viewer.scene.pickPosition.mockReturnValueOnce(undefined)
+  service.handleClick(pixel(20, 5))
+  service.handleClick(pixel(20.1, 5))
+  service.handleDoubleClick()
+  expect(savedCorners(viewer)).toEqual([[10, 0], [20, 0], [20.1, 5]])
+})
+
+describe('with time between the clicks', () => {
+  beforeEach(() => { vi.useFakeTimers() })
+  afterEach(() => { vi.useRealTimers() })
+
+  it('adds no corner with the second click of a double click that a busy page handles late', () => {
+    const { service, viewer } = drawing()
+    for (const corner of [pixel(10, 0), pixel(20, 0), pixel(20, 5)]) service.handleClick(corner)
+    vi.advanceTimersByTime(5000)
+    service.handleClick(pixel(20.1, 5))
+    service.handleDoubleClick()
+    expect(savedCorners(viewer)).toEqual([[10, 0], [20, 0], [20, 5]])
+  })
+
+  it('keeps two corners placed a pixel apart when Cesium does not report the second click of the double click', () => {
+    const { service, viewer } = drawing()
+    for (const corner of [pixel(10, 0), pixel(20, 0), pixel(20, 5), pixel(20.1, 5)]) service.handleClick(corner)
+    // Cesium reports no click when the mouse slips during it.
+    vi.advanceTimersByTime(1)
+    service.handleDoubleClick()
+    expect(savedCorners(viewer)).toHaveLength(4)
+  })
+})
+
+it('keeps two corners placed a pixel apart when the double click that finishes misses the globe', () => {
+  const { service, viewer } = drawing()
+  for (const corner of [pixel(10, 0), pixel(20, 0), pixel(20, 5), pixel(20.1, 5)]) service.handleClick(corner)
+  viewer.scene.pickPosition.mockReturnValue(undefined)
+  service.handleClick(pixel(90, 0))
+  service.handleClick(pixel(90, 0))
+  service.handleDoubleClick()
+  expect(savedCorners(viewer)).toHaveLength(4)
+})
+
 it('keeps the closed outline until the saved polygon is drawn', () => {
   const { service, viewer, lines } = drawing()
   for (const corner of [pixel(10, 0), pixel(20, 0), pixel(20, 5)]) service.handleClick(corner)

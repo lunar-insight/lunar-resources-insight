@@ -1,8 +1,8 @@
 import * as Cesium from 'cesium';
-import { DrawingServiceBase } from './DrawingServiceBase';
 import { DrawingUtils } from './DrawingUtils';
 import { GROUND_LINE_GRANULARITY, GroundLine } from './GroundLine';
 import { LineMaterial } from './LineMaterial';
+import { PathDrawingService } from './PathDrawingService';
 import { showUntilBuilt } from './showUntilBuilt';
 import { Feature } from 'components/navigation/FeaturesSection/types';
 import { generateFeatureName } from 'utils/context/FeaturesContext';
@@ -12,8 +12,7 @@ import { generateFeatureName } from 'utils/context/FeaturesContext';
  * Handles multi-point polygon drawing with geodesic edges, closing line preview,
  * and completion via right-click or double-click.
  */
-export class PolygonDrawingService extends DrawingServiceBase {
-  private positions: Cesium.Cartesian3[] = [];
+export class PolygonDrawingService extends PathDrawingService {
   // The edges between the points clicked, and the ones that close the polygon
   // through the cursor.
   private drawnEdges: GroundLine | null = null;
@@ -50,6 +49,7 @@ export class PolygonDrawingService extends DrawingServiceBase {
    * @returns Whether a polygon was saved
    */
   handleDoubleClick(): boolean {
+    this.removeRepeatedPoint();
     return this.finishPolygon();
   }
 
@@ -62,7 +62,7 @@ export class PolygonDrawingService extends DrawingServiceBase {
     this.closingEdges?.remove();
     this.drawnEdges = null;
     this.closingEdges = null;
-    this.positions = [];
+    this.clearPoints();
   }
 
   /**
@@ -77,22 +77,7 @@ export class PolygonDrawingService extends DrawingServiceBase {
    * @param screenPosition - The screen coordinates for the new point
    */
   private addPoint(screenPosition: Cesium.Cartesian2): void {
-    if (!this.viewer) return;
-
-    const cartesian = this.pickGlobePosition(screenPosition);
-
-    if (!cartesian) {
-      console.warn('Could not pick position on globe');
-      return;
-    }
-
-    // Check for duplicate position
-    const lastPosition = this.positions[this.positions.length - 1];
-    if (lastPosition && Cesium.Cartesian3.equals(lastPosition, cartesian)) {
-      return;
-    }
-
-    this.positions.push(Cesium.Cartesian3.clone(cartesian));
+    if (!this.viewer || !this.addClickedPoint(screenPosition)) return;
 
     this.drawnEdges ??= new GroundLine(this.viewer.scene);
     this.closingEdges ??= new GroundLine(this.viewer.scene, Cesium.Color.CYAN.withAlpha(0.5));

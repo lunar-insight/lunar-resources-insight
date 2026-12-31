@@ -58,6 +58,30 @@ it.each(['handleRightClick', 'handleDoubleClick'] as const)('saves a line clampe
   expect(onCreated.mock.calls[0][0].metadata.positions.map(degreesOf)).toEqual([[10, 0], [20, 0]])
 })
 
+it('adds no vertex with the second click of a double click that moved by a pixel', () => {
+  const { service, viewer, lines } = drawing()
+  for (const vertex of [pixel(10, 0), pixel(20, 0), pixel(20.1, 0)]) service.handleClick(vertex)
+  expect(service.handleDoubleClick()).toBe(true)
+  expect(viewer.entities.values[0].polyline.positions.getValue(now).map(degreesOf)).toEqual([[10, 0], [20, 0]])
+  expect(lines()).toEqual([[[10, 0], [20, 0]]])
+})
+
+it('saves nothing when the only point comes from a double click that moved by a pixel', () => {
+  const { service, viewer, lines } = drawing()
+  service.handleClick(pixel(10, 0))
+  service.handleClick(pixel(10.1, 0))
+  expect(service.handleDoubleClick()).toBe(false)
+  expect(viewer.entities.values).toHaveLength(0)
+  expect(lines()).toEqual([])
+})
+
+it('keeps two vertices placed a pixel apart', () => {
+  const { service, viewer } = drawing()
+  for (const vertex of [pixel(10, 0), pixel(20, 0), pixel(20.1, 0)]) service.handleClick(vertex)
+  service.handleRightClick()
+  expect(viewer.entities.values[0].polyline.positions.getValue(now).map(degreesOf)).toEqual([[10, 0], [20, 0], [20.1, 0]])
+})
+
 it('keeps the preview until the saved line is drawn, without the part to the cursor', () => {
   const { service, viewer, lines } = drawing()
   service.handleClick(pixel(10, 0))
