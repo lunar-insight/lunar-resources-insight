@@ -11,7 +11,7 @@
     "strictNullChecks": false,
     "target": "ES2022",
     "module": "ESNext",
-    "lib": ["dom", "dom.iterable", "ES2022"],
+    "lib": ["dom", "dom.iterable", "ES2023"],
     "types": ["node", "vitest/globals"],
     "moduleResolution": "bundler",
     "sourceMap": true,

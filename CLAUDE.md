@@ -50,6 +50,9 @@ the three it runs (`generate-point-index.mjs`, `generate-statistics.mjs`,
 - Tests: `docker compose run --rm test`, or `docker compose run --rm test run <file>`.
   Both this and `docker compose up` start with `launch-check`; when it stops a launch,
   `docker compose logs launch-check` names the package. Report it; do not bypass it.
+- Types: `docker compose run --rm --entrypoint ./node_modules/.bin/tsc test`. Run it after
+  changing a `.ts` or `.tsx` file, tests included: neither Vitest nor the build checks types.
+  It reports no errors when all is well.
 - Dependencies: `scripts/deps.sh <npm command>`, following the README's dependency
   procedure (7-day release age, exception procedure, lockfile review).
 - Edits of the files `node scripts/check-hardening.cjs --files` lists are checked before
