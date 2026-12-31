@@ -110,6 +110,14 @@ describe('a drag', () => {
     expect(vertexList()).toEqual([[10, 6], [20, 0], [30, 0]])
   })
 
+  it('shows the grab over a marker that shows through the terrain in front of it', () => {
+    const { service, markers, viewer } = editing()
+    viewer.scene.pick.mockReturnValue({ id: markers()[0] })
+    expect(service.handleHover(pixel(10, 3))).toBe('grab')
+    viewer.scene.pick.mockReturnValue(undefined)
+    expect(service.handleHover(pixel(10, 5))).toBeNull()
+  })
+
   it('takes the nearest of two vertices', () => {
     const { service, vertexList } = editing([at(10, 0), at(10.3, 0), at(30, 0)])
     service.handleLeftDown(pixel(10.25, 0))

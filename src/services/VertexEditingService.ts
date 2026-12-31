@@ -275,21 +275,28 @@ export class VertexEditingService {
     this.hoverPreviewVertex = null;
   }
 
+  /** What a press takes at this place, which the cursor shows: a vertex (-1 for none) or an edge. */
+  private findTarget(cursor: Cesium.Cartesian2): { vertexIndex: number; edge: ScreenEdge | null } {
+    const ground = pickGround(this.viewer, cursor);
+    const vertex = ground ? this.findNearestVertex(cursor, ground) : { index: -1, threshold: this.VERTEX_SNAP_THRESHOLD };
+    if (vertex.index >= 0) return { vertexIndex: vertex.index, edge: null };
+    const edge = ground ? this.findNearestEdge(cursor, ground) : null;
+    // A marker shows through the terrain in front of it, where the ground under the cursor is not
+    // the vertex's. The markers of a tiny or thin polygon cover its inside, which stays free.
+    const isMarkerIgnored = edge !== null || vertex.threshold < this.VERTEX_SNAP_THRESHOLD;
+    return { vertexIndex: isMarkerIgnored ? -1 : this.pickVertex(cursor), edge };
+  }
+
   // ===== Public Handler Methods (called from FeatureDrawingService) =====
 
   /** Starts a drag from a vertex or an edge. Returns whether the press is on one. */
   handleLeftDown(position: Cesium.Cartesian2): boolean {
     if (!this.shape) return false;
 
-    const ground = pickGround(this.viewer, position);
-    const vertex = ground ? this.findNearestVertex(position, ground) : { index: -1, threshold: this.VERTEX_SNAP_THRESHOLD };
-    const edge = ground && vertex.index < 0 ? this.findNearestEdge(position, ground) : null;
-    let vertexIndex = edge ? edge.index + 1 : vertex.index;
-    // A marker shows through the terrain in front of it, where the ground under the cursor is not
-    // the vertex's. The markers of a tiny or thin polygon cover its inside, which stays free.
-    if (vertexIndex < 0 && vertex.threshold === this.VERTEX_SNAP_THRESHOLD) vertexIndex = this.pickVertex(position);
+    const target = this.findTarget(position);
+    const isNew = target.edge !== null;
+    const vertexIndex = isNew ? target.edge.index + 1 : target.vertexIndex;
     if (vertexIndex < 0) return false;
-    const isNew = edge !== null;
 
     this.drag = { pressedAt: Cesium.Cartesian2.clone(position), vertexIndex, isNew, movedPositions: null, outline: null };
     this.viewer.scene.screenSpaceCameraController.enableInputs = false;
@@ -320,9 +327,12 @@ export class VertexEditingService {
   handleHover(position: Cesium.Cartesian2): string | null {
     if (!this.shape) return null;
 
-    const ground = this.drag ? null : pickGround(this.viewer, position);
-    const isOverVertex = ground ? this.findNearestVertex(position, ground).index >= 0 : false;
-    const edge = ground && !isOverVertex ? this.findNearestEdge(position, ground) : null;
+    if (this.drag) {
+      this.removeHoverPreviewVertex();
+      return 'grabbing';
+    }
+
+    const { vertexIndex, edge } = this.findTarget(position);
     if (edge) {
       const { maximumRadius } = this.viewer.scene.globe.ellipsoid;
       this.showHoverPreviewVertex(Cesium.Cartesian3.multiplyByScalar(edge.nearest, maximumRadius, new Cesium.Cartesian3()));
@@ -330,8 +340,7 @@ export class VertexEditingService {
     }
 
     this.removeHoverPreviewVertex();
-    if (this.drag) return 'grabbing';
-    return isOverVertex ? 'grab' : null;
+    return vertexIndex >= 0 ? 'grab' : null;
   }
 
   /**
@@ -358,9 +367,9 @@ export class VertexEditingService {
 
   /**
    * The marker under the cursor, if any, on a vertex that a right click deletes. Found
-   * from its position, since Cesium picks only once per render with the camera under
-   * height 0. Its pick finds a marker that shows through the terrain in front of it. The
-   * markers behind the globe show through it too, and are left out.
+   * from its position, as a press finds a vertex. Cesium's pick finds a marker that shows
+   * through the terrain in front of it. The markers behind the globe show through it too,
+   * and are left out.
    */
   static pickMarker(viewer: Cesium.CesiumWidget, cursor: Cesium.Cartesian2): Cesium.Entity | null {
     const { camera, entities, scene } = viewer;
