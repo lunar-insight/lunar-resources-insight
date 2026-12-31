@@ -14,6 +14,7 @@ import { useMouseTrackingControl } from 'hooks/useMouseTrackingControl';
 import useLoadingScreen from 'hooks/useLoadingScreen';
 import { useFeaturesContext } from 'utils/context/FeaturesContext';
 import { useMeasurementContext } from 'utils/context/MeasurementContext';
+import { hideOnlyBehindGlobe } from 'utils/globeHorizon';
 import { applyLunarTerrainBounds } from 'utils/lunarTerrainBounds';
 
 interface CesiumComponentProps {
@@ -70,6 +71,7 @@ const CesiumComponent: React.FC<CesiumComponentProps> = ({ className }) => {
       // Terrain
       globe.depthTestAgainstTerrain = true;
       globe.showWaterEffect = false;
+      hideOnlyBehindGlobe(viewer.scene);
 
       // Remove the default double click of Cesium that can conflict with custom selection tools
       viewer.screenSpaceEventHandler.removeInputAction(

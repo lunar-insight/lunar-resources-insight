@@ -2,7 +2,7 @@
 
 ## Scope
 
-How the app draws animated effects on the lunar ground with Cesium: the rings of a point drop and the scanner's indicator under the cursor. Covers the disc they are drawn in, the shaders that draw them, how their shaders stay compiled, the bounds every ground primitive uses on the Moon, and how the ground under the cursor is picked. Excludes the drop's timeline and screen-space parts (see `globe-menu-and-point-drop.md`) and the drawing of saved feature shapes.
+How the app draws animated effects on the lunar ground with Cesium: the rings of a point drop and the scanner's indicator under the cursor. Covers the disc they are drawn in, the shaders that draw them, how their shaders stay compiled, the bounds every ground primitive uses on the Moon, what the globe hides, and how the ground under the cursor is picked. Excludes the drop's timeline and screen-space parts (see `globe-menu-and-point-drop.md`) and the drawing of saved feature shapes.
 
 ## Structure
 
@@ -54,6 +54,10 @@ Ground primitives draw inside a volume bounded by Cesium's `ApproximateTerrainHe
 
 Cesium builds ground lines in a worker, which loads its own copy of Earth's table and leaves out the parts of a line where the Moon's terrain is outside it. `applyLunarTerrainBounds` therefore makes every ground line build on the main thread, and leaves out a line Cesium cannot build, since an error during a render stops the globe. The build time grows with the number of pieces a line is cut into, so the lines of shapes and measurements use pieces of 100 km.
 
+### What the globe hides
+
+Cesium leaves out of a render the shapes, labels and markers behind a sphere, whose radius reaches the lowest ground of the last render. A pick resets it to height 0, and the camera controls pick at each move of a zoom. A camera under height 0, as close to a mare, is then inside the sphere, and everything counts as hidden. `hideOnlyBehindGlobe` keeps the sphere under the Moon's deepest ground, so shapes stay drawn down to the ground.
+
 ## Configuration reference
 
 | Concern | File |
@@ -63,5 +67,6 @@ Cesium builds ground lines in a worker, which loads its own copy of Earth's tabl
 | Scanner indicator: sizes, pulse, disc size, shader | `src/components/viewer/ScanIndicator/ScanIndicator.ts` |
 | Ground under the cursor | `src/utils/pickGround.ts` |
 | Ground primitive bounds, build of ground lines | `src/utils/lunarTerrainBounds.ts` |
+| Depth of the sphere that hides what is behind the globe | `src/utils/globeHorizon.ts` |
 | Length of a ground line's pieces | `src/services/drawing/GroundLine.ts` |
 | Running work when the browser is idle | `src/utils/idle.ts` |

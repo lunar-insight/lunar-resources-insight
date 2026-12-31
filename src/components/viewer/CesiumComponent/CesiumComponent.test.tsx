@@ -18,7 +18,7 @@ vi.mock('cesium', async importOriginal => {
       Object.assign(this, {
         canvas: document.createElement('canvas'),
         screenSpaceEventHandler: { setInputAction: vi.fn(), removeInputAction: vi.fn() },
-        scene: { requestRender: vi.fn() },
+        scene: { requestRender: vi.fn(), frameState: {} },
         camera: { moveStart: new actual.Event(), moveEnd: new actual.Event() },
         imageryLayers: { add: vi.fn() },
         entities: new actual.EntityCollection(),
@@ -58,6 +58,11 @@ const show = () => act(async () => render(<CesiumComponent />))
 it('sets the terrain bounds of the Moon before it creates the viewer', async () => {
   await show()
   expect(applyLunarTerrainBounds).toHaveBeenCalledBefore(Cesium.CesiumWidget as any)
+})
+
+it('hides nothing on the lowest ground of the Moon', async () => {
+  await show()
+  expect(widget.current.scene.frameState.minimumTerrainHeight).toBeLessThan(-9200)
 })
 
 it('loads the sky box of the globe', async () => {
