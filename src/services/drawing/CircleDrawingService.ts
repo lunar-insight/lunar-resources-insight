@@ -1,6 +1,6 @@
 import * as Cesium from 'cesium';
 import { DrawingServiceBase } from './DrawingServiceBase';
-import { MIN_SHAPE_WIDTH_M } from './DrawingUtils';
+import { MAX_CIRCLE_RADIUS_M, MIN_SHAPE_WIDTH_M } from './DrawingUtils';
 import { showUntilBuilt } from './showUntilBuilt';
 import { Feature } from 'components/navigation/FeaturesSection/types';
 import { generateFeatureName } from 'utils/context/FeaturesContext';
@@ -522,7 +522,7 @@ export class CircleDrawingService extends DrawingServiceBase {
     const radius = geodesic.surfaceDistance;
 
     // Validate radius
-    if (radius > 1000000) { // 1000 km
+    if (radius > MAX_CIRCLE_RADIUS_M) {
       console.warn('Invalid circle configuration - radius too large');
       return null;
     }

@@ -1,5 +1,5 @@
 import * as Cesium from 'cesium'
-import { setVertices, showShape } from './shapeVertices'
+import { setRadius, setVertices, showShape } from './shapeVertices'
 import { showUntilBuilt } from './showUntilBuilt'
 import { at, BoundingSphereState, circleEntity, degreesOf, fakeGlobe, polygonEntity, standInsOf } from '../globeTestUtils'
 
@@ -70,6 +70,7 @@ it.each<[string, () => Cesium.Entity, (shape: Cesium.Entity) => void, (geometry:
     geometry => geometry._polygonHierarchy.positions.map(degreesOf), [[30, 0], [40, 0], [40, 5]]],
   ['circle', () => circleEntity(at(10, 0)), shape => { shape.position = new Cesium.ConstantPositionProperty(at(30, 0)) },
     geometry => degreesOf(geometry._center), [30, 0]],
+  ['rim', () => circleEntity(at(10, 0)), shape => setRadius(shape, 50_000), geometry => geometry._semiMajorAxis, 50_000],
 ])('is hidden while a %s is dragged, and drawn where it is dropped', (_, make, drop, placeOf, expected) => {
   const { shape, viewer, fillState, render, standIns } = shown(make())
   const [first] = standIns()

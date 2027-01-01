@@ -13,6 +13,15 @@ export const CLICK_TOLERANCE_PX = 5;
 export const MIN_SHAPE_WIDTH_M = 0.001;
 
 /**
+ * Radius in meters of the largest circle. Cesium fills a circle with triangles that run
+ * under the ground when they are wide: over the highlands, the fill has holes from 1,400 km.
+ */
+export const MAX_CIRCLE_RADIUS_M = 1_000_000;
+
+/** The nearest radius at which Cesium draws a circle. It stops rendering the globe on a radius of 0. */
+export const clampCircleRadius = (radius: number): number => Cesium.Math.clamp(radius, MIN_SHAPE_WIDTH_M, MAX_CIRCLE_RADIUS_M);
+
+/**
  * Shared utility functions for drawing services.
  * Contains common operations used across multiple drawing services.
  */

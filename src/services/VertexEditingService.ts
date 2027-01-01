@@ -1,6 +1,8 @@
 import * as Cesium from 'cesium';
 import { GroundLine } from './drawing/GroundLine';
 import { DrawingUtils } from './drawing/DrawingUtils';
+import { EDGE_REACH, EDGE_THRESHOLD_PX, OPPOSITE_EDGE_RATIO, toScreen, wayToSegment } from './drawing/screenPlaces';
+import { MARKER_RADIUS_PX, markerPoint } from './drawing/shapeMarkers';
 import { pathThrough, setVertices, showShape, verticesOf } from './drawing/shapeVertices';
 import { greatCircleArc } from 'utils/greatCircleArc';
 import { isBehindGlobe } from 'utils/globeHorizon';
@@ -19,15 +21,6 @@ interface VertexDrag {
 
 const now = () => Cesium.JulianDate.now();
 
-/** The way in pixels from a point to the nearest one of a segment on screen. */
-const wayToSegment = (point: Cesium.Cartesian2, start: Cesium.Cartesian2, end: Cesium.Cartesian2): Cesium.Cartesian2 => {
-  const [x, y] = [end.x - start.x, end.y - start.y];
-  const lengthSquared = x * x + y * y;
-  const along = lengthSquared === 0 ? 0 : ((point.x - start.x) * x + (point.y - start.y) * y) / lengthSquared;
-  const fraction = Cesium.Math.clamp(along, 0, 1);
-  return new Cesium.Cartesian2(start.x + fraction * x - point.x, start.y + fraction * y - point.y);
-};
-
 /** The extent in pixels of a set of points across the direction in which they spread the most. */
 const widthAcross = (points: Cesium.Cartesian2[]): number => {
   const meanX = points.reduce((sum, { x }) => sum + x, 0) / points.length;
@@ -41,20 +34,6 @@ const widthAcross = (points: Cesium.Cartesian2[]): number => {
   const longest = Math.atan2(2 * xy, xx - yy) / 2;
   const across = points.map(({ x, y }) => y * Math.cos(longest) - x * Math.sin(longest));
   return across.reduce((a, b) => Math.max(a, b)) - across.reduce((a, b) => Math.min(a, b));
-};
-
-/**
- * Where a position shows on screen when it is put at the height of the ground under
- * the cursor, or null behind the globe. A vertex or an edge is drawn on the terrain,
- * so this is its place on screen when it is near the cursor.
- */
-const toScreen = ({ camera, scene }: Cesium.CesiumWidget, position: Cesium.Cartesian3, ground: Cesium.Cartesian3): Cesium.Cartesian2 | null => {
-  const { dot, magnitude, multiplyByScalar, normalize } = Cesium.Cartesian3;
-  const direction = normalize(position, new Cesium.Cartesian3());
-  const radius = magnitude(ground);
-  // Past the horizon of a camera above this height. A camera below it, as on a crater floor, has none.
-  if (magnitude(camera.positionWC) > radius && dot(direction, camera.positionWC) <= radius) return null;
-  return scene.cartesianToCanvasCoordinates(multiplyByScalar(direction, radius, direction)) ?? null;
 };
 
 /** The index of the place nearest the cursor within a distance in pixels, or -1. */
@@ -72,10 +51,6 @@ const findNearestPlace = (cursor: Cesium.Cartesian2, places: (Cesium.Cartesian2 
   return closestIndex;
 };
 
-const MARKER_SIZE_PX = 8;
-const MARKER_OUTLINE_PX = 2;
-const MARKER_RADIUS_PX = MARKER_SIZE_PX / 2 + MARKER_OUTLINE_PX;
-
 const isMarker = (entity: unknown): entity is Cesium.Entity =>
   entity instanceof Cesium.Entity && !!entity.properties?.hasProperty('_isVertexMarker');
 
@@ -91,29 +66,13 @@ interface ScreenEdge {
 }
 
 /**
- * From the inside of a polygon, the cursor catches an edge when the opposite one is
- * more than this number of times further. The middle stays free for the drag that
- * moves the polygon, however small or thin it is on screen.
- */
-const OPPOSITE_EDGE_RATIO = 3;
-
-/**
- * Length of the edge looked at on each side of its nearest point, as a multiple of
- * the distance to the cursor. In a tilted view, the point nearest on the ground is
- * not the one nearest on screen.
- */
-const EDGE_REACH = 5;
-
-/**
  * Edits the vertices of one line or polygon: a drag moves a vertex, a drag from an
  * edge adds one, and a right click deletes one. Markers show the vertices of the
  * edited shape only.
  */
 export class VertexEditingService {
-  // Distances in pixels at which the cursor catches a vertex or an edge. The
-  // vertex distance is at most the edge distance.
+  // Distance in pixels at which the cursor catches a vertex, at most the one of an edge.
   private readonly VERTEX_SNAP_THRESHOLD = MARKER_RADIUS_PX;
-  private readonly EDGE_THRESHOLD = 10;
 
   private viewer: Cesium.CesiumWidget | null = null;
   private shape: Cesium.Entity | null = null;
@@ -164,14 +123,7 @@ export class VertexEditingService {
     this.markers.forEach(marker => this.viewer.entities.remove(marker));
     this.markers = positions.map(position => this.viewer.entities.add({
       position,
-      point: {
-        pixelSize: MARKER_SIZE_PX,
-        color: Cesium.Color.WHITE,
-        outlineColor: this.color,
-        outlineWidth: MARKER_OUTLINE_PX,
-        disableDepthTestDistance: Number.POSITIVE_INFINITY,
-        heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
-      },
+      point: markerPoint(this.color),
       properties: new Cesium.PropertyBag({ _isVertexMarker: true }),
     }));
   }
@@ -242,7 +194,7 @@ export class VertexEditingService {
   private findNearestEdge(cursor: Cesium.Cartesian2, ground: Cesium.Cartesian3): ScreenEdge | null {
     const edges = this.screenEdges(cursor, ground);
     const closest = edges.reduce<ScreenEdge | null>((best, edge) => (best && best.distance <= edge.distance ? best : edge), null);
-    if (!closest || closest.distance >= this.EDGE_THRESHOLD) return null;
+    if (!closest || closest.distance >= EDGE_THRESHOLD_PX) return null;
     if (!this.isInside(ground)) return closest;
 
     const isBesideOpposite = edges.some(edge =>
@@ -258,14 +210,7 @@ export class VertexEditingService {
     }
     this.hoverPreviewVertex = this.viewer.entities.add({
       position,
-      point: {
-        pixelSize: MARKER_SIZE_PX,
-        color: Cesium.Color.WHITE.withAlpha(0.5),
-        outlineColor: Cesium.Color.CYAN.withAlpha(0.7),
-        outlineWidth: MARKER_OUTLINE_PX,
-        disableDepthTestDistance: Number.POSITIVE_INFINITY,
-        heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
-      },
+      point: markerPoint(Cesium.Color.CYAN.withAlpha(0.7), Cesium.Color.WHITE.withAlpha(0.5)),
     });
   }
 

@@ -158,6 +158,10 @@ export default defineConfig(({ mode }) => ({
         'src/hooks/useStacItems.ts': { 100: true },
         'src/services/VertexEditingService.ts': { 100: true },
         'src/services/ShapeMoveService.ts': { 100: true },
+        'src/services/CircleRadiusService.ts': { 100: true },
+        'src/services/drawing/screenPlaces.ts': { 100: true },
+        'src/services/drawing/shapeMarkers.ts': { 100: true },
+        'src/utils/globeCircle.ts': { 100: true },
         'src/services/drawing/shapeVertices.ts': { 100: true },
         'src/utils/greatCircleArc.ts': { 100: true },
         'src/utils/globeHorizon.ts': { 100: true },
@@ -177,6 +181,7 @@ export default defineConfig(({ mode }) => ({
         'src/components/navigation/FeaturesSection/FeaturesSection.tsx': { 100: true },
         'src/components/navigation/FeaturesSection/components/FeatureEditButton.tsx': { 100: true },
         'src/components/navigation/FeaturesSection/components/FeaturesList.tsx': { 100: true },
+        'src/components/navigation/FeaturesSection/components/CircleDiameterField.tsx': { 100: true },
       },
     },
     // The Inspector window tests take about 2 s alone and over 5 s (the default)

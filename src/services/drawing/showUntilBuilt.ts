@@ -45,8 +45,9 @@ const fillGeometry = ({ polygon, ellipse, position }: Cesium.Entity, ellipsoid: 
 const fillColor = ({ polygon, ellipse }: Cesium.Entity): Cesium.Color =>
   (polygon ?? ellipse).material.getValue(Cesium.JulianDate.now()).color;
 
-/** The property that changes when the shape is edited or moved. */
-const fillPlace = ({ polygon, position }: Cesium.Entity): unknown => (polygon ? polygon.hierarchy : position);
+/** The properties that change when the shape is edited or moved. */
+const fillPlace = ({ polygon, ellipse, position }: Cesium.Entity): unknown[] =>
+  (polygon ? [polygon.hierarchy] : [position, ellipse.semiMajorAxis]);
 
 const isFillShown = ({ polygon, ellipse }: Cesium.Entity): boolean =>
   (polygon ?? ellipse).show?.getValue(Cesium.JulianDate.now()) ?? true;
@@ -90,7 +91,7 @@ export function showUntilBuilt({ entities, dataSourceDisplay, scene }: Cesium.Ce
       scene.requestRender();
       return;
     }
-    if (fillPlace(shape) !== place) {
+    if (fillPlace(shape).some((property, index) => property !== place[index])) {
       place = fillPlace(shape);
       color = fillColor(shape);
       scene.groundPrimitives.remove(standIn);

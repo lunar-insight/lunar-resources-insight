@@ -102,12 +102,15 @@ it('puts the vertices on the ellipsoid, whatever the height of the terrain under
 
 it('moves the edited circle', () => {
   const circle = circleEntity(at(30, 0))
-  const { service, onCircleMoved, groundPrimitives } = editing(circle)
+  const { service, onCircleMoved, groundPrimitives, viewer } = editing(circle)
+  const [marker] = viewer.entities.values
+  expect(degreesOf(marker.position.getValue(now))).toEqual([30, 0])
 
   service.handleLeftDown(pixel(30, 0))
   service.handleMouseMove(pixel(33, 2))
   expect(circle.ellipse.show.getValue(now)).toBe(false)
   expect(groundPrimitives.size).toBe(1)
+  expect(degreesOf(marker.position.getValue(now))).toEqual([33, 2])
   service.handleLeftUp()
 
   expect(onCircleMoved).toHaveBeenCalledExactlyOnceWith(circle.id, expect.anything())
@@ -186,15 +189,44 @@ it('finds a circle up to its radius, and nothing off the globe', () => {
 it('moves a shape by its label, or by what shows of a tiny one', () => {
   const circle = circleEntity(at(30, 0), 100)
   const { service, viewer, onCircleMoved } = editing(circle)
-  expect(service.isOver(pixel(30.2, 0))).toBe(false)
+  expect(service.isOver(pixel(30.7, 0))).toBe(false)
   viewer.scene.drillPick.mockReturnValue([{ id: new Cesium.Entity() }, { id: circle }])
-  service.handleLeftDown(pixel(30.2, 0))
+  service.handleLeftDown(pixel(30.7, 0))
   service.handleMouseMove(pixel(35, 0))
   service.handleLeftUp()
   expect(onCircleMoved).toHaveBeenCalledOnce()
 
   service.editShape(null)
-  expect(service.isDrawnAt(pixel(30.2, 0))).toBe(false)
+  expect(service.isDrawnAt(pixel(30.7, 0))).toBe(false)
+})
+
+it('moves a circle by its center marker, however small it is', () => {
+  const circle = circleEntity(at(30, 0), 100)
+  const { service, viewer } = editing(circle)
+  const [marker] = viewer.entities.values
+  // The marker reaches 6 pixels from the center.
+  expect(service.isOver(pixel(30.5, 0))).toBe(true)
+  expect(service.isOver(pixel(30.7, 0))).toBe(false)
+
+  // Through a crater rim, the ground under the marker is not its own.
+  viewer.scene.drillPick.mockReturnValue([{ id: marker }])
+  expect(service.isDrawnAt(pixel(33, 0))).toBe(true)
+  viewer.camera.positionWC = Cesium.Cartesian3.multiplyByScalar(at(210, 0), 2, new Cesium.Cartesian3())
+  expect(service.isDrawnAt(pixel(33, 0))).toBe(false)
+  expect(service.isOver(pixel(30.5, 0))).toBe(false)
+})
+
+it('shows the center marker of the edited circle only, in its color', () => {
+  const circle = circleEntity(at(30, 0))
+  const { service, viewer } = editing(circle)
+  const colors = () => viewer.entities.values.map((marker: Cesium.Entity) => marker.point.outlineColor.getValue(now))
+  expect(colors()).toEqual([Cesium.Color.CYAN])
+  service.editShape(circle, Cesium.Color.RED)
+  expect(colors()).toEqual([Cesium.Color.RED])
+  const polygon = polygonEntity(corners)
+  service.editShape(polygon)
+  service.editShape(polygon, Cesium.Color.RED)
+  expect(colors()).toEqual([])
 })
 
 it('undoes the drag in progress when editing stops', () => {

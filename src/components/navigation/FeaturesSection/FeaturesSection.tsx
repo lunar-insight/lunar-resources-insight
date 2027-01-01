@@ -30,6 +30,7 @@ const FeaturesSection: React.FC = () => {
     updateLinePositions,
     updatePolygonPositions,
     updateCircleCenter,
+    updateCircleRadius,
     showFeatures,
     showLabels,
     toggleFeatureVisibility,
@@ -74,10 +75,14 @@ const FeaturesSection: React.FC = () => {
         (id, center) => {
           // Circle center updated callback
           updateCircleCenter(id, center);
+        },
+        (id, radius) => {
+          // Circle radius updated callback
+          updateCircleRadius(id, radius);
         }
       );
     }
-  }, [viewer, addFeature, setActiveDrawingTool, updateLinePositions, updatePolygonPositions, updateCircleCenter]);
+  }, [viewer, addFeature, setActiveDrawingTool, updateLinePositions, updatePolygonPositions, updateCircleCenter, updateCircleRadius]);
 
   useEffect(() => {
     if (viewer && isWindowOpen) return keepDrawingShadersCompiled(viewer);

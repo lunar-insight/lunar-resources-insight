@@ -6,6 +6,7 @@ import { PointDrawingService } from './drawing/PointDrawingService';
 import { LineDrawingService } from './drawing/LineDrawingService';
 import { PolygonDrawingService } from './drawing/PolygonDrawingService';
 import { CircleDrawingService } from './drawing/CircleDrawingService';
+import { CircleRadiusService } from './CircleRadiusService';
 import { ShapeMoveService } from './ShapeMoveService';
 import { hexaToCesiumColor } from 'utils/colorUtils';
 
@@ -23,6 +24,7 @@ export class FeatureDrawingService {
   private onLineUpdatedCallback: ((id: string, positions: Cesium.Cartographic[]) => void) | null = null;
   private onPolygonUpdatedCallback: ((id: string, positions: Cesium.Cartographic[]) => void) | null = null;
   private onCircleUpdatedCallback: ((id: string, center: Cesium.Cartographic) => void) | null = null;
+  private onCircleResizedCallback: ((id: string, radius: number) => void) | null = null;
   private showFeatures: boolean = true;
   private showLabels: boolean = true;
 
@@ -35,6 +37,7 @@ export class FeatureDrawingService {
   // Editing of the feature in edit mode. Without one, presses go to the camera.
   private editedFeature: Feature | null = null;
   private vertexEditingService: VertexEditingService;
+  private circleRadiusService: CircleRadiusService;
   private shapeMoveService: ShapeMoveService;
 
   constructor() {
@@ -44,6 +47,7 @@ export class FeatureDrawingService {
     this.circleDrawingService = new CircleDrawingService();
     this.vertexEditingService = new VertexEditingService((shape, positions) =>
       (shape.polygon ? this.onPolygonUpdatedCallback : this.onLineUpdatedCallback)?.(shape.id, positions));
+    this.circleRadiusService = new CircleRadiusService((id, radius) => this.onCircleResizedCallback?.(id, radius));
     this.shapeMoveService = new ShapeMoveService(
       (id, positions) => this.onPolygonUpdatedCallback?.(id, positions),
       (id, center) => this.onCircleUpdatedCallback?.(id, center),
@@ -63,6 +67,7 @@ export class FeatureDrawingService {
 
     if (viewerChanged) {
       this.vertexEditingService.setViewer(viewer);
+      this.circleRadiusService.setViewer(viewer);
       this.shapeMoveService.setViewer(viewer);
       this.editedFeature = null;
       this.setupInteractionHandler();
@@ -74,7 +79,8 @@ export class FeatureDrawingService {
     onDrawingCancelled: () => void,
     onLineUpdated?: (id: string, positions: Cesium.Cartographic[]) => void,
     onPolygonUpdated?: (id: string, positions: Cesium.Cartographic[]) => void,
-    onCircleUpdated?: (id: string, center: Cesium.Cartographic) => void
+    onCircleUpdated?: (id: string, center: Cesium.Cartographic) => void,
+    onCircleResized?: (id: string, radius: number) => void
   ) {
     this.onPointCreatedCallback = onPointCreated;
     this.onDrawingCancelledCallback = onDrawingCancelled;
@@ -95,6 +101,9 @@ export class FeatureDrawingService {
     if (onCircleUpdated) {
       this.onCircleUpdatedCallback = onCircleUpdated;
     }
+    if (onCircleResized) {
+      this.onCircleResizedCallback = onCircleResized;
+    }
   }
 
   setVisibility(showFeatures: boolean, showLabels: boolean) {
@@ -110,16 +119,18 @@ export class FeatureDrawingService {
 
   /**
    * The feature in edit mode, or null for none. Only this feature reacts to a
-   * press: a line and a polygon have their vertices edited, and a drag elsewhere on
-   * a polygon or on a circle moves it. Editing cancels a drawing in progress.
+   * press: a line and a polygon have their vertices edited, a circle its radius, and a
+   * drag elsewhere on a polygon or a circle moves it. Editing cancels a drawing in progress.
    */
   editFeature(feature: Feature | null) {
     if (!this.viewer) return;
     if (feature && this.currentTool) this.cancelDrawing();
 
     const hasVertices = feature?.type === 'line' || feature?.type === 'polygon';
-    this.vertexEditingService.editShape(hasVertices ? feature.entity : null, feature ? hexaToCesiumColor(feature.color) : undefined);
-    this.shapeMoveService.editShape(feature && feature.type !== 'line' ? feature.entity : null);
+    const color = feature ? hexaToCesiumColor(feature.color) : undefined;
+    this.vertexEditingService.editShape(hasVertices ? feature.entity : null, color);
+    this.circleRadiusService.editCircle(feature?.entity.ellipse ? feature.entity : null, color);
+    this.shapeMoveService.editShape(feature && feature.type !== 'line' ? feature.entity : null, color);
     this.editedFeature = feature;
   }
 
@@ -262,11 +273,14 @@ export class FeatureDrawingService {
     this.handler = new Cesium.ScreenSpaceEventHandler(this.viewer.canvas);
 
     this.handler.setInputAction((click: Cesium.ScreenSpaceEventHandler.PositionedEvent) => {
-      if (!this.vertexEditingService.handleLeftDown(click.position)) this.shapeMoveService.handleLeftDown(click.position);
+      if (this.vertexEditingService.handleLeftDown(click.position)) return;
+      if (this.circleRadiusService.handleLeftDown(click.position)) return;
+      this.shapeMoveService.handleLeftDown(click.position);
     }, Cesium.ScreenSpaceEventType.LEFT_DOWN);
 
     this.handler.setInputAction((movement: Cesium.ScreenSpaceEventHandler.MotionEvent) => {
       this.vertexEditingService.handleMouseMove(movement.endPosition);
+      this.circleRadiusService.handleMouseMove(movement.endPosition);
       this.shapeMoveService.handleMouseMove(movement.endPosition);
       this.handleHover(movement.endPosition);
     }, Cesium.ScreenSpaceEventType.MOUSE_MOVE);
@@ -274,6 +288,7 @@ export class FeatureDrawingService {
     for (const modifier of ANY_MODIFIER) {
       this.handler.setInputAction(() => {
         this.vertexEditingService.handleLeftUp();
+        this.circleRadiusService.handleLeftUp();
         this.shapeMoveService.handleLeftUp();
       }, Cesium.ScreenSpaceEventType.LEFT_UP, modifier);
     }
@@ -292,8 +307,8 @@ export class FeatureDrawingService {
 
   private cursorOver(position: Cesium.Cartesian2): string {
     if (this.shapeMoveService.isDragging) return 'grabbing';
-    const vertexCursor = this.vertexEditingService.handleHover(position);
-    if (vertexCursor) return vertexCursor;
+    const editCursor = this.vertexEditingService.handleHover(position) ?? this.circleRadiusService.handleHover(position);
+    if (editCursor) return editCursor;
     // Checked at every move: the cursor has to be right where the mouse stops.
     return this.shapeMoveService.isOver(position) || this.shapeMoveService.isDrawnAt(position) ? 'grab' : 'default';
   }

@@ -160,7 +160,7 @@ it('has one tool on at a time, the measurement included', async () => {
 
 it('saves what the drawing service draws and changes', () => {
   const { service } = show()
-  const [onCreated, onCancelled, onLine, onPolygon, onCircle] = service.setCallbacks.mock.lastCall
+  const [onCreated, onCancelled, onLine, onPolygon, onCircle, onCircleRadius] = service.setCallbacks.mock.lastCall
   const line = makeFeature({ id: 'l', type: 'line', color: '#FF0000FF', entity: new Cesium.Entity() })
   const circle = makeFeature({ id: 'c', type: 'circle', color: '#FF0000FF', entity: new Cesium.Entity() })
   act(() => context.setActiveDrawingTool('polygon'))
@@ -175,11 +175,12 @@ it('saves what the drawing service draws and changes', () => {
     onLine('l', [place])
     onPolygon('p', [place, place])
     onCircle('c', place)
+    onCircleRadius('c', 2000)
   })
   const metadata = Object.fromEntries(context.features.map(feature => [feature.id, feature.metadata]))
   expect(metadata.l.positions).toEqual([place])
   expect(metadata.p.positions).toEqual([place, place])
-  expect(metadata.c.center).toEqual(place)
+  expect(metadata.c).toMatchObject({ center: place, radius: 2000 })
 
   act(() => context.setActiveDrawingTool('line'))
   act(() => onCancelled())

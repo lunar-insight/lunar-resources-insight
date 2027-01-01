@@ -4,7 +4,7 @@ import { ViewerProvider, useViewer } from './ViewerContext'
 import { FeaturesProvider, useFeaturesContext } from './FeaturesContext'
 import { LineMaterial } from 'services/drawing/LineMaterial'
 import { Feature } from 'components/navigation/FeaturesSection/types'
-import { at, fakeGlobe, polygonEntity } from '../../services/globeTestUtils'
+import { at, circleEntity, fakeGlobe, polygonEntity } from '../../services/globeTestUtils'
 import { formatCoordinateFeatureName } from 'utils/featurePointNaming'
 
 const wrapper = ({ children }: { children: React.ReactNode }) => (
@@ -154,46 +154,54 @@ describe('Inspector open state', () => {
   })
 })
 
-describe('updateCircleCenter', () => {
+describe('an edited circle', () => {
   const cartographic = (lon: number, lat: number) => Cesium.Cartographic.fromDegrees(lon, lat)
-  const moved = (type: Feature['type'], metadata: Partial<Feature['metadata']>) => {
+  const [center, newCenter] = [cartographic(0, 0), cartographic(170, 85)]
+  const createdAt = new Date(0)
+  type Context = ReturnType<typeof useFeaturesContext>
+
+  const edited = (type: Feature['type'], metadata: Partial<Feature['metadata']>, change: (context: Context) => void) => {
     const { result } = renderHook(() => useFeaturesContext(), { wrapper })
+    const other = makeFeature({ id: 'other', type })
     act(() => {
-      result.current.addFeature(makeFeature({ type, metadata: { createdAt: new Date(), ...metadata } }))
-      result.current.addFeature(makeFeature({ id: 'other', type }))
+      result.current.addFeature(makeFeature({ type, metadata: { createdAt, radius: 1000, ...metadata } }))
+      result.current.addFeature(other)
     })
-    act(() => result.current.updateCircleCenter('feature-1', cartographic(170, 85)))
-    expect(result.current.features[1].metadata.center).toBeUndefined()
-    return result.current.features[0].metadata
+    act(() => change(result.current))
+    expect(result.current.features[1]).toBe(other)
+    return result.current.features[0]
   }
-  const degrees = ({ longitude, latitude }: Cesium.Cartographic) => [longitude, latitude].map(Cesium.Math.toDegrees)
-  const distances = (center: Cesium.Cartographic, points: Cesium.Cartographic[]) =>
-    points.map(point => new Cesium.EllipsoidGeodesic(center, point, Cesium.Ellipsoid.MOON).surfaceDistance)
 
-  it.each<[Feature['type'], 'diameterEndpoints' | 'circumferencePoints', [number, number][]]>([
-    ['two-point-circle', 'diameterEndpoints', [[4, 0], [-4, 0]]],
-    ['three-point-circle', 'circumferencePoints', [[0, 4], [4, 0], [0, -4]]],
-  ])('keeps the points of a %s at its radius', (type, key, points) => {
-    const center = cartographic(0, 0)
-    const saved = points.map(([lon, lat]) => cartographic(lon, lat))
-    const metadata = moved(type, { centerPosition: center, [key]: saved })
-    expect(degrees(metadata.centerPosition!)[1]).toBeCloseTo(85)
-    const before = distances(center, saved)
-    distances(metadata.centerPosition!, metadata[key]!).forEach((distance, i) => expect(distance).toBeCloseTo(before[i], 0))
+  describe.each<[Feature['type'], Partial<Feature['metadata']>]>([
+    ['circle', { centerPosition: center }],
+    ['circle', { center }],
+    ['two-point-circle', { centerPosition: center, diameterEndpoints: [cartographic(4, 0), cartographic(-4, 0)] }],
+    ['three-point-circle', { centerPosition: center, circumferencePoints: [cartographic(0, 4), cartographic(4, 0), cartographic(0, -4)] }],
+  ])('drawn as a %s', (type, metadata) => {
+    it('is a center and a radius once moved', () => {
+      const { type: newType, metadata: saved } = edited(type, metadata, context => context.updateCircleCenter('feature-1', newCenter))
+      expect(newType).toBe('circle')
+      expect(saved).toStrictEqual({ createdAt, center: newCenter, radius: 1000 })
+    })
+
+    it('is a center and a radius once resized', () => {
+      const { type: newType, metadata: saved } = edited(type, metadata, context => context.updateCircleRadius('feature-1', 2000))
+      expect(newType).toBe('circle')
+      expect(saved).toStrictEqual({ createdAt, center, radius: 2000 })
+    })
   })
 
-  it.each<[Feature['type'], 'center' | 'centerPosition']>([
-    ['circle', 'center'],
-    ['two-point-circle', 'centerPosition'],
-    ['three-point-circle', 'centerPosition'],
-  ])('moves the center of a %s without other points', (type, key) => {
-    const [lon, lat] = degrees(moved(type, { centerPosition: cartographic(0, 0) })[key]!)
-    expect(lon).toBeCloseTo(170)
-    expect(lat).toBeCloseTo(85)
-  })
+  it('takes its new radius on the globe, and its axes stay the same objects otherwise', () => {
+    const { result } = renderHook(() => useFeaturesContext(), { wrapper })
+    const entity = circleEntity(at(0, 0), 1000)
+    const axes = () => [entity.ellipse.semiMajorAxis, entity.ellipse.semiMinorAxis]
+    act(() => result.current.addFeature(makeFeature({ type: 'circle', entity, metadata: { createdAt, center, radius: 1000 } })))
+    const before = axes()
+    act(() => result.current.renameFeature('feature-1', 'Basin'))
+    axes().forEach((axis, i) => expect(axis).toBe(before[i]))
 
-  it('gives a circle saved without a center its center', () => {
-    expect(degrees(moved('circle', {}).center!)[0]).toBeCloseTo(170)
+    act(() => result.current.updateCircleRadius('feature-1', 2000))
+    expect(axes().map(axis => axis.getValue(Cesium.JulianDate.now()))).toEqual([2000, 2000])
   })
 })
 

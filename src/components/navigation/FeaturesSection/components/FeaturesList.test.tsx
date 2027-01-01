@@ -37,7 +37,7 @@ function renderList(seed: Feature[], store = fakeStore()) {
 }
 
 const point = makeFeature({ id: 'p', name: 'Apollo 15', type: 'point', inspectorOpen: false })
-const circle = makeFeature({ id: 'c', name: 'Basin', type: 'two-point-circle', inspectorOpen: false })
+const circle = makeFeature({ id: 'c', name: 'Basin', type: 'two-point-circle', inspectorOpen: false, metadata: { createdAt: new Date(0), radius: 25_000 } })
 
 const rowOf = (name: string) => screen.getByRole('row', { name })
 
@@ -150,6 +150,22 @@ describe('FeaturesList', () => {
     await userEvent.click(edit)
     expect(features.editedFeatureId).toBeNull()
     expect(edit).toHaveAttribute('aria-pressed', 'false')
+  })
+
+  it('has the diameter of a circle in edit mode only', async () => {
+    const polygon = makeFeature({ id: 's', name: 'Mare', type: 'polygon', inspectorOpen: false })
+    renderList([circle, polygon])
+    const field = () => screen.queryByRole('textbox', { name: 'Diameter in km' })
+    expect(field()).not.toBeInTheDocument()
+    await userEvent.click(within(rowOf('Mare')).getByRole('button', { name: 'Edit shape' }))
+    expect(field()).not.toBeInTheDocument()
+
+    await userEvent.click(within(rowOf('Basin')).getByRole('button', { name: 'Edit shape' }))
+    expect(rowOf('Basin')).toContainElement(field())
+    await userEvent.clear(field())
+    await userEvent.type(field(), '80{Enter}')
+    expect(features.features[0].metadata.radius).toBe(40_000)
+    expect(field()).toHaveValue('80')
   })
 
   it('ends the measurement when editing starts', async () => {

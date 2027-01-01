@@ -5,7 +5,8 @@ import { useViewer } from './ViewerContext';
 import { hexaToCesiumColor } from 'utils/colorUtils';
 import { LineMaterial } from 'services/drawing/LineMaterial';
 import { formatCoordinateFeatureName, COORDINATE_FEATURE_NAME_PATTERN } from 'utils/featurePointNaming';
-import { globeRotation } from 'utils/globeRotation';
+import { circleCenter } from 'services/inspector/featureGeometry';
+import { radiusOf, setRadius } from 'services/drawing/shapeVertices';
 
 interface FeaturesContextType {
   features: Feature[];
@@ -19,6 +20,8 @@ interface FeaturesContextType {
   updateLinePositions: (id: string, newPositions: Cesium.Cartographic[]) => void;
   updatePolygonPositions: (id: string, newPositions: Cesium.Cartographic[]) => void;
   updateCircleCenter: (id: string, newCenter: Cesium.Cartographic) => void;
+  /** In meters, from `clampCircleRadius`. */
+  updateCircleRadius: (id: string, newRadius: number) => void;
   updateFeatureColor: (id: string, newColor: string) => void;
   setActiveDrawingTool: (tool: string | null) => void;
   toggleFeatureEditing: (id: string) => void;
@@ -63,6 +66,12 @@ export const generateFeatureName = (
  */
 const assign = <T, K extends keyof T>(graphics: T, name: K, property: T[K] & Cesium.Property) => {
   if (!property.equals(graphics[name] as Cesium.Property)) graphics[name] = property;
+};
+
+/** A circle with a new center or radius. The points it was drawn from no longer apply, so it is a center and a radius only. */
+const editedCircle = (feature: Feature, change: { center?: Cesium.Cartographic; radius?: number }): Feature => {
+  const { centerPosition, diameterEndpoints, circumferencePoints, ...metadata } = feature.metadata;
+  return { ...feature, type: 'circle', metadata: { ...metadata, center: circleCenter(feature), ...change } };
 };
 
 export const FeaturesProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
@@ -155,37 +164,11 @@ export const FeaturesProvider: React.FC<{ children: ReactNode }> = ({ children }
   }, []);
 
   const updateCircleCenter = useCallback((id: string, newCenter: Cesium.Cartographic) => {
-    setFeatures(prev =>
-      prev.map(f => {
-        if (f.id !== id) return f;
+    setFeatures(prev => prev.map(f => f.id === id ? editedCircle(f, { center: newCenter }) : f));
+  }, []);
 
-        const oldCenter = f.metadata.centerPosition || f.metadata.center;
-        if (!oldCenter) return { ...f, metadata: { ...f.metadata, center: newCenter, centerPosition: newCenter } };
-
-        const { MOON } = Cesium.Ellipsoid;
-        const rotate = globeRotation(MOON.cartographicToCartesian(oldCenter), MOON.cartographicToCartesian(newCenter));
-        const movePoints = (points: Cesium.Cartographic[]) =>
-          points.map(point => MOON.cartesianToCartographic(rotate(MOON.cartographicToCartesian(point))));
-
-        const updatedMetadata = { ...f.metadata };
-
-        // Update center/centerPosition
-        if (f.type === 'circle') {
-          updatedMetadata.center = newCenter;
-        } else {
-          updatedMetadata.centerPosition = newCenter;
-        }
-
-        // The points the circle was drawn from move with it
-        if (f.type === 'two-point-circle' && f.metadata.diameterEndpoints) {
-          updatedMetadata.diameterEndpoints = movePoints(f.metadata.diameterEndpoints);
-        } else if (f.type === 'three-point-circle' && f.metadata.circumferencePoints) {
-          updatedMetadata.circumferencePoints = movePoints(f.metadata.circumferencePoints);
-        }
-
-        return { ...f, metadata: updatedMetadata };
-      })
-    );
+  const updateCircleRadius = useCallback((id: string, newRadius: number) => {
+    setFeatures(prev => prev.map(f => f.id === id ? editedCircle(f, { radius: newRadius }) : f));
   }, []);
 
   const updateFeatureColor = useCallback((id: string, newColor: string) => {
@@ -271,6 +254,13 @@ export const FeaturesProvider: React.FC<{ children: ReactNode }> = ({ children }
     }
   }, [viewer, features, showFeatures, showLabels]);
 
+  // Gives the circles on the globe a radius set in the Features list
+  useEffect(() => {
+    features.forEach(({ entity, metadata }) => {
+      if (entity.ellipse && metadata.radius && radiusOf(entity) !== metadata.radius) setRadius(entity, metadata.radius);
+    });
+  }, [features]);
+
   // Synchronize color changes with Cesium entities
   useEffect(() => {
     if (viewer && features.length > 0) {
@@ -319,6 +309,7 @@ export const FeaturesProvider: React.FC<{ children: ReactNode }> = ({ children }
     updateLinePositions,
     updatePolygonPositions,
     updateCircleCenter,
+    updateCircleRadius,
     updateFeatureColor,
     setActiveDrawingTool,
     toggleFeatureEditing,

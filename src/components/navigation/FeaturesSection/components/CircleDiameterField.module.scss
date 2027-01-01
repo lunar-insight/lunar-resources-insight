@@ -1,0 +1,29 @@
+.field {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+  font-size: 0.8125rem;
+  color: var(--text-secondary);
+}
+
+.input {
+  box-sizing: border-box;
+  width: 6rem;
+  height: 1.75rem;
+  padding: 0.25rem 0.5rem;
+  background-color: var(--control-bg);
+  border: 1px solid var(--control-border);
+  border-radius: 0.25rem;
+  color: var(--text-accent);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  outline: none;
+
+  &:focus {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--status-success) 20%, transparent);
+  }
+}

@@ -8,6 +8,7 @@ import { usePointDrop } from 'utils/context/PointDropContext';
 import { OutdatedMark } from 'components/inspector/OutdatedMark/OutdatedMark';
 import RemoveItemButton from 'components/layout/Button/RemoveItemButton/RemoveItemButton';
 import { Checkbox } from 'components/layout/Checkbox/Checkbox/Checkbox';
+import { CircleDiameterField } from './CircleDiameterField';
 import { FeatureColorButton } from './FeatureColorButton';
 import { FeatureVisibilityButton } from './FeatureVisibilityButton';
 import { FeatureEditButton } from './FeatureEditButton';
@@ -62,7 +63,7 @@ const FeatureStatus: React.FC<{ feature: Feature }> = ({ feature }) => {
 export const FeaturesList: React.FC = () => {
   const {
     features, removeFeature, toggleFeatureInspector, toggleFeatureVisible, renameFeature,
-    editedFeatureId, toggleFeatureEditing, showFeatures,
+    editedFeatureId, toggleFeatureEditing, updateCircleRadius, showFeatures,
   } = useFeaturesContext();
   const { comparedIds, toggleCompared, setComparisonOpen } = useInspectorContext();
   const { viewer } = useViewer();
@@ -193,6 +194,12 @@ export const FeaturesList: React.FC = () => {
                 </>
               )}
             </div>
+            {editedFeatureId === feature.id && word === 'circle' && (
+              <CircleDiameterField
+                radius={feature.metadata.radius}
+                onRadiusChange={(radius) => updateCircleRadius(feature.id, radius)}
+              />
+            )}
           </GridListItem>
           );
         }}

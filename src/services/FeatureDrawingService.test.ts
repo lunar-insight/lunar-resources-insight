@@ -12,9 +12,9 @@ const featureOf = (type: Feature['type'], entity: Cesium.Entity): Feature => ({
 function globeWithService() {
   const globe = fakeGlobe()
   const service = new FeatureDrawingService() as any
-  const callbacks = { created: vi.fn(), cancelled: vi.fn(), line: vi.fn(), polygon: vi.fn(), circle: vi.fn() }
+  const callbacks = { created: vi.fn(), cancelled: vi.fn(), line: vi.fn(), polygon: vi.fn(), circle: vi.fn(), radius: vi.fn() }
   service.setViewer(globe.viewer)
-  service.setCallbacks(callbacks.created, callbacks.cancelled, callbacks.line, callbacks.polygon, callbacks.circle)
+  service.setCallbacks(callbacks.created, callbacks.cancelled, callbacks.line, callbacks.polygon, callbacks.circle, callbacks.radius)
   const input = (type: Cesium.ScreenSpaceEventType, position: Cesium.Cartesian2) =>
     service.handler.getInputAction(type)({ position, endPosition: position })
   const drag = (from: Cesium.Cartesian2, to: Cesium.Cartesian2) => {
@@ -77,6 +77,36 @@ describe('in edit mode', () => {
 
     input(MOUSE_MOVE, pixel(...(saved()[0] as [number, number])))
     expect(cursor()).toBe('grab')
+  })
+
+  it('a drag from the rim of the edited circle resizes it, and a drag from its center moves it', () => {
+    const { service, drag, input, callbacks, cursor } = globeWithService()
+    const feature = featureOf('two-point-circle', circleEntity(at(20, 0), 150_000))
+    service.editFeature(feature)
+    input(MOUSE_MOVE, pixel(24.9, 0))
+    expect(cursor()).toBe('ew-resize')
+    input(MOUSE_MOVE, pixel(20, 0))
+    expect(cursor()).toBe('grab')
+
+    expect(drag(pixel(24.9, 0), pixel(28, 0)).isCameraOn).toBe(false)
+    expect(callbacks.radius).toHaveBeenCalledExactlyOnceWith(feature.id, expect.closeTo(242_590, -2))
+    expect(callbacks.circle).not.toHaveBeenCalled()
+    drag(pixel(20, 0), pixel(30, 0))
+    expect(callbacks.circle).toHaveBeenCalledExactlyOnceWith(feature.id, expect.anything())
+    expect(callbacks.radius).toHaveBeenCalledOnce()
+    service.editFeature(null)
+  })
+
+  it('resizes a circle when nothing listens', () => {
+    const { viewer } = fakeGlobe()
+    const service = new FeatureDrawingService() as any
+    const feature = featureOf('circle', circleEntity(at(20, 0), 150_000))
+    service.setViewer(viewer)
+    service.editFeature(feature)
+    service.handler.getInputAction(LEFT_DOWN)({ position: pixel(24.9, 0) })
+    service.handler.getInputAction(MOUSE_MOVE)({ endPosition: pixel(28, 0) })
+    service.handler.getInputAction(LEFT_UP)()
+    expect(feature.entity.ellipse.semiMajorAxis.getValue(Cesium.JulianDate.now())).toBeCloseTo(242_590, -2)
   })
 
   it.each([['line', line], ['polygon', polygon]])('changes a %s when nothing listens', (_, make) => {

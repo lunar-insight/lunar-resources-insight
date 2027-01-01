@@ -17,6 +17,14 @@ export const setVertices = (shape: Cesium.Entity, vertices: Cesium.Cartesian3[])
   shape.position = new Cesium.ConstantPositionProperty(vertices[0]);
 };
 
+/** The radius of a circle in meters. */
+export const radiusOf = (circle: Cesium.Entity): number => circle.ellipse.semiMajorAxis.getValue(Cesium.JulianDate.now());
+
+export const setRadius = (circle: Cesium.Entity, radius: number): void => {
+  circle.ellipse.semiMajorAxis = new Cesium.ConstantProperty(radius);
+  circle.ellipse.semiMinorAxis = new Cesium.ConstantProperty(radius);
+};
+
 /** Shows or hides a shape, and leaves its label. */
 export const showShape = (shape: Cesium.Entity, show: boolean): void => {
   for (const part of [shape.polygon, shape.polyline, shape.ellipse]) {
