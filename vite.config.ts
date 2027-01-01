@@ -163,6 +163,7 @@ export default defineConfig(({ mode }) => ({
         'src/services/drawing/shapeMarkers.ts': { 100: true },
         'src/utils/globeCircle.ts': { 100: true },
         'src/services/drawing/shapeVertices.ts': { 100: true },
+        'src/services/drawing/labelPosition.ts': { 100: true },
         'src/utils/greatCircleArc.ts': { 100: true },
         'src/utils/globeHorizon.ts': { 100: true },
         'src/services/drawing/GroundLine.ts': { 100: true },

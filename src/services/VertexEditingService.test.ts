@@ -1,6 +1,7 @@
 import * as Cesium from 'cesium'
 import { VertexEditingService } from './VertexEditingService'
 import { at, degreesOf, fakeGlobe, groundLines, lineEntity, pixel, polygonEntity } from './globeTestUtils'
+import { polygonLabelPosition } from './drawing/labelPosition'
 
 const now = Cesium.JulianDate.now()
 
@@ -99,6 +100,23 @@ describe('a drag', () => {
     service.handleMouseMove(pixel(26, 5))
     service.handleLeftUp()
     expect(vertexList()).toEqual([[10, 0], [20, 0], [26, 5], [30, 0]])
+  })
+
+  it('keeps the label of the line halfway along it when a vertex is moved, added and deleted', () => {
+    const { service, line } = editing()
+    const dragTo = (from: Cesium.Cartesian2, to: Cesium.Cartesian2) => {
+      service.handleLeftDown(from)
+      service.handleMouseMove(to)
+      service.handleLeftUp()
+    }
+    dragTo(pixel(30, 0), pixel(40, 0))
+    expect(placeOf(line)).toEqual([25, 0])
+    dragTo(pixel(30, 0), pixel(40, 10))
+    expect(placeOf(line)[0]).toBeGreaterThan(25)
+    service.handleRightClick(pixel(40, 10))
+    expect(placeOf(line)).toEqual([25, 0])
+    service.handleRightClick(pixel(40, 0))
+    expect(placeOf(line)).toEqual([15, 0])
   })
 
   it('takes a vertex whose marker shows through the terrain in front of it', () => {
@@ -335,7 +353,7 @@ describe('a polygon', () => {
     service.handleLeftUp()
     expect(vertexList()).toEqual([[5, -5], [30, 0], [30, 10], [10, 10]])
     expect(outline()).toEqual([...vertexList(), [5, -5]])
-    expect(placeOf(polygon)).toEqual([5, -5])
+    expect(placeOf(polygon)).toEqual(degreesOf(polygonLabelPosition([at(5, -5), at(30, 0), at(30, 10), at(10, 10)])))
     expect(isShown()).toEqual([true, true])
     expect(onShapeUpdated).toHaveBeenCalledExactlyOnceWith(polygon, expect.any(Array))
     expect(onShapeUpdated.mock.calls[0][1].map(degreesOf)).toEqual(vertexList())

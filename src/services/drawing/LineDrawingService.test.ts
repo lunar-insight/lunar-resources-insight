@@ -1,6 +1,6 @@
 import * as Cesium from 'cesium'
 import { LineDrawingService } from './LineDrawingService'
-import { at, degreesOf, fakeGlobe, groundLines, pixel } from '../globeTestUtils'
+import { degreesOf, fakeGlobe, groundLines, pixel } from '../globeTestUtils'
 
 const now = Cesium.JulianDate.now()
 
@@ -54,6 +54,7 @@ it.each(['handleRightClick', 'handleDoubleClick'] as const)('saves a line clampe
   const [entity] = viewer.entities.values
   expect(entity.polyline.positions.getValue(now).map(degreesOf)).toEqual([[10, 0], [20, 0]])
   expect(entity.polyline.clampToGround.getValue(now)).toBe(true)
+  expect(degreesOf(entity.position.getValue(now))).toEqual([15, 0])
   expect(onCreated).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: entity.id, type: 'line', entity }))
   expect(onCreated.mock.calls[0][0].metadata.positions.map(degreesOf)).toEqual([[10, 0], [20, 0]])
 })
@@ -138,5 +139,4 @@ it('draws without a callback, and does nothing without a globe', () => {
   service.handleClick(pixel(20, 0))
   service.handleRightClick()
   expect(viewer.entities.values).toHaveLength(1)
-  expect(viewer.entities.values[0].position.getValue(now)).toEqual(at(10, 0))
 })

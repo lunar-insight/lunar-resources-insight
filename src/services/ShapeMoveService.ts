@@ -1,6 +1,7 @@
 import * as Cesium from 'cesium';
 import { GroundLine } from './drawing/GroundLine';
 import { DrawingUtils } from './drawing/DrawingUtils';
+import { polygonLabelPosition } from './drawing/labelPosition';
 import { toScreen } from './drawing/screenPlaces';
 import { MARKER_RADIUS_PX, markerPoint } from './drawing/shapeMarkers';
 import { pathThrough, radiusOf, setVertices, showShape, verticesOf } from './drawing/shapeVertices';
@@ -133,7 +134,8 @@ export class ShapeMoveService {
     }
     drag.outline.moveTo(this.outlineCorners(drag));
     // The label follows the drag.
-    drag.entity.position = new Cesium.ConstantPositionProperty(drag.movedPoints[0]);
+    drag.entity.position = new Cesium.ConstantPositionProperty(
+      drag.entity.polygon ? polygonLabelPosition(drag.movedPoints) : drag.movedPoints[0]);
     if (this.centerMarker) this.centerMarker.position = drag.entity.position;
     this.onDrag(drag.movedPoints);
   }

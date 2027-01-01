@@ -1,6 +1,7 @@
 import * as Cesium from 'cesium';
 import { GROUND_LINE_GRANULARITY, GroundLine } from './GroundLine';
 import { LineMaterial } from './LineMaterial';
+import { lineLabelPosition } from './labelPosition';
 import { PathDrawingService } from './PathDrawingService';
 import { Feature } from 'components/navigation/FeaturesSection/types';
 import { generateFeatureName } from 'utils/context/FeaturesContext';
@@ -125,7 +126,7 @@ export class LineDrawingService extends PathDrawingService {
         heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
         show: this.showFeatures && this.showLabels,
       },
-      position: this.positions[0], // Position label at first point
+      position: lineLabelPosition(this.positions),
     });
 
     // Create feature object

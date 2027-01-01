@@ -115,12 +115,12 @@ describe('in edit mode', () => {
     const feature = make()
     service.setViewer(viewer)
     service.editFeature(feature)
-    const [first] = feature.entity.polyline.positions.getValue(Cesium.JulianDate.now())
-    const [lon, lat] = degreesOf(first)
+    const firstVertex = () => degreesOf(feature.entity.polyline.positions.getValue(Cesium.JulianDate.now())[0])
+    const [lon, lat] = firstVertex()
     service.handler.getInputAction(LEFT_DOWN)({ position: pixel(lon, lat) })
     service.handler.getInputAction(MOUSE_MOVE)({ endPosition: pixel(lon + 1, lat + 1) })
     service.handler.getInputAction(LEFT_UP)()
-    expect(degreesOf(feature.entity.position.getValue(Cesium.JulianDate.now()))).toEqual([lon + 1, lat + 1])
+    expect(firstVertex()).toEqual([lon + 1, lat + 1])
   })
 
   it('a drag that starts on another shape turns the globe', () => {

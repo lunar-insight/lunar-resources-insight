@@ -2,6 +2,7 @@ import * as Cesium from 'cesium';
 import { DrawingUtils } from './DrawingUtils';
 import { GROUND_LINE_GRANULARITY, GroundLine } from './GroundLine';
 import { LineMaterial } from './LineMaterial';
+import { polygonLabelPosition } from './labelPosition';
 import { PathDrawingService } from './PathDrawingService';
 import { showUntilBuilt } from './showUntilBuilt';
 import { Feature } from 'components/navigation/FeaturesSection/types';
@@ -142,7 +143,7 @@ export class PolygonDrawingService extends PathDrawingService {
         heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
         show: this.showFeatures && this.showLabels,
       },
-      position: this.positions[0], // Position label at first point
+      position: polygonLabelPosition(this.positions),
     });
 
     if (this.showFeatures) showUntilBuilt(this.viewer, entity);

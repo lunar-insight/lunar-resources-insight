@@ -21,6 +21,14 @@ export const MAX_CIRCLE_RADIUS_M = 1_000_000;
 /** The nearest radius at which Cesium draws a circle. It stops rendering the globe on a radius of 0. */
 export const clampCircleRadius = (radius: number): number => Cesium.Math.clamp(radius, MIN_SHAPE_WIDTH_M, MAX_CIRCLE_RADIUS_M);
 
+/** Where the outline of a polygon drawn on a plane crosses the horizontal line at `y`, from west to east. The inside is between each pair. */
+export const crossingsAt = (corners: Cesium.Cartesian2[], y: number): number[] =>
+  corners.flatMap((corner, i) => {
+    const next = corners[(i + 1) % corners.length];
+    if (corner.y > y === next.y > y) return [];
+    return [corner.x + ((y - corner.y) / (next.y - corner.y)) * (next.x - corner.x)];
+  }).sort((a, b) => a - b);
+
 /**
  * Shared utility functions for drawing services.
  * Contains common operations used across multiple drawing services.
@@ -70,14 +78,7 @@ export class DrawingUtils {
     // The other side of the globe projects on the same plane.
     if (Cesium.Cartesian3.dot(position, tangentPlane.plane.normal) <= 0) return false;
     const { x, y } = tangentPlane.projectPointOntoPlane(position);
-    const flatCorners = tangentPlane.projectPointsOntoPlane(corners);
-    let isInside = false;
-    flatCorners.forEach((corner, i) => {
-      const next = flatCorners[(i + 1) % flatCorners.length];
-      if (corner.y > y === next.y > y) return;
-      if (x < corner.x + ((y - corner.y) / (next.y - corner.y)) * (next.x - corner.x)) isInside = !isInside;
-    });
-    return isInside;
+    return crossingsAt(tangentPlane.projectPointsOntoPlane(corners), y).filter(crossing => crossing > x).length % 2 === 1;
   }
 
   /** Whether the cursor has moved far enough from the press to drag. */
