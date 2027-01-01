@@ -13,6 +13,18 @@ export abstract class PathDrawingService extends DrawingServiceBase {
   protected positions: Cesium.Cartesian3[] = [];
   // Whether the click being handled added a point beside the one before it.
   private isLastPointRepeated = false;
+  // Whether the current press of the button, and the one before it, gave a click on the globe.
+  private hasPressClicked = false;
+  private hasPreviousPressClicked = false;
+
+  /**
+   * Starts a press of the button. Cesium reports no click for a press that slips or
+   * turns the globe, while the browser still counts it in a double click.
+   */
+  handlePress(): void {
+    this.hasPreviousPressClicked = this.hasPressClicked;
+    this.hasPressClicked = false;
+  }
 
   /** Adds the point under a click. Returns whether the click added one. */
   protected addClickedPoint(screenPosition: Cesium.Cartesian2): boolean {
@@ -22,12 +34,14 @@ export abstract class PathDrawingService extends DrawingServiceBase {
       console.warn('Could not pick position on globe');
       return false;
     }
+    this.hasPressClicked = true;
 
     const last = this.positions[this.positions.length - 1];
     if (Cesium.Cartesian3.equals(last, position)) return false;
 
     const lastPlace = last && this.viewer.scene.cartesianToCanvasCoordinates(last);
-    this.isLastPointRepeated = !!lastPlace && Cesium.Cartesian2.distance(lastPlace, screenPosition) < DOUBLE_CLICK_REACH_PX;
+    this.isLastPointRepeated = this.hasPreviousPressClicked && !!lastPlace
+      && Cesium.Cartesian2.distance(lastPlace, screenPosition) < DOUBLE_CLICK_REACH_PX;
     // With a mouse, the browser sends a double click in the same task as its second click, before any timer.
     setTimeout(() => { this.isLastPointRepeated = false; });
     this.positions.push(Cesium.Cartesian3.clone(position));
@@ -49,5 +63,6 @@ export abstract class PathDrawingService extends DrawingServiceBase {
   protected clearPoints(): void {
     this.positions = [];
     this.isLastPointRepeated = false;
+    this.hasPressClicked = false;
   }
 }

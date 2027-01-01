@@ -226,6 +226,29 @@ describe('the end of a drawing', () => {
     // The globe takes presses again.
     expect(service.handler.getInputAction(LEFT_DOWN)).toBeDefined()
   })
+
+  it.each([undefined, Cesium.KeyboardEventModifier.SHIFT])('keeps the last vertex when the first click of the double click slipped (modifier: %s)', modifier => {
+    const { service, callbacks, input } = globeWithService()
+    const click = (place: Cesium.Cartesian2) => {
+      input(LEFT_DOWN, place)
+      input(LEFT_CLICK, place)
+    }
+    const saved = () => callbacks.created.mock.lastCall[0].metadata.positions.map(degreesOf)
+    for (const tool of ['line', 'polygon']) {
+      service.startDrawing(tool)
+      TRIANGLE.forEach(click)
+      service.handler.getInputAction(LEFT_DOWN, modifier)()
+      click(pixel(20.9, 5))
+      input(LEFT_DOUBLE_CLICK, pixel(20.9, 5))
+      expect(saved()).toEqual([[10, 0], [20, 0], [20, 5], [20.9, 5]])
+
+      service.startDrawing(tool)
+      TRIANGLE.forEach(click)
+      click(pixel(20.9, 5))
+      input(LEFT_DOUBLE_CLICK, pixel(20.9, 5))
+      expect(saved()).toEqual([[10, 0], [20, 0], [20, 5]])
+    }
+  })
 })
 
 describe('a right click with a circle tool', () => {

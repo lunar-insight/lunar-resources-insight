@@ -9,6 +9,10 @@ import { CircleDrawingService } from './drawing/CircleDrawingService';
 import { ShapeMoveService } from './ShapeMoveService';
 import { hexaToCesiumColor } from 'utils/colorUtils';
 
+// Cesium reports an input with one of these keys held as an action of its own.
+const { SHIFT, CTRL, ALT } = Cesium.KeyboardEventModifier;
+const ANY_MODIFIER = [undefined, SHIFT, CTRL, ALT];
+
 export class FeatureDrawingService {
   private viewer: Cesium.CesiumWidget | null = null;
   private handler: Cesium.ScreenSpaceEventHandler | null = null;
@@ -169,6 +173,13 @@ export class FeatureDrawingService {
 
     this.handler = new Cesium.ScreenSpaceEventHandler(this.viewer.canvas);
 
+    for (const modifier of ANY_MODIFIER) {
+      this.handler.setInputAction(() => {
+        this.lineDrawingService.handlePress();
+        this.polygonDrawingService.handlePress();
+      }, Cesium.ScreenSpaceEventType.LEFT_DOWN, modifier);
+    }
+
     this.handler.setInputAction(
       (click: Cesium.ScreenSpaceEventHandler.PositionedEvent) => {
         this.handleClick(click.position);
@@ -266,9 +277,7 @@ export class FeatureDrawingService {
       this.handleHover(movement.endPosition);
     }, Cesium.ScreenSpaceEventType.MOUSE_MOVE);
 
-    // Cesium reports a release with a modifier key held as an action of its own.
-    const { SHIFT, CTRL, ALT } = Cesium.KeyboardEventModifier;
-    for (const modifier of [undefined, SHIFT, CTRL, ALT]) {
+    for (const modifier of ANY_MODIFIER) {
       this.handler.setInputAction(() => {
         this.vertexEditingService.handleLeftUp();
         this.shapeMoveService.handleLeftUp();
