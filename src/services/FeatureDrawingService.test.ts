@@ -148,24 +148,14 @@ describe('in edit mode', () => {
   })
 
   it('shows the grab cursor over the label of the edited shape', () => {
-    vi.useFakeTimers()
-    try {
-      const { service, viewer, input, cursor } = globeWithService()
-      const feature = circle()
-      service.editFeature(feature)
-      viewer.scene.drillPick.mockReturnValue([{ id: feature.entity }])
+    const { service, viewer, input, cursor } = globeWithService()
+    const feature = circle()
+    service.editFeature(feature)
+    // Each move tells where the mouse is, however soon it follows the last one.
+    for (const [picked, shown] of [[[], 'default'], [[{ id: feature.entity }], 'grab'], [[], 'default']] as const) {
+      viewer.scene.drillPick.mockReturnValue([...picked])
       input(MOUSE_MOVE, pixel(15, 5))
-      expect(cursor()).toBe('grab')
-
-      // The next pick waits, since each one costs a render.
-      viewer.scene.drillPick.mockReturnValue([])
-      input(MOUSE_MOVE, pixel(15, 6))
-      expect(viewer.scene.drillPick).toHaveBeenCalledOnce()
-      vi.advanceTimersByTime(100)
-      input(MOUSE_MOVE, pixel(15, 6))
-      expect(cursor()).toBe('default')
-    } finally {
-      vi.useRealTimers()
+      expect(cursor()).toBe(shown)
     }
   })
 

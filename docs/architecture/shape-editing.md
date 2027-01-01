@@ -58,5 +58,4 @@ The distance from the cursor to a vertex or an edge is measured on screen, in pi
 | Movement that starts a drag | `src/services/drawing/DrawingUtils.ts` |
 | Distances that catch a vertex or an edge | `src/services/VertexEditingService.ts` |
 | Rotation that moves a shape | `src/utils/globeRotation.ts` |
-| Pace of the check for the label of a shape | `src/services/FeatureDrawingService.ts` |
 | Look of the outline | `src/services/drawing/GroundLine.ts` |

@@ -26,11 +26,6 @@ export class FeatureDrawingService {
   private showFeatures: boolean = true;
   private showLabels: boolean = true;
 
-  // Throttles the pick of the hover cursor, which costs a hidden render pass.
-  private lastHoverPickTime = 0;
-  private isOverDrawnShape = false;
-  private static readonly HOVER_PICK_THROTTLE_MS = 100;
-
   // Drawing services
   private pointDrawingService: PointDrawingService;
   private lineDrawingService: LineDrawingService;
@@ -126,7 +121,6 @@ export class FeatureDrawingService {
     this.vertexEditingService.editShape(hasVertices ? feature.entity : null, feature ? hexaToCesiumColor(feature.color) : undefined);
     this.shapeMoveService.editShape(feature && feature.type !== 'line' ? feature.entity : null);
     this.editedFeature = feature;
-    this.isOverDrawnShape = false;
   }
 
   /** Starts a drawing tool. The drawing in progress, if any, is removed. */
@@ -300,14 +294,8 @@ export class FeatureDrawingService {
     if (this.shapeMoveService.isDragging) return 'grabbing';
     const vertexCursor = this.vertexEditingService.handleHover(position);
     if (vertexCursor) return vertexCursor;
-    if (this.shapeMoveService.isOver(position)) return 'grab';
-
-    const now = Date.now();
-    if (now - this.lastHoverPickTime >= FeatureDrawingService.HOVER_PICK_THROTTLE_MS) {
-      this.lastHoverPickTime = now;
-      this.isOverDrawnShape = this.shapeMoveService.isDrawnAt(position);
-    }
-    return this.isOverDrawnShape ? 'grab' : 'default';
+    // Checked at every move: the cursor has to be right where the mouse stops.
+    return this.shapeMoveService.isOver(position) || this.shapeMoveService.isDrawnAt(position) ? 'grab' : 'default';
   }
 
   /** Ends a line or a polygon. One that could not be saved is cancelled, which releases its tool button. */
