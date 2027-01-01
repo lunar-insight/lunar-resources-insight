@@ -66,6 +66,8 @@ export interface FeatureResults {
   featureId: string;
   geometryKey: string;
   kind: FeatureKind;
+  /** Set while an edit in progress has changed the shape: the metadata the values were computed from. */
+  outdated?: Feature['metadata'];
   status: 'computing' | 'ready';
   /** Dataset lines finished, out of `total`. */
   done: number;
@@ -101,7 +103,7 @@ export interface InspectorDependencies {
   areaQueue: RequestQueue;
   /** Line samples go to the point instance, which the scanner shares. */
   sampleQueue: RequestQueue;
-  /** A geometry edit recomputes once no further edit arrives for this long. */
+  /** A change outside edit mode recomputes once no further one arrives for this long. */
   editSettleMs: number;
 }
 
@@ -137,12 +139,14 @@ interface LineTarget {
 
 /**
  * Statistics for every saved feature, computed in the background as soon as
- * the feature exists and kept until it is deleted. A geometry edit recomputes
- * once the edit settles.
+ * the feature exists and kept until it is deleted. The feature in edit mode keeps
+ * its results, marked as out of date, and recomputes once the mode ends. A change
+ * outside this mode recomputes once it settles.
  */
 export class InspectorStore {
   private results = new Map<string, FeatureResults>();
-  private computedKeys = new Map<string, string>();
+  /** The feature each results object was computed from. */
+  private computedFeatures = new Map<string, Feature>();
   private latestFeatures = new Map<string, Feature>();
   private editTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private runs = new Map<string, number>();
@@ -167,23 +171,38 @@ export class InspectorStore {
     return this.results.get(featureId);
   }
 
-  /** Starts new features, schedules edited ones, drops deleted ones. */
-  sync(features: Feature[]): void {
+  /** Starts new features, follows changed ones, drops deleted ones. */
+  sync(features: Feature[], editedFeatureId: string | null = null): void {
     const ids = new Set(features.map(feature => feature.id));
-    [...this.computedKeys.keys()].filter(id => !ids.has(id)).forEach(id => this.drop(id));
+    [...this.latestFeatures.keys()].filter(id => !ids.has(id)).forEach(id => this.drop(id));
 
     features.forEach(feature => {
-      const key = geometryKey(feature);
-      const known = this.computedKeys.get(feature.id);
+      const previous = this.latestFeatures.get(feature.id);
       this.latestFeatures.set(feature.id, feature);
-      if (known === undefined) {
-        this.computedKeys.set(feature.id, key);
-        this.start(feature);
-      } else if (known !== key) {
-        this.computedKeys.set(feature.id, key);
-        this.scheduleEdit(feature.id);
-      }
+      if (previous) this.follow(feature, feature.metadata !== previous.metadata, feature.id === editedFeatureId);
+      else this.start(feature);
     });
+  }
+
+  /** Recomputes a feature whose geometry is no longer the computed one: after edit mode, or once the change settles. */
+  private follow(feature: Feature, hasChanged: boolean, isEdited: boolean): void {
+    const { geometryKey: computedKey, outdated } = this.results.get(feature.id);
+    const isCurrent = geometryKey(feature) === computedKey;
+    if (isCurrent || isEdited) {
+      this.cancelEdit(feature.id);
+      this.markOutdated(feature.id, isCurrent ? undefined : this.computedFeatures.get(feature.id).metadata);
+    } else if (outdated) {
+      this.start(feature);
+    } else if (hasChanged) {
+      this.scheduleEdit(feature.id);
+    }
+  }
+
+  private markOutdated(featureId: string, outdated: FeatureResults['outdated']): void {
+    const current = this.results.get(featureId);
+    if (current.outdated === outdated) return;
+    this.results.set(featureId, { ...current, outdated });
+    this.notify();
   }
 
   retry(featureId: string): void {
@@ -200,7 +219,7 @@ export class InspectorStore {
   }
 
   dispose(): void {
-    [...this.computedKeys.keys()].forEach(id => this.drop(id));
+    [...this.latestFeatures.keys()].forEach(id => this.drop(id));
     this.listeners.clear();
   }
 
@@ -213,15 +232,19 @@ export class InspectorStore {
     this.cancel(featureId);
     this.pictures.dropFeature(featureId);
     this.results.delete(featureId);
-    this.computedKeys.delete(featureId);
+    this.computedFeatures.delete(featureId);
     this.latestFeatures.delete(featureId);
     this.runs.delete(featureId);
     this.notify();
   }
 
-  private cancel(featureId: string): void {
+  private cancelEdit(featureId: string): void {
     clearTimeout(this.editTimers.get(featureId));
     this.editTimers.delete(featureId);
+  }
+
+  private cancel(featureId: string): void {
+    this.cancelEdit(featureId);
     this.deps.areaQueue.cancelGroup(featureId);
     this.deps.sampleQueue.cancelGroup(featureId);
   }
@@ -240,6 +263,7 @@ export class InspectorStore {
     this.pictures.dropFeature(feature.id);
     const run = ++this.runCounter;
     this.runs.set(feature.id, run);
+    this.computedFeatures.set(feature.id, feature);
 
     const kind = featureKind(feature.type);
     this.results.set(feature.id, {

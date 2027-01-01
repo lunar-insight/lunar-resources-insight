@@ -1,0 +1,13 @@
+.mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  color: var(--text-body);
+  white-space: nowrap;
+}
+
+// The color of the other caveats on data
+span.icon {
+  font-size: 1.2em;
+  color: var(--data-coverage);
+}

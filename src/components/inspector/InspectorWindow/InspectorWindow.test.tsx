@@ -28,6 +28,8 @@ vi.mock('utils/context/LayerContext', () => ({
   }),
 }))
 
+vi.mock('utils/featureUtils', () => ({ flyToFeature: vi.fn() }))
+
 const csv = vi.hoisted(() => ({ downloadCsv: vi.fn() }))
 vi.mock('services/inspector/inspectorCsv', async importOriginal => ({
   ...(await importOriginal<typeof import('services/inspector/inspectorCsv')>()),
@@ -40,6 +42,7 @@ import { InspectorProvider, useInspectorContext } from 'utils/context/InspectorC
 import { layerStatsService } from 'services/LayerStatsService'
 import type { Feature } from 'components/navigation/FeaturesSection/types'
 import type { FeatureResults, LineResult } from 'services/inspector/InspectorStore'
+import { flyToFeature } from 'utils/featureUtils'
 import { deg, fakeStore, makeFeature, makeResults, moonStats, shapeStats } from '../inspectorTestUtils'
 import { InspectorWindows } from '../InspectorWindows'
 import styles from './InspectorWindow.module.scss'
@@ -417,5 +420,44 @@ describe('line window', () => {
     for (const id of wt) await userEvent.click(within(lineOf(id)).getByRole('button', { name: /on the chart/ }))
     expect(screen.getByText('Chart full: remove a layer to add another.')).toBeInTheDocument()
     expect(within(lineOf('calcium_lp_grs')).getByRole('button', { name: /on the chart/ })).toBeDisabled()
+  })
+})
+
+describe('during an edit of the shape', () => {
+  const elevation = { value: -100, lowest: -200, highest: 0 }
+  const outdated = { createdAt: new Date(0), positions: [deg(10, 20), deg(12, 20), deg(12, 22)] }
+  const DETAIL = 'historyOut of date, recalculated when editing ends'
+
+  it('keeps the values, marked as out of date, without the export or the retry', async () => {
+    const store = await renderWindow(polygon, makeResults('shape', {}, { elevation, outdated, failedRequests: 2 }))
+    expect(screen.getByRole('status')).toHaveTextContent(DETAIL)
+    expect(screen.getByTitle('Elevation from before the edit, recalculated when editing ends')).toBeInTheDocument()
+    expect(lineOf('thorium_grs').closest('[data-outdated]')).not.toBeNull()
+    expect(screen.getByRole('button', { name: 'Export CSV' })).toBeDisabled()
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull()
+
+    act(() => store.set('plateau', makeResults('shape', {}, { elevation })))
+    expect(screen.queryByText(/Out of date/)).toBeNull()
+    expect(lineOf('thorium_grs').closest('[data-outdated]')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Export CSV' })).toBeEnabled()
+  })
+
+  it('shows the mark in place of the progress of a computation that still runs', async () => {
+    await renderWindow(polygon, makeResults('shape', {}, { outdated, status: 'computing', done: 3 }))
+    expect(screen.getByRole('status')).toHaveTextContent(DETAIL)
+    expect(screen.queryByText(/^Computing/)).toBeNull()
+  })
+
+  it('disables the exports of a line', async () => {
+    await renderWindow(line, makeResults('line', {}, { outdated }))
+    expect(screen.getByRole('button', { name: 'Export CSV: statistics or profile' })).toBeDisabled()
+  })
+
+  it('pictures the shape the values belong to, and goes to the one on the globe', async () => {
+    const store = await renderWindow(polygon, makeResults('shape', {}, { outdated }))
+    await userEvent.click(within(lineOf('thorium_grs')).getAllByRole('button')[1])
+    expect(store.pictures.request).toHaveBeenCalledWith(expect.objectContaining({ id: 'plateau', metadata: outdated }), expect.anything(), 'data')
+    await userEvent.click(screen.getByRole('button', { name: 'Go to the feature' }))
+    expect(flyToFeature).toHaveBeenCalledExactlyOnceWith(null, expect.objectContaining({ metadata: polygon.metadata }))
   })
 })

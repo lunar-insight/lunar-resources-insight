@@ -78,6 +78,22 @@ describe('ComparisonView', () => {
     expect(headers).toEqual(['Layer', 'Plateaupolygon · average', 'Landing sitepoint'])
   })
 
+  it('marks the values of a feature whose edit is in progress, and exports them as out of date', async () => {
+    const dialog = await renderComparison([a, b], {
+      a: makeResults('shape', {}, { outdated: { createdAt: new Date(0) } }), b: makeResults('point'),
+    })
+    const headers = within(dialog).getAllByRole('columnheader').map(th => th.textContent)
+    expect(headers).toEqual(['Layer', 'Plateaupolygon · averagehistoryOut of date', 'Landing sitepoint'])
+    const cells = row(dialog, 'Kaguya GRS').querySelectorAll('td')
+    expect(cells[1]).toHaveAttribute('data-outdated')
+    expect(cells[2]).not.toHaveAttribute('data-outdated')
+
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Export CSV' }))
+    const rows = csv.downloadCsv.mock.calls[0][1].split('\r\n')
+    expect(rows.find((text: string) => text.startsWith('Plateau,'))).toContain(',out of date,')
+    expect(rows.find((text: string) => text.startsWith('Landing site,'))).toContain(',ok,')
+  })
+
   it('highlights the highest value of a dataset row', async () => {
     const dialog = await renderComparison([a, b], {
       a: makeResults('shape', { thorium_kaguya_grs: { value: 9, stats: shapeStats(9) } }),

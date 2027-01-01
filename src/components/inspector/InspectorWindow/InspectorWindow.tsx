@@ -14,6 +14,7 @@ import {
 import DraggableBoxContentContainer from 'components/layout/DraggableBoxContentContainer/DraggableBoxContentContainer';
 import { ButtonTooltip } from 'components/layout/Tooltip/ButtonTooltip';
 import { ProfileChart } from 'components/inspector/ProfileChart/ProfileChart';
+import { OutdatedMark } from 'components/inspector/OutdatedMark/OutdatedMark';
 import type { SparkScale } from 'components/inspector/Sparkline/Sparkline';
 import type { Feature } from 'components/navigation/FeaturesSection/types';
 import { useBoundaryRef } from 'components/reference/BoundaryRefProvider';
@@ -96,6 +97,7 @@ export const InspectorWindow: React.FC<InspectorWindowProps> = ({ feature, casca
   const computing = !results || results.status === 'computing';
   // A shape lists its lines while it computes; points and line features once all are done
   const listsWhileComputing = results?.kind === 'shape';
+  const outdated = results?.outdated;
   const progressShare = results ? (results.done + (results.partialDone ?? 0)) / results.total : 0;
 
   return (
@@ -122,6 +124,7 @@ export const InspectorWindow: React.FC<InspectorWindowProps> = ({ feature, casca
         {elevation && (
           <span className={styles.hint} title={elevation.hint}>Elevation <b>{elevation.value}</b></span>
         )}
+        {elevation && outdated && <OutdatedMark subject="Elevation" />}
       </div>
 
       {isLine && results && (
@@ -149,7 +152,7 @@ export const InspectorWindow: React.FC<InspectorWindowProps> = ({ feature, casca
         {isLine ? (
           <MenuTrigger>
             <TooltipTrigger delay={400}>
-              <Button aria-label="Export CSV: statistics or profile" className={styles.iconButton} isDisabled={computing}>
+              <Button aria-label="Export CSV: statistics or profile" className={styles.iconButton} isDisabled={computing || !!outdated}>
                 <span className="material-symbols-outlined" aria-hidden="true">download</span>
               </Button>
               <ButtonTooltip placement="bottom">Export CSV: statistics or profile</ButtonTooltip>
@@ -163,7 +166,7 @@ export const InspectorWindow: React.FC<InspectorWindowProps> = ({ feature, casca
           </MenuTrigger>
         ) : (
           <TooltipTrigger delay={400}>
-            <Button aria-label="Export CSV" className={styles.iconButton} onPress={exportStatistics} isDisabled={computing}>
+            <Button aria-label="Export CSV" className={styles.iconButton} onPress={exportStatistics} isDisabled={computing || !!outdated}>
               <span className="material-symbols-outlined" aria-hidden="true">download</span>
             </Button>
             <ButtonTooltip placement="bottom">Export CSV</ButtonTooltip>
@@ -179,7 +182,9 @@ export const InspectorWindow: React.FC<InspectorWindowProps> = ({ feature, casca
         />
       </div>
 
-      {computing && listsWhileComputing && (
+      {outdated && <div className={styles.overall} role="status"><OutdatedMark isDetailed /></div>}
+
+      {computing && listsWhileComputing && !outdated && (
         <div className={styles.overall} role="status">
           <span>Computing {results.done} of {results.total} layers</span>
           <span className={styles.progress}>
@@ -206,14 +211,14 @@ export const InspectorWindow: React.FC<InspectorWindowProps> = ({ feature, casca
         </div>
       )}
 
-      {!computing && results.failedRequests > 0 && (
+      {!computing && !outdated && results.failedRequests > 0 && (
         <div className={styles.notice} role="status">
           <span>Some values could not be computed.</span>
           <Button className={styles.textButton} onPress={() => store.retry(feature.id)}>Retry</Button>
         </div>
       )}
 
-      <div className={styles.content}>
+      <div className={styles.content} data-outdated={outdated ? true : undefined}>
         {computing && !listsWhileComputing ? (
           <div className={styles.computing} role="status">
             <span>Computing</span>

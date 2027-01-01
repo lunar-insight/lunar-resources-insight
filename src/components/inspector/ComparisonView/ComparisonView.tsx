@@ -3,6 +3,7 @@ import { Button } from 'react-aria-components';
 import ModalOverlayContainer from 'components/layout/ModalOverlayContainer/ModalOverlayContainer';
 import { ValueBar } from 'components/inspector/ValueBar/ValueBar';
 import { CoverageIcon, EmptySlot } from 'components/inspector/RowIcons/RowIcons';
+import { OutdatedMark } from 'components/inspector/OutdatedMark/OutdatedMark';
 import { StatPopover } from 'components/inspector/StatPopover/StatPopover';
 import { barView, CATEGORY_COLOR } from 'components/inspector/lineView';
 import type { Feature } from 'components/navigation/FeaturesSection/types';
@@ -54,7 +55,10 @@ const Cell: React.FC<{ line: InspectorLine; column: Column; highlighted: boolean
   const coverage = coverageOf(result, column.results?.kind);
   const muted = !isRanked(coverage);
   return (
-    <td className={muted ? styles.lowCoverage : highlighted ? styles.best : undefined}>
+    <td
+      className={muted ? styles.lowCoverage : highlighted ? styles.best : undefined}
+      data-outdated={column.results.outdated ? true : undefined}
+    >
       <div className={styles.cell}>
         <span className={styles.barSet}>
           {bar}
@@ -108,13 +112,14 @@ export const ComparisonView: React.FC = () => {
               <thead>
                 <tr>
                   <th>Layer</th>
-                  {columns.map(({ feature }) => (
+                  {columns.map(({ feature, results }) => (
                     <th key={feature.id}>
                       <span className={styles.featureDot} style={{ background: feature.color }} />
                       {feature.name}
                       <span className={styles.sub}>
                         {shapeWord(feature.type)}{feature.type === 'point' ? '' : ' · average'}
                       </span>
+                      {results?.outdated && <span className={styles.sub}><OutdatedMark /></span>}
                     </th>
                   ))}
                 </tr>

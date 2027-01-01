@@ -430,6 +430,11 @@ div.windowContent {
   color: var(--text-primary);
 }
 
+// Values from before the edit in progress
+.content[data-outdated] .value {
+  color: var(--text-secondary);
+}
+
 .lead,
 .unit {
   font: 400 0.65rem var(--font-text);

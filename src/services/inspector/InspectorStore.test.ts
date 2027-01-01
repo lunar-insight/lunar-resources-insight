@@ -568,6 +568,120 @@ describe('InspectorStore, lifecycle', () => {
     expect(vi.mocked(deps.fetchPointValues).mock.calls[1][1].lon).toBeCloseTo(12)
   })
 
+  it('recomputes a moved point on time when it is renamed meanwhile', async () => {
+    const { store, deps } = setup()
+    store.sync([point(10, 0)])
+    await flush()
+    const moved = point(11, 0)
+    store.sync([moved])
+    vi.advanceTimersByTime(400)
+    store.sync([{ ...moved, name: 'renamed' }])
+    vi.advanceTimersByTime(200)
+    await flush()
+    expect(deps.fetchPointValues).toHaveBeenCalledTimes(2)
+  })
+
+  it('computes nothing when a change brings the computed geometry back before it settles', async () => {
+    const { store, deps } = setup()
+    store.sync([point(10, 0)])
+    await flush()
+    store.sync([point(11, 0)])
+    store.sync([point(10, 0)])
+    vi.advanceTimersByTime(1000)
+    await flush()
+    expect(store.get('p')!.status).toBe('ready')
+    expect(deps.fetchPointValues).toHaveBeenCalledTimes(1)
+  })
+
+  describe('in edit mode', () => {
+    const edited = (lon: number) => square(lon, 10)
+
+    it.each([
+      ['no feature is edited', null],
+      ['another feature is', 'other'],
+    ])('keeps the values, marked as out of date, and recomputes once when %s', async (_, nextEdited) => {
+      const { store, deps } = setup()
+      const [first, last] = [edited(10), edited(14)]
+      store.sync([first], 's')
+      await flush()
+      const computed = store.get('s')!
+      expect(computed.status).toBe('ready')
+      expect(computed.outdated).toBeUndefined()
+
+      for (const change of [edited(12), last]) {
+        store.sync([change], 's')
+        vi.advanceTimersByTime(5000)
+        await flush()
+        expect(store.get('s')).toEqual({ ...computed, outdated: first.metadata })
+      }
+      expect(deps.fetchShapeStatistics).toHaveBeenCalledTimes(2)
+
+      store.sync([last], nextEdited)
+      expect(store.get('s')).toMatchObject({ status: 'computing', lines: {} })
+      expect(store.get('s')!.outdated).toBeUndefined()
+      await flush()
+      vi.advanceTimersByTime(5000)
+      await flush()
+      expect(store.get('s')!.status).toBe('ready')
+      expect(deps.fetchShapeStatistics).toHaveBeenCalledTimes(4)
+      expect(vi.mocked(deps.fetchShapeStatistics).mock.lastCall![1][0].lon).toBeCloseTo(14)
+    })
+
+    it('computes nothing for an edit that brings the same geometry back', async () => {
+      const { store, deps } = setup()
+      store.sync([edited(10)], 's')
+      await flush()
+      store.sync([edited(12)], 's')
+      store.sync([edited(10)], 's')
+      expect(store.get('s')!.outdated).toBeUndefined()
+      store.sync([edited(10)])
+      vi.advanceTimersByTime(5000)
+      await flush()
+      expect(deps.fetchShapeStatistics).toHaveBeenCalledTimes(2)
+    })
+
+    it('lets a first computation finish during the edit, then replaces it', async () => {
+      const { store, deps } = setup()
+      store.pauseAreas()
+      store.sync([edited(10)], 's')
+      await flush()
+      const change = edited(12)
+      store.sync([change], 's')
+      expect(store.get('s')).toMatchObject({ status: 'computing', outdated: {} })
+      store.resumeAreas()
+      await flush()
+      expect(store.get('s')).toMatchObject({ status: 'ready', done: 3, outdated: {} })
+
+      store.sync([change])
+      await flush()
+      expect(store.get('s')!.outdated).toBeUndefined()
+      expect(deps.fetchShapeStatistics).toHaveBeenCalledTimes(4)
+    })
+
+    it('notifies once when the values go out of date', async () => {
+      const { store } = setup()
+      store.sync([edited(10)], 's')
+      await flush()
+      const listener = vi.fn()
+      store.subscribe(listener)
+      store.sync([edited(12)], 's')
+      store.sync([edited(13)], 's')
+      expect(listener).toHaveBeenCalledOnce()
+    })
+
+    it('drops a feature removed while its values are out of date', async () => {
+      const { store, deps } = setup()
+      store.sync([edited(10)], 's')
+      await flush()
+      store.sync([edited(12)], 's')
+      store.sync([])
+      vi.advanceTimersByTime(5000)
+      await flush()
+      expect(store.get('s')).toBeUndefined()
+      expect(deps.fetchShapeStatistics).toHaveBeenCalledTimes(2)
+    })
+  })
+
   it('drops the results of a deleted feature and cancels its requests', async () => {
     const { store, deps } = setup()
     store.pauseAreas()

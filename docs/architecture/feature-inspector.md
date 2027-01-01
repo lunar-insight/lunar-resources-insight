@@ -13,7 +13,7 @@ under the cursor, and the tile and point serving behind the requests (see
 ## Structure
 
 ```
- feature saved or edited (FeaturesContext)
+ feature saved or changed, and which one is in edit mode (FeaturesContext)
             |
             v
  InspectorStore  ------------------------------+
@@ -73,8 +73,10 @@ the first position is ordered; later variants are in no particular order.
 ### Computation
 
 `services/inspector/InspectorStore.ts` holds the results of every feature. A
-new feature computes at once. A geometry edit recomputes once no further edit
-arrives for a short time, so dragging a vertex sends no request per frame.
+new feature computes at once. A point that is moved recomputes once no further
+move arrives for a short time. A shape recomputes once, when its edit mode ends,
+however it ends; an edit that brings the computed geometry back recomputes
+nothing. See "Values during an edit".
 Deleting a feature cancels its requests and drops its results. Each update
 replaces that feature's results object, and a window re-renders only when its
 own feature's object changes, so open windows do not slow the reads of others.
@@ -157,6 +159,23 @@ strips read of each line still computing. The filter works meanwhile; the CSV
 export waits until every line is done, and so does the notice of failed
 requests. Points, read in one request, and line features, whose lines advance
 together sample by sample, show one computing state until they are ready.
+
+### Values during an edit
+
+A shape's statistics take tens of requests to the tile instance, which also
+serves the map, so the edits of one shape (see `shape-editing.md`) share one
+computation. Until edit mode ends, the results keep the values of the shape as
+it was computed, and `outdated` holds the metadata it had. A computation still
+running when the edit starts goes on, so these values are complete, and the one
+after the edit replaces it.
+
+`OutdatedMark` tells that the values are out of date in the row of the Features
+list, in the Inspector window, where it takes the place of the count, and in the
+column of the comparison view. The values are drawn in the label color. The
+popover pictures show the shape the values belong to. The center and the area or
+length in the window's header come from the shape itself, so they follow the
+edit, while the elevation is marked. The window exports no CSV meanwhile, and the
+comparison gives these rows the status `out of date`.
 
 ### Displayed statistics
 
@@ -322,6 +341,6 @@ lit, the share at the limit, a point's box, or a hint on a shape.
 | Spread and skew thresholds, cell minimum, coverage cutoffs | `src/services/inspector/inspectorStatistics.ts` |
 | Sample count, circle vertices | `src/services/inspector/featureGeometry.ts` |
 | Read size and histogram bins of shape statistics | `src/services/inspector/inspectorRequests.ts` |
-| Request concurrency, edit settle time | `src/services/inspector/InspectorStore.ts` |
+| Request concurrency, settle time of a moved point | `src/services/inspector/InspectorStore.ts` |
 | Line chart colors | `src/services/inspector/chartSelection.ts` |
 | Whole Moon statistics file | `scripts/generate-statistics.mjs` |

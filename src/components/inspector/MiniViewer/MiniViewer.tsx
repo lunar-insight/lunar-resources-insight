@@ -37,7 +37,7 @@ import {
   type ValueRange,
 } from 'services/inspector/pictureValues';
 import type { LoadedPicture } from 'services/inspector/PictureStore';
-import { useInspectorContext } from 'utils/context/InspectorContext';
+import { useComputedFeature, useInspectorContext } from 'utils/context/InspectorContext';
 import { useLayerContext, type MapDisplay } from 'utils/context/LayerContext';
 import { ColorButton, tableGradient, type ColorState } from './ColorButton';
 import { drawPicture, type FramePoint, type PictureOverlays } from './drawPicture';
@@ -109,7 +109,9 @@ const rangeEnd = (value: number, decimals: number) =>
  * A picture of the line's layer around the feature. One gray image holds the
  * values, so colors, the readout, the highlight and the limit tint send no request.
  */
-export const MiniViewer: React.FC<MiniViewerProps> = ({ feature, line, file, highlight, limit }) => {
+export const MiniViewer: React.FC<MiniViewerProps> = ({ feature: savedFeature, line, file, highlight, limit }) => {
+  // The picture shows the ground the values belong to
+  const feature = useComputedFeature(savedFeature);
   const { pictureColor, setPictureColor } = useInspectorContext();
   const { getMapDisplay } = useLayerContext();
   const [terrain, setTerrain] = useState(false);

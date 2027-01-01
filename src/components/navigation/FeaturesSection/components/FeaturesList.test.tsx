@@ -79,6 +79,18 @@ describe('FeaturesList', () => {
     expect(rowOf('Basin')).toHaveTextContent('circle·Computing')
   })
 
+  it('tells that an edit made the values out of date, also while they compute', () => {
+    const outdated = { createdAt: new Date(0) }
+    const store = fakeStore({ c: makeResults('shape', {}, { outdated }) })
+    renderList([circle], store)
+    expect(rowOf('Basin')).toHaveTextContent('circle·historyOut of date')
+    expect(screen.getByTitle('Values from before the edit, recalculated when editing ends')).toBeInTheDocument()
+    act(() => store.set('c', makeResults('shape', {}, { outdated, status: 'computing', done: 3 })))
+    expect(rowOf('Basin')).toHaveTextContent('circle·historyOut of date')
+    act(() => store.set('c', makeResults('shape')))
+    expect(rowOf('Basin')).toHaveTextContent('circle·47 layers ready')
+  })
+
   it('ticks features for the comparison and opens it', async () => {
     renderList([point, circle])
     expect(screen.getByRole('button', { name: 'Compare (0)' })).toBeDisabled()

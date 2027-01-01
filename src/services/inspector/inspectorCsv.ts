@@ -22,8 +22,9 @@ const STATISTICS_HEADER = [
   'Count', 'Coverage (%)', 'Read at',
 ];
 
-function status(result?: LineResult): string {
+function status(result?: LineResult, isOutdated = false): string {
   if (!result) return 'not computed';
+  if (isOutdated) return 'out of date';
   if (result.failed) return 'failed';
   if (result.noData === 'no-area') return 'no area';
   if (result.noData) return 'no data';
@@ -38,10 +39,12 @@ function readAt(kind: FeatureResults['kind'], result?: LineResult): string {
   return `overview capped at ${SHAPE_MAX_SIZE} px`;
 }
 
-function statisticsRow(line: InspectorLine, kind: FeatureResults['kind'], result?: LineResult): Cell[] {
+function statisticsRow(line: InspectorLine, results?: FeatureResults): Cell[] {
+  const kind = results?.kind ?? 'point';
+  const result = results?.lines[line.id];
   const stats = result?.stats;
   return [
-    line.symbol, line.cardName, line.datasetLabel, line.variantLabel, line.unit, status(result),
+    line.symbol, line.cardName, line.datasetLabel, line.variantLabel, line.unit, status(result, !!results?.outdated),
     result?.value, stats?.median, stats?.std, stats?.min, stats?.max, stats?.p15, stats?.p85,
     stats?.count, stats?.coverage, readAt(kind, result),
   ];
@@ -51,7 +54,7 @@ function statisticsRow(line: InspectorLine, kind: FeatureResults['kind'], result
 export function statisticsCsv(lines: InspectorLine[], results: FeatureResults): string {
   return toCsv([
     STATISTICS_HEADER,
-    ...lines.map(line => statisticsRow(line, results.kind, results.lines[line.id])),
+    ...lines.map(line => statisticsRow(line, results)),
   ]);
 }
 
@@ -83,7 +86,7 @@ export function comparisonCsv(
     ...features.flatMap(({ feature, results }) => lines.map(line => [
       feature.name,
       shapeWord(feature.type),
-      ...statisticsRow(line, results?.kind ?? 'point', results?.lines[line.id]),
+      ...statisticsRow(line, results),
     ])),
   ]);
 }

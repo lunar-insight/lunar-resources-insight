@@ -46,7 +46,22 @@ describe('InspectorProvider', () => {
     const { store, result } = setup()
     const feature = makeFeature({ id: 'a', type: 'point' })
     act(() => result.current.features.addFeature(feature))
-    expect(store.sync).toHaveBeenLastCalledWith([feature])
+    expect(store.sync).toHaveBeenLastCalledWith([feature], null)
+  })
+
+  it.each([
+    ['the edit button or Escape', (c: ReturnType<typeof useFeaturesContext>) => c.stopFeatureEditing()],
+    ['a drawing tool', (c: ReturnType<typeof useFeaturesContext>) => c.setActiveDrawingTool('line')],
+    ['the edit of another feature', (c: ReturnType<typeof useFeaturesContext>) => c.toggleFeatureEditing('b')],
+    ['hiding the feature', (c: ReturnType<typeof useFeaturesContext>) => c.toggleFeatureVisible('a')],
+    ['hiding every feature', (c: ReturnType<typeof useFeaturesContext>) => c.toggleFeatureVisibility()],
+  ])('tells the store which feature is edited, until %s ends it', (_, leave) => {
+    const { store, result } = setup()
+    act(() => result.current.features.addFeature(makeFeature({ id: 'a', type: 'polygon' })))
+    act(() => result.current.features.toggleFeatureEditing('a'))
+    expect(store.sync).toHaveBeenLastCalledWith([expect.objectContaining({ id: 'a' })], 'a')
+    act(() => leave(result.current.features))
+    expect(vi.mocked(store.sync).mock.lastCall![1]).not.toBe('a')
   })
 
   it('ticks features for the comparison, and drops a deleted one', () => {

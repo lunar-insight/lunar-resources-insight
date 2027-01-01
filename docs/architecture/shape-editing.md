@@ -19,7 +19,7 @@ How a saved line, polygon or circle is changed with the mouse on the globe: the 
    +--> ShapeMoveService: a polygon or a circle, as a whole
           |  GroundLine replaces the shape during a drag
           v
-        saved on release --> FeaturesContext --> Inspector
+        saved on release --> FeaturesContext --> Inspector, once edit mode ends
 ```
 
 ## Design rationale
@@ -33,6 +33,8 @@ A filled shape on the ground takes seconds to build at each change of geometry, 
 ### Edit mode
 
 `FeaturesContext` holds the edited feature. Editing excludes drawing and measuring, which need the same clicks: starting one ends the other. Closing the Features window ends it too, since only the window shows which shape is edited. An Escape that closes a popup or a menu, or that belongs to a text field, keeps the mode on. When editing stops during a drag, the drag is undone.
+
+Each release saves the shape, and its statistics are computed again once, when the mode ends. Until then the Inspector keeps the old values, marked as out of date (see `feature-inspector.md`).
 
 ### Presses and drags
 

@@ -161,6 +161,11 @@
   }
 }
 
+// Values from before the edit in progress
+td[data-outdated] .value {
+  color: var(--text-secondary);
+}
+
 // Under 50% coverage: shown, muted, never the highlight. The pie stays readable.
 .lowCoverage {
   .value,

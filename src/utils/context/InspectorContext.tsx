@@ -1,4 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import type { Feature } from 'components/navigation/FeaturesSection/types';
 import { useFeaturesContext } from './FeaturesContext';
 import { useViewer } from './ViewerContext';
 import { InspectorStore, type FeatureResults } from 'services/inspector/InspectorStore';
@@ -27,7 +28,7 @@ export const InspectorProvider: React.FC<{ children: React.ReactNode; store?: In
   children,
   store: givenStore,
 }) => {
-  const { features } = useFeaturesContext();
+  const { features, editedFeatureId } = useFeaturesContext();
   const { viewer } = useViewer();
   const [store] = useState(() => givenStore ?? new InspectorStore());
   const [comparedIds, setComparedIds] = useState<Set<string>>(new Set());
@@ -35,14 +36,14 @@ export const InspectorProvider: React.FC<{ children: React.ReactNode; store?: In
   const [pictureColor, setPictureColor] = useState<PictureColor>('gray');
 
   useEffect(() => {
-    store.sync(features);
+    store.sync(features, editedFeatureId);
     // A deleted feature leaves the comparison with its results.
     setComparedIds(prev => {
       const ids = new Set(features.map(feature => feature.id));
       const kept = [...prev].filter(id => ids.has(id));
       return kept.length === prev.size ? prev : new Set(kept);
     });
-  }, [store, features]);
+  }, [store, features, editedFeatureId]);
 
   useEffect(() => () => store.dispose(), [store]);
 
@@ -102,6 +103,12 @@ export function useFeatureResults(featureId: string): FeatureResults | undefined
   // The store replaces a feature's results object on each of its updates, so the object is the snapshot
   const snapshot = useCallback(() => store.get(featureId), [store, featureId]);
   return useSyncExternalStore(store.subscribe, snapshot);
+}
+
+/** The feature as its results were computed: with its old geometry while an edit in progress has changed it. */
+export function useComputedFeature(feature: Feature): Feature {
+  const outdated = useFeatureResults(feature.id)?.outdated;
+  return useMemo(() => (outdated ? { ...feature, metadata: outdated } : feature), [feature, outdated]);
 }
 
 /** Re-renders when whole Moon statistics are stored. */

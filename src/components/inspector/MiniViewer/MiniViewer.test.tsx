@@ -11,7 +11,10 @@ const inspector = vi.hoisted(() => ({
 const layers = vi.hoisted(() => ({ getMapDisplay: vi.fn() }))
 const tables = vi.hoisted(() => ({ byName: {} as Record<string, Uint8Array | undefined> }))
 
-vi.mock('utils/context/InspectorContext', () => ({ useInspectorContext: () => inspector }))
+vi.mock('utils/context/InspectorContext', () => ({
+  useInspectorContext: () => inspector,
+  useComputedFeature: (feature: Feature) => feature,
+}))
 vi.mock('utils/context/LayerContext', () => ({ useLayerContext: () => layers }))
 vi.mock('services/ColormapService', () => ({
   colormapService: { getColormapTable: (name: string) => tables.byName[name] },

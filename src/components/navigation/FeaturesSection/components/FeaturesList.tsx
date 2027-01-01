@@ -5,6 +5,7 @@ import { useViewer } from 'utils/context/ViewerContext';
 import { useMeasurementContext } from 'utils/context/MeasurementContext';
 import { useFeatureResults, useInspectorContext } from 'utils/context/InspectorContext';
 import { usePointDrop } from 'utils/context/PointDropContext';
+import { OutdatedMark } from 'components/inspector/OutdatedMark/OutdatedMark';
 import RemoveItemButton from 'components/layout/Button/RemoveItemButton/RemoveItemButton';
 import { Checkbox } from 'components/layout/Checkbox/Checkbox/Checkbox';
 import { FeatureColorButton } from './FeatureColorButton';
@@ -26,7 +27,7 @@ const SHAPE_ICONS: Record<string, string> = {
   circle: 'circle',
 };
 
-/** Shape type, then the computation progress or the ready state, counted in dataset lines. */
+/** Shape type, then the computation progress or the ready state, counted in dataset lines, or that an edit made them out of date. */
 const FeatureStatus: React.FC<{ feature: Feature }> = ({ feature }) => {
   const results = useFeatureResults(feature.id);
   const computing = !results || results.status === 'computing';
@@ -40,7 +41,9 @@ const FeatureStatus: React.FC<{ feature: Feature }> = ({ feature }) => {
           window keep their width while the computation progresses. */}
       <span className={styles.statusValue} data-reserve={`${total} of ${total} layers`}>
         <span className={styles.statusCurrent}>
-          {computing ? (
+          {results?.outdated ? (
+            <OutdatedMark />
+          ) : computing ? (
             <>
               <span className={styles.miniProgress} aria-hidden="true">
                 <span style={{ width: `${results ? (results.done / results.total) * 100 : 0}%` }} />
