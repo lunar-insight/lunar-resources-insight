@@ -15,18 +15,24 @@ import { hexaToCesiumColor } from 'utils/colorUtils';
 const { SHIFT, CTRL, ALT } = Cesium.KeyboardEventModifier;
 const ANY_MODIFIER = [undefined, SHIFT, CTRL, ALT];
 
+// Backspace in one of these deletes text.
+const TEXT_FIELD = 'input, textarea';
+
 export class FeatureDrawingService {
   private viewer: Cesium.CesiumWidget | null = null;
   private handler: Cesium.ScreenSpaceEventHandler | null = null;
   private keyHandler: ((e: KeyboardEvent) => void) | null = null;
   private currentTool: string | null = null;
+  // Where the cursor was last seen on the globe during the drawing, in screen coordinates.
+  private cursorPosition: Cesium.Cartesian2 | null = null;
   private onPointCreatedCallback: ((feature: Feature) => void) | null = null;
   private onDrawingCancelledCallback: (() => void) | null = null;
   private onLineUpdatedCallback: ((id: string, positions: Cesium.Cartographic[]) => void) | null = null;
   private onPolygonUpdatedCallback: ((id: string, positions: Cesium.Cartographic[]) => void) | null = null;
   private onCircleUpdatedCallback: ((id: string, center: Cesium.Cartographic) => void) | null = null;
   private onCircleResizedCallback: ((id: string, radius: number) => void) | null = null;
-  private onEdgesCrossCallback: (() => void) | null = null;
+  private onEdgesCrossCallback: ((isDrawing: boolean) => void) | null = null;
+  private onPointRemovedCallback: ((pointsLeft: number) => void) | null = null;
   private showFeatures: boolean = true;
   private showLabels: boolean = true;
 
@@ -49,7 +55,7 @@ export class FeatureDrawingService {
     this.circleDrawingService = new CircleDrawingService();
     this.vertexEditingService = new VertexEditingService(
       (shape, positions) => (shape.polygon ? this.onPolygonUpdatedCallback : this.onLineUpdatedCallback)?.(shape.id, positions),
-      () => this.onEdgesCrossCallback?.(),
+      () => this.onEdgesCrossCallback?.(false),
     );
     this.circleRadiusService = new CircleRadiusService((id, radius) => this.onCircleResizedCallback?.(id, radius));
     this.shapeMoveService = new ShapeMoveService(
@@ -78,7 +84,10 @@ export class FeatureDrawingService {
     }
   }
 
-  /** `onEdgesCross` is called when a drawing or an edit is not saved because the edges of the polygon cross. */
+  /**
+   * `onEdgesCross` is called when a drawing or an edit is not saved because the edges of the polygon cross.
+   * `onPointRemoved` is called when Backspace removes the last point of a drawing.
+   */
   setCallbacks(
     onPointCreated: (feature: Feature) => void,
     onDrawingCancelled: () => void,
@@ -86,7 +95,8 @@ export class FeatureDrawingService {
     onPolygonUpdated?: (id: string, positions: Cesium.Cartographic[]) => void,
     onCircleUpdated?: (id: string, center: Cesium.Cartographic) => void,
     onCircleResized?: (id: string, radius: number) => void,
-    onEdgesCross?: () => void
+    onEdgesCross?: (isDrawing: boolean) => void,
+    onPointRemoved?: (pointsLeft: number) => void
   ) {
     this.onPointCreatedCallback = onPointCreated;
     this.onDrawingCancelledCallback = onDrawingCancelled;
@@ -112,6 +122,9 @@ export class FeatureDrawingService {
     }
     if (onEdgesCross) {
       this.onEdgesCrossCallback = onEdgesCross;
+    }
+    if (onPointRemoved) {
+      this.onPointRemovedCallback = onPointRemoved;
     }
   }
 
@@ -153,6 +166,7 @@ export class FeatureDrawingService {
     if (this.currentTool) this.discardDrawing();
 
     this.currentTool = tool;
+    this.cursorPosition = null;
 
     // Start circle drawing modes
     if (tool === 'circle') {
@@ -169,13 +183,25 @@ export class FeatureDrawingService {
     // Setup click handler
     this.setupClickHandler();
 
-    // Setup ESC key handler
+    // Setup ESC and Backspace key handler
     this.keyHandler = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         this.cancelDrawing();
+      } else if (e.key === 'Backspace' && !e.repeat && !(e.target instanceof Element && e.target.closest(TEXT_FIELD))) {
+        this.removeLastPoint();
       }
     };
     window.addEventListener('keydown', this.keyHandler);
+  }
+
+  /** Removes the last point of the line or the polygon being drawn. The tool stays on. */
+  private removeLastPoint() {
+    if (this.currentTool !== 'line' && this.currentTool !== 'polygon') return;
+    const service = this.currentTool === 'line' ? this.lineDrawingService : this.polygonDrawingService;
+    const pointsLeft = service.removeLastPoint();
+    if (pointsLeft === null) return;
+    if (this.cursorPosition) service.handleMouseMove(this.cursorPosition);
+    this.onPointRemovedCallback?.(pointsLeft);
   }
 
   private setupClickHandler() {
@@ -208,6 +234,8 @@ export class FeatureDrawingService {
         this.currentTool === 'three-point-circle') {
       this.handler.setInputAction(
         (movement: Cesium.ScreenSpaceEventHandler.MotionEvent) => {
+          // Cesium reuses the event for the next move.
+          this.cursorPosition = Cesium.Cartesian2.clone(movement.endPosition);
           if (this.currentTool === 'line') {
             this.lineDrawingService.handleMouseMove(movement.endPosition);
           } else if (this.currentTool === 'polygon') {
@@ -326,7 +354,7 @@ export class FeatureDrawingService {
   private endDrawing(end: DrawingEnd) {
     if (end === 'saved') this.stopDrawing();
     else if (end === 'cancelled') this.cancelDrawing();
-    else this.onEdgesCrossCallback?.();
+    else this.onEdgesCrossCallback?.(true);
   }
 
   stopDrawing() {
@@ -336,7 +364,7 @@ export class FeatureDrawingService {
       this.handler = null;
     }
 
-    // Remove ESC key handler
+    // Remove key handler
     if (this.keyHandler) {
       window.removeEventListener('keydown', this.keyHandler);
       this.keyHandler = null;

@@ -110,6 +110,26 @@ export abstract class PathDrawingService extends DrawingServiceBase {
     return true;
   }
 
+  /**
+   * Removes the last point of the drawing. Without any left, the next click starts again.
+   * Returns how many are left, or null when there was none to remove.
+   */
+  removeLastPoint(): number | null {
+    if (this.positions.length === 0) return null;
+    this.positions.pop();
+    // The next click is not the second of a double click on the removed point.
+    this.press = NO_CLICK;
+    if (this.positions.length > 0) this.showPoints();
+    else this.cancel();
+    return this.positions.length;
+  }
+
+  /** Draws the shape through the points clicked, until the cursor moves. */
+  protected abstract showPoints(): void;
+
+  /** Removes the drawing in progress. */
+  abstract cancel(): void;
+
   protected clearPoints(): void {
     this.positions = [];
     this.isLastPointRepeated = false;

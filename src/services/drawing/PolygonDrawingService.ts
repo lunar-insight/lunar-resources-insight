@@ -104,8 +104,7 @@ export class PolygonDrawingService extends PathDrawingService {
     this.showPoints();
   }
 
-  /** Draws the polygon through the points clicked, until the cursor moves. */
-  private showPoints(): void {
+  protected showPoints(): void {
     this.drawnEdges.moveTo(this.positions);
     this.cursorEdge.moveTo([]);
     this.closeFrom(this.positions[this.positions.length - 1]);

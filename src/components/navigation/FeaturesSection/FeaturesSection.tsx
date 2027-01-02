@@ -20,6 +20,10 @@ import styles from './FeaturesSection.module.scss';
 // Escape in one of these closes it or cancels its input.
 const OWN_ESCAPE = 'input, textarea, [role="menu"], [role="listbox"], [data-trigger]';
 
+const EDGES_CROSS = 'Not saved: the edges of the polygon cross';
+// Time to read the message with its hint, in milliseconds.
+const HINT_DURATION = 3500;
+
 const FeaturesSection: React.FC = () => {
   const {
     features,
@@ -82,9 +86,15 @@ const FeaturesSection: React.FC = () => {
           // Circle radius updated callback
           updateCircleRadius(id, radius);
         },
-        () => {
+        (isDrawing) => {
           // Crossing edges callback
-          showToast({ icon: 'error', message: 'Not saved: the edges of the polygon cross' });
+          showToast(isDrawing
+            ? { icon: 'error', message: `${EDGES_CROSS}. Backspace removes the last point`, duration: HINT_DURATION }
+            : { icon: 'error', message: EDGES_CROSS });
+        },
+        (pointsLeft) => {
+          // Point removed callback
+          showToast({ icon: 'undo', message: `Point removed, ${pointsLeft || 'none'} left` });
         }
       );
     }

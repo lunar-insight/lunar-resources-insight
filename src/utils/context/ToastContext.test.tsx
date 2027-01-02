@@ -47,6 +47,17 @@ it('replaces a toast and gives the new one its full time', () => {
   expect(screen.getByRole('status')).not.toHaveTextContent('First')
 })
 
+it('keeps a toast for its own duration', () => {
+  renderRegion()
+  act(() => toasts.showToast({ icon: 'error', message: 'Long', duration: TOAST_DURATION + 1000 }))
+  act(() => { vi.advanceTimersByTime(TOAST_DURATION + 999) })
+  expect(screen.getByRole('status').firstElementChild).not.toHaveAttribute('data-leaving')
+  act(() => { vi.advanceTimersByTime(1) })
+  expect(screen.getByRole('status').firstElementChild).toHaveAttribute('data-leaving', 'true')
+  act(() => { vi.advanceTimersByTime(TOAST_EXIT_DURATION) })
+  expect(screen.getByRole('status')).toBeEmptyDOMElement()
+})
+
 it('only fades with reduced motion', () => {
   window.localStorage.setItem('lri:reduce-motion', 'true')
   renderRegion()

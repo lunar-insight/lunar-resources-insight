@@ -6,6 +6,8 @@ export interface Toast {
   message: string;
   /** Shown after the message in a monospace font, such as a copied value. */
   detail?: string;
+  /** How long the toast stays, in milliseconds. TOAST_DURATION by default. */
+  duration?: number;
 }
 
 export interface ShownToast extends Toast {
@@ -40,10 +42,11 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const showToast = useCallback((next: Toast) => {
     clearTimers();
+    const duration = next.duration ?? TOAST_DURATION;
     setToast({ ...next, key: nextKeyRef.current++, leaving: false });
     timersRef.current = [
-      setTimeout(() => setToast(current => current && { ...current, leaving: true }), TOAST_DURATION),
-      setTimeout(() => setToast(null), TOAST_DURATION + TOAST_EXIT_DURATION),
+      setTimeout(() => setToast(current => current && { ...current, leaving: true }), duration),
+      setTimeout(() => setToast(null), duration + TOAST_EXIT_DURATION),
     ];
   }, []);
 

@@ -45,7 +45,7 @@ export class LineDrawingService extends PathDrawingService {
    * Handles double-click to finish the line.
    */
   handleDoubleClick(): DrawingEnd {
-    if (this.removeRepeatedPoint()) this.drawnLine.moveTo(this.positions);
+    if (this.removeRepeatedPoint()) this.showPoints();
     return this.finishLine();
   }
 
@@ -77,6 +77,10 @@ export class LineDrawingService extends PathDrawingService {
 
     this.drawnLine ??= new GroundLine(this.viewer.scene);
     this.cursorLine ??= new GroundLine(this.viewer.scene, Cesium.Color.CYAN.withAlpha(0.5));
+    this.showPoints();
+  }
+
+  protected showPoints(): void {
     this.drawnLine.moveTo(this.positions);
     this.cursorLine.moveTo([]);
   }

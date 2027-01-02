@@ -164,8 +164,19 @@ it('has one tool on at a time, the measurement included', async () => {
 it('says why a polygon whose edges cross is not saved', () => {
   const { service } = show()
   const onEdgesCross = service.setCallbacks.mock.lastCall[6]
-  act(() => onEdgesCross())
+  act(() => onEdgesCross(false))
   expect(toast.message).toBe('Not saved: the edges of the polygon cross')
+  act(() => onEdgesCross(true))
+  expect(toast.message).toBe('Not saved: the edges of the polygon cross. Backspace removes the last point')
+})
+
+it('says how many points are left when one is removed', () => {
+  const { service } = show()
+  const onPointRemoved = service.setCallbacks.mock.lastCall[7]
+  act(() => onPointRemoved(3))
+  expect(toast.message).toBe('Point removed, 3 left')
+  act(() => onPointRemoved(0))
+  expect(toast.message).toBe('Point removed, none left')
 })
 
 it('saves what the drawing service draws and changes', () => {

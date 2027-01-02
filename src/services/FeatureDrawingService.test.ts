@@ -1,9 +1,9 @@
 import * as Cesium from 'cesium'
 import type { Feature } from 'components/navigation/FeaturesSection/types'
 import { FeatureDrawingService } from './FeatureDrawingService'
-import { at, circleEntity, degreesOf, fakeGlobe, lineEntity, pixel, polygonEntity } from './globeTestUtils'
+import { at, circleEntity, degreesOf, fakeGlobe, groundLines, lineEntity, pixel, polygonEntity } from './globeTestUtils'
 
-const { LEFT_CLICK, LEFT_DOWN, LEFT_UP, MOUSE_MOVE, RIGHT_CLICK } = Cesium.ScreenSpaceEventType
+const { LEFT_CLICK, LEFT_DOUBLE_CLICK, LEFT_DOWN, LEFT_UP, MOUSE_MOVE, RIGHT_CLICK } = Cesium.ScreenSpaceEventType
 
 const featureOf = (type: Feature['type'], entity: Cesium.Entity): Feature => ({
   id: entity.id, type, name: type, entity, color: '#FF0000FF', metadata: { createdAt: new Date(0) }, inspectorOpen: false, visible: true,
@@ -12,9 +12,9 @@ const featureOf = (type: Feature['type'], entity: Cesium.Entity): Feature => ({
 function globeWithService() {
   const globe = fakeGlobe()
   const service = new FeatureDrawingService() as any
-  const callbacks = { created: vi.fn(), cancelled: vi.fn(), line: vi.fn(), polygon: vi.fn(), circle: vi.fn(), radius: vi.fn(), edgesCross: vi.fn() }
+  const callbacks = { created: vi.fn(), cancelled: vi.fn(), line: vi.fn(), polygon: vi.fn(), circle: vi.fn(), radius: vi.fn(), edgesCross: vi.fn(), pointRemoved: vi.fn() }
   service.setViewer(globe.viewer)
-  service.setCallbacks(callbacks.created, callbacks.cancelled, callbacks.line, callbacks.polygon, callbacks.circle, callbacks.radius, callbacks.edgesCross)
+  service.setCallbacks(callbacks.created, callbacks.cancelled, callbacks.line, callbacks.polygon, callbacks.circle, callbacks.radius, callbacks.edgesCross, callbacks.pointRemoved)
   const input = (type: Cesium.ScreenSpaceEventType, position: Cesium.Cartesian2) =>
     service.handler.getInputAction(type)({ position, endPosition: position })
   const drag = (from: Cesium.Cartesian2, to: Cesium.Cartesian2) => {
@@ -83,7 +83,7 @@ describe('in edit mode', () => {
     const { service, drag, callbacks } = globeWithService()
     service.editFeature(featureOf('polygon', polygonEntity([at(10, 0), at(30, 0), at(30, 10), at(10, 10)])))
     drag(pixel(10, 0), pixel(40, 5))
-    expect(callbacks.edgesCross).toHaveBeenCalledOnce()
+    expect(callbacks.edgesCross).toHaveBeenCalledExactlyOnceWith(false)
     expect(callbacks.polygon).not.toHaveBeenCalled()
   })
 
@@ -231,7 +231,6 @@ describe('in edit mode', () => {
 })
 
 describe('the end of a drawing', () => {
-  const { LEFT_DOUBLE_CLICK } = Cesium.ScreenSpaceEventType
   const TRIANGLE = [pixel(10, 0), pixel(20, 0), pixel(20, 5)]
   beforeEach(() => { vi.spyOn(console, 'warn').mockImplementation(() => {}) })
   afterEach(() => { vi.restoreAllMocks() })
@@ -260,7 +259,7 @@ describe('the end of a drawing', () => {
     service.startDrawing('polygon')
     for (const corner of [pixel(10, 0), pixel(20, 0), pixel(10, 10), pixel(20, 10)]) input(LEFT_CLICK, corner)
     input(finish, pixel(20, 10))
-    expect(callbacks.edgesCross).toHaveBeenCalledOnce()
+    expect(callbacks.edgesCross).toHaveBeenCalledExactlyOnceWith(true)
     expect(callbacks.created).not.toHaveBeenCalled()
     expect(callbacks.cancelled).not.toHaveBeenCalled()
 
@@ -364,6 +363,102 @@ describe('a tool picked during a drawing', () => {
   })
 })
 
+describe('Backspace during a drawing', () => {
+  const backspace = (target: EventTarget = window, init: KeyboardEventInit = {}) =>
+    target.dispatchEvent(new KeyboardEvent('keydown', { key: 'Backspace', bubbles: true, ...init }))
+  beforeEach(() => { vi.spyOn(console, 'warn').mockImplementation(() => {}) })
+  afterEach(() => { vi.restoreAllMocks() })
+
+  it('takes back a corner that makes the edges cross, and the polygon can be saved', () => {
+    const { service, callbacks, input } = globeWithService()
+    service.startDrawing('polygon')
+    for (const corner of [pixel(10, 0), pixel(20, 0), pixel(20, 5), pixel(20.1, 5)]) input(LEFT_CLICK, corner)
+    input(RIGHT_CLICK, pixel(20.1, 5))
+    expect(callbacks.edgesCross).toHaveBeenCalledOnce()
+
+    backspace()
+    expect(callbacks.pointRemoved).toHaveBeenCalledExactlyOnceWith(3)
+    input(RIGHT_CLICK, pixel(20.1, 5))
+    expect(callbacks.created.mock.lastCall[0].metadata.positions.map(degreesOf)).toEqual([[10, 0], [20, 0], [20, 5]])
+    backspace()
+    expect(callbacks.pointRemoved).toHaveBeenCalledOnce()
+  })
+
+  it.each(['line', 'polygon'])('draws the preview of a %s from the point before to the cursor', tool => {
+    const { service, groundPrimitives, input } = globeWithService()
+    service.startDrawing(tool)
+    input(LEFT_CLICK, pixel(10, 0))
+    input(LEFT_CLICK, pixel(20, 0))
+    // Cesium reuses the event of a move.
+    const movement = { endPosition: pixel(15, 3) }
+    service.handler.getInputAction(MOUSE_MOVE)(movement)
+    Cesium.Cartesian2.clone(pixel(0, 0), movement.endPosition)
+    backspace()
+    expect(groundLines(groundPrimitives)).toEqual([[[10, 0], [15, 3]]])
+  })
+
+  it.each(['line', 'polygon'])('removes every point of a %s, and the tool stays on', tool => {
+    const { service, callbacks, groundPrimitives, input } = globeWithService()
+    service.startDrawing(tool)
+    input(LEFT_CLICK, pixel(10, 0))
+    input(LEFT_CLICK, pixel(20, 0))
+    input(MOUSE_MOVE, pixel(15, 3))
+    backspace()
+    backspace()
+    backspace()
+    expect(callbacks.pointRemoved.mock.calls).toEqual([[1], [0]])
+    expect(groundPrimitives.size).toBe(0)
+    input(MOUSE_MOVE, pixel(16, 3))
+    expect(groundPrimitives.size).toBe(0)
+    expect(callbacks.cancelled).not.toHaveBeenCalled()
+
+    for (const place of [pixel(0, 0), pixel(5, 0), pixel(5, 5)]) input(LEFT_CLICK, place)
+    input(RIGHT_CLICK, pixel(5, 5))
+    expect(callbacks.created.mock.lastCall[0].metadata.positions.map(degreesOf)).toEqual([[0, 0], [5, 0], [5, 5]])
+  })
+
+  it('does nothing in a text field, while the key is held down, or with a circle', () => {
+    const { service, callbacks, input } = globeWithService()
+    service.startDrawing('line')
+    input(LEFT_CLICK, pixel(10, 0))
+    const field = document.body.appendChild(document.createElement('input'))
+    backspace(field)
+    field.remove()
+    backspace(window, { repeat: true })
+    expect(callbacks.pointRemoved).not.toHaveBeenCalled()
+    backspace(document.body)
+    expect(callbacks.pointRemoved).toHaveBeenCalledOnce()
+
+    service.startDrawing('circle')
+    input(LEFT_CLICK, pixel(10, 0))
+    backspace()
+    expect(callbacks.pointRemoved).toHaveBeenCalledOnce()
+  })
+
+  it('removes a point when nothing listens', () => {
+    const service = new FeatureDrawingService() as any
+    service.setViewer(fakeGlobe().viewer)
+    service.startDrawing('line')
+    service.handler.getInputAction(LEFT_CLICK)({ position: pixel(10, 0) })
+    backspace()
+    expect(service.lineDrawingService.removeLastPoint()).toBeNull()
+  })
+
+  it.each(['line', 'polygon'])('does not take the next click for the second of a double click on the removed point of a %s', tool => {
+    const { service, callbacks, input } = globeWithService()
+    const click = (place: Cesium.Cartesian2) => {
+      input(LEFT_DOWN, place)
+      input(LEFT_CLICK, place)
+    }
+    service.startDrawing(tool)
+    for (const place of [pixel(10, 0), pixel(20, 0), pixel(20, 5)]) click(place)
+    backspace()
+    click(pixel(20.1, 5))
+    input(LEFT_DOUBLE_CLICK, pixel(20.1, 5))
+    expect(callbacks.created.mock.lastCall[0].metadata.positions.map(degreesOf)).toEqual([[10, 0], [20, 0], [20.1, 5]])
+  })
+})
+
 it('keeps the point tool on after a click off the globe', () => {
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
   const { service, viewer, callbacks, input } = globeWithService()
@@ -376,6 +471,32 @@ it('keeps the point tool on after a click off the globe', () => {
   // The globe takes presses again.
   expect(service.handler.getInputAction(LEFT_DOWN)).toBeDefined()
   warn.mockRestore()
+})
+
+it('needs only the callbacks of a drawing', () => {
+  const service = new FeatureDrawingService() as any
+  const [created, cancelled] = [vi.fn(), vi.fn()]
+  service.setViewer(fakeGlobe().viewer)
+  service.setCallbacks(created, cancelled)
+  service.startDrawing('line')
+  service.handler.getInputAction(LEFT_CLICK)({ position: pixel(10, 0) })
+  window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Backspace' }))
+  window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+  expect(cancelled).toHaveBeenCalledOnce()
+  expect(created).not.toHaveBeenCalled()
+})
+
+it.each([[true, true], [true, false], [false, true]])('draws with the features shown: %s, and the labels: %s', (showFeatures, showLabels) => {
+  const { service, callbacks, input } = globeWithService()
+  service.setVisibility(showFeatures, showLabels)
+  service.startDrawing('line')
+  input(LEFT_CLICK, pixel(10, 0))
+  input(LEFT_CLICK, pixel(20, 0))
+  input(RIGHT_CLICK, pixel(20, 0))
+  const { entity } = callbacks.created.mock.lastCall[0]
+  const now = Cesium.JulianDate.now()
+  expect(entity.polyline.show.getValue(now)).toBe(showFeatures)
+  expect(entity.label.show.getValue(now)).toBe(showFeatures && showLabels)
 })
 
 it('needs a globe to start a tool', () => {
