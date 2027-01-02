@@ -44,14 +44,15 @@ describe('VertexEditingService.pickMarker', () => {
 function editing(vertices = [at(10, 0), at(20, 0), at(30, 0)], terrainHeight = 0) {
   const globe = fakeGlobe(terrainHeight)
   const onShapeUpdated = vi.fn()
-  const service = new VertexEditingService(onShapeUpdated)
+  const onEdgesCross = vi.fn()
+  const service = new VertexEditingService(onShapeUpdated, onEdgesCross)
   const line = lineEntity(vertices)
   service.setViewer(globe.viewer)
   service.editShape(line)
   const markers = () => globe.viewer.entities.values.filter(entity => entity.properties?.hasProperty('_isVertexMarker'))
   const vertexList = () => line.polyline.positions.getValue(now).map(degreesOf)
   const isShown = () => line.polyline.show?.getValue(now) ?? true
-  return { ...globe, service, line, onShapeUpdated, markers, vertexList, isShown }
+  return { ...globe, service, line, onShapeUpdated, onEdgesCross, markers, vertexList, isShown }
 }
 const placeOf = (entity: Cesium.Entity) => degreesOf(entity.position.getValue(now))
 
@@ -461,6 +462,33 @@ describe('a polygon', () => {
     deleteFirst()
     expect(vertexList()).toHaveLength(3)
     expect(onShapeUpdated).toHaveBeenCalledTimes(1)
+  })
+
+  it.each<[string, [number, number], [number, number]]>([
+    ['a vertex moved', [10, 0], [40, 5]],
+    ['a vertex added', [20, 0], [20, 15]],
+  ])('undoes %s over another edge, and says so', (_, from, to) => {
+    const { service, markers, vertexList, onShapeUpdated, onEdgesCross, isShown } = editingPolygon()
+    const before = vertexList()
+    service.handleLeftDown(pixel(...from))
+    service.handleMouseMove(pixel(...to))
+    expect(onEdgesCross).not.toHaveBeenCalled()
+    service.handleLeftUp()
+    expect(onEdgesCross).toHaveBeenCalledOnce()
+    expect(onShapeUpdated).not.toHaveBeenCalled()
+    expect(vertexList()).toEqual(before)
+    expect(markers().map(placeOf)).toEqual(before)
+    expect(isShown()).toEqual([true, true])
+  })
+
+  it('keeps a vertex whose deletion makes edges cross, and says so', () => {
+    // The corner at 20°E 12°N takes the outline around the one at 20°E 8°N.
+    const { service, markers, vertexList, onShapeUpdated, onEdgesCross } = editingPolygon([at(10, 0), at(30, 0), at(20, 12), at(10, 10), at(20, 8)])
+    service.handleRightClick(pixel(20, 12))
+    expect(onEdgesCross).toHaveBeenCalledOnce()
+    expect(onShapeUpdated).not.toHaveBeenCalled()
+    expect(vertexList()).toHaveLength(5)
+    expect(markers()).toHaveLength(5)
   })
 
   it('keeps an area', () => {

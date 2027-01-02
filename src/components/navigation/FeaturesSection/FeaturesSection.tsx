@@ -10,6 +10,7 @@ import { useFeaturesContext } from 'utils/context/FeaturesContext';
 import { useViewer } from 'utils/context/ViewerContext';
 import { useMeasurementContext } from 'utils/context/MeasurementContext';
 import { useGlobePopup } from 'utils/context/GlobePopupContext';
+import { useToast } from 'utils/context/ToastContext';
 import { useDialogContext } from 'utils/DialogWindowManagement';
 import { FEATURES_DIALOG_ID } from 'components/viewer/PointDrop/pointDropTimeline';
 import { FeatureDrawingService } from 'services/FeatureDrawingService';
@@ -37,6 +38,7 @@ const FeaturesSection: React.FC = () => {
     toggleLabelVisibility,
   } = useFeaturesContext();
   const { viewer } = useViewer();
+  const { showToast } = useToast();
   const { isActive: isMeasuring, toggleMeasurement } = useMeasurementContext();
   const isPopupOpen = useGlobePopup().popup !== null;
   const isWindowOpen = useDialogContext().isDialogOpen(FEATURES_DIALOG_ID);
@@ -79,10 +81,14 @@ const FeaturesSection: React.FC = () => {
         (id, radius) => {
           // Circle radius updated callback
           updateCircleRadius(id, radius);
+        },
+        () => {
+          // Crossing edges callback
+          showToast({ icon: 'error', message: 'Not saved: the edges of the polygon cross' });
         }
       );
     }
-  }, [viewer, addFeature, setActiveDrawingTool, updateLinePositions, updatePolygonPositions, updateCircleCenter, updateCircleRadius]);
+  }, [viewer, addFeature, setActiveDrawingTool, updateLinePositions, updatePolygonPositions, updateCircleCenter, updateCircleRadius, showToast]);
 
   useEffect(() => {
     if (viewer && isWindowOpen) return keepDrawingShadersCompiled(viewer);

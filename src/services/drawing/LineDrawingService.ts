@@ -2,7 +2,7 @@ import * as Cesium from 'cesium';
 import { GROUND_LINE_GRANULARITY, GroundLine } from './GroundLine';
 import { LineMaterial } from './LineMaterial';
 import { lineLabelPosition } from './labelPosition';
-import { PathDrawingService } from './PathDrawingService';
+import { PathDrawingService, type DrawingEnd } from './PathDrawingService';
 import { Feature } from 'components/navigation/FeaturesSection/types';
 import { generateFeatureName } from 'utils/context/FeaturesContext';
 
@@ -36,17 +36,15 @@ export class LineDrawingService extends PathDrawingService {
 
   /**
    * Handles right-click to finish the line.
-   * @returns Whether a line was saved
    */
-  handleRightClick(): boolean {
+  handleRightClick(): DrawingEnd {
     return this.finishLine();
   }
 
   /**
    * Handles double-click to finish the line.
-   * @returns Whether a line was saved
    */
-  handleDoubleClick(): boolean {
+  handleDoubleClick(): DrawingEnd {
     if (this.removeRepeatedPoint()) this.drawnLine.moveTo(this.positions);
     return this.finishLine();
   }
@@ -86,11 +84,11 @@ export class LineDrawingService extends PathDrawingService {
   /**
    * Finishes the line drawing and creates the final line feature.
    */
-  private finishLine(): boolean {
+  private finishLine(): DrawingEnd {
     if (!this.viewer || this.positions.length < 2) {
       console.warn('Need at least 2 points to create a line');
       this.cancel();
-      return false;
+      return 'cancelled';
     }
 
     const ellipsoid = this.viewer.scene.globe.ellipsoid;
@@ -152,6 +150,6 @@ export class LineDrawingService extends PathDrawingService {
     this.drawnLine.removeOnceReplaced();
     this.drawnLine = null;
     this.cancel();
-    return true;
+    return 'saved';
   }
 }

@@ -25,6 +25,11 @@ export const groundLines = (groundPrimitives: Set<unknown>) =>
   [...groundPrimitives].filter(primitive => primitive instanceof Cesium.GroundPolylinePrimitive)
     .map((line: any) => line.geometryInstances.geometry._positions.map(degreesOf) as [number, number][]);
 
+/** The colors of these lines, as CSS hex colors. */
+export const lineColors = (groundPrimitives: Set<unknown>) =>
+  [...groundPrimitives].filter(primitive => primitive instanceof Cesium.GroundPolylinePrimitive)
+    .map((line: any) => Cesium.Color.fromBytes(...(line.geometryInstances.attributes.color.value as [number, number, number, number])).toCssHexString());
+
 /** The fills shown while Cesium builds the ones of saved shapes. */
 export const standInsOf = (groundPrimitives: Set<unknown>) =>
   [...groundPrimitives].filter(primitive => primitive instanceof Cesium.GroundPrimitive) as Cesium.GroundPrimitive[];

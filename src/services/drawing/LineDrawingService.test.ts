@@ -49,7 +49,7 @@ it.each(['handleRightClick', 'handleDoubleClick'] as const)('saves a line clampe
   // The second click of a double-click falls on the same point.
   service.handleClick(pixel(20, 0))
   service.handleMouseMove(pixel(25, 0))
-  expect(service[finish]()).toBe(true)
+  expect(service[finish]()).toBe('saved')
 
   const [entity] = viewer.entities.values
   expect(entity.polyline.positions.getValue(now).map(degreesOf)).toEqual([[10, 0], [20, 0]])
@@ -68,7 +68,7 @@ const click = (service: LineDrawingService, place: Cesium.Cartesian2) => {
 it('adds no vertex with the second click of a double click that moved by a pixel', () => {
   const { service, viewer, lines } = drawing()
   for (const vertex of [pixel(10, 0), pixel(20, 0), pixel(20.1, 0)]) click(service, vertex)
-  expect(service.handleDoubleClick()).toBe(true)
+  expect(service.handleDoubleClick()).toBe('saved')
   expect(viewer.entities.values[0].polyline.positions.getValue(now).map(degreesOf)).toEqual([[10, 0], [20, 0]])
   expect(lines()).toEqual([[[10, 0], [20, 0]]])
 })
@@ -77,7 +77,7 @@ it('saves nothing when the only point comes from a double click that moved by a 
   const { service, viewer, lines } = drawing()
   click(service, pixel(10, 0))
   click(service, pixel(10.1, 0))
-  expect(service.handleDoubleClick()).toBe(false)
+  expect(service.handleDoubleClick()).toBe('cancelled')
   expect(viewer.entities.values).toHaveLength(0)
   expect(lines()).toEqual([])
 })

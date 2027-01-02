@@ -4,6 +4,7 @@ import { DrawingUtils } from './drawing/DrawingUtils';
 import { EDGE_REACH, EDGE_THRESHOLD_PX, OPPOSITE_EDGE_RATIO, toScreen, wayToSegment } from './drawing/screenPlaces';
 import { MARKER_RADIUS_PX, markerPoint } from './drawing/shapeMarkers';
 import { pathThrough, setVertices, showShape, verticesOf } from './drawing/shapeVertices';
+import { ringCrosses } from 'utils/edgeCrossing';
 import { greatCircleArc } from 'utils/greatCircleArc';
 import { isBehindGlobe } from 'utils/globeHorizon';
 import { pickGround } from 'utils/pickGround';
@@ -81,7 +82,10 @@ export class VertexEditingService {
   private hoverPreviewVertex: Cesium.Entity | null = null;
   private drag: VertexDrag | null = null;
 
-  constructor(private readonly onShapeUpdated: (shape: Cesium.Entity, positions: Cesium.Cartographic[]) => void) {}
+  constructor(
+    private readonly onShapeUpdated: (shape: Cesium.Entity, positions: Cesium.Cartographic[]) => void,
+    private readonly onEdgesCross: () => void,
+  ) {}
 
   setViewer(viewer: Cesium.CesiumWidget | null): void {
     this.viewer = viewer;
@@ -134,9 +138,17 @@ export class VertexEditingService {
     this.onShapeUpdated(this.shape, positions.map(position => ellipsoid.cartesianToCartographic(position)));
   }
 
-  /** Whether Cesium can draw the shape with these vertices. */
-  private canDraw(positions: Cesium.Cartesian3[]): boolean {
-    return !this.shape.polygon || DrawingUtils.hasArea(positions, this.viewer.scene.globe.ellipsoid);
+  /** Saves the shape with these vertices, unless it is a polygon whose edges cross or that has no area. */
+  private saveIfValid(positions: Cesium.Cartesian3[]): boolean {
+    if (this.shape.polygon) {
+      if (ringCrosses(positions)) {
+        this.onEdgesCross();
+        return false;
+      }
+      if (!DrawingUtils.hasArea(positions, this.viewer.scene.globe.ellipsoid)) return false;
+    }
+    this.save(positions);
+    return true;
   }
 
   /** Whether the ground under the cursor is inside the shape, a polygon. */
@@ -290,11 +302,11 @@ export class VertexEditingService {
 
   /**
    * Saves the shape with the dropped vertex. A press that did not move saves nothing,
-   * and a drop that leaves a polygon without an area is undone.
+   * and a drop that leaves a polygon with crossing edges or without an area is undone.
    */
   handleLeftUp(): void {
     const movedPositions = this.drag?.movedPositions;
-    if (movedPositions && this.canDraw(movedPositions)) this.save(movedPositions);
+    if (movedPositions) this.saveIfValid(movedPositions);
     this.endDrag();
   }
 
@@ -330,15 +342,13 @@ export class VertexEditingService {
     return isMarker(entity) && !isBehindGlobe(positionOf(entity), camera.positionWC, scene.globe.ellipsoid) ? entity : null;
   }
 
-  /** Deletes the vertex under the cursor. A line keeps at least 2, and a polygon 3 and an area. */
+  /** Deletes the vertex under the cursor. A line keeps at least 2, and a polygon 3, an area and no crossing edges. */
   handleRightClick(position: Cesium.Cartesian2): void {
     if (!this.shape || this.drag || this.markers.length <= (this.shape.polygon ? 3 : 2)) return;
     const vertexIndex = this.pickVertex(position);
     if (vertexIndex < 0) return;
 
     const positions = verticesOf(this.shape).filter((_, index) => index !== vertexIndex);
-    if (!this.canDraw(positions)) return;
-    this.save(positions);
-    this.showMarkers(positions);
+    if (this.saveIfValid(positions)) this.showMarkers(positions);
   }
 }

@@ -1,6 +1,6 @@
 import * as Cesium from 'cesium'
 import { GroundLine } from './GroundLine'
-import { at, fakeGlobe, groundLines } from '../globeTestUtils'
+import { at, fakeGlobe, groundLines, lineColors } from '../globeTestUtils'
 
 it('draws one line on the ground, replaced at each move', () => {
   const { viewer, groundPrimitives } = fakeGlobe()
@@ -39,9 +39,16 @@ it('draws nothing through one point', () => {
 
 it('is built on its first frame, in its color, and is not picked', () => {
   const { viewer, groundPrimitives } = fakeGlobe()
-  new GroundLine(viewer.scene, Cesium.Color.RED).moveTo([at(10, 0), at(20, 0)])
+  const groundLine = new GroundLine(viewer.scene, Cesium.Color.RED)
+  groundLine.moveTo([at(10, 0), at(20, 0)])
   const [line] = groundPrimitives as Set<Cesium.GroundPolylinePrimitive>
   expect(line.asynchronous).toBe(false)
   expect(line.allowPicking).toBe(false)
   expect([...(line.geometryInstances as Cesium.GeometryInstance).attributes.color.value]).toEqual([255, 0, 0, 255])
+
+  const colorNow = () => [...lineColors(groundPrimitives)]
+  groundLine.moveTo([at(10, 0), at(20, 0)], Cesium.Color.BLUE)
+  expect(colorNow()).toEqual(['#0000ff'])
+  groundLine.moveTo([at(10, 0), at(20, 0)])
+  expect(colorNow()).toEqual(['#ff0000'])
 })

@@ -30,10 +30,10 @@ export class GroundLine {
 
   constructor(private readonly scene: Cesium.Scene, private readonly color: Cesium.Color = Cesium.Color.CYAN) {}
 
-  /** Draws the line through these positions, or nothing below two. */
-  moveTo(positions: Cesium.Cartesian3[]): void {
+  /** Draws the line through these positions, or nothing below two, in its own color unless one is given. */
+  moveTo(positions: Cesium.Cartesian3[], color: Cesium.Color = this.color): void {
     const previous = this.primitive;
-    this.primitive = positions.length < 2 ? null : this.scene.groundPrimitives.add(createGroundLine(positions, this.color));
+    this.primitive = positions.length < 2 ? null : this.scene.groundPrimitives.add(createGroundLine(positions, color));
     if (previous) this.scene.groundPrimitives.remove(previous);
     // Cesium requests no render for a primitive added or removed.
     this.scene.requestRender();

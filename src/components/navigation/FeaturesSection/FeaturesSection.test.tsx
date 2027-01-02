@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import * as Cesium from 'cesium'
 import { ViewerProvider, useViewer } from 'utils/context/ViewerContext'
 import { FeaturesProvider, useFeaturesContext } from 'utils/context/FeaturesContext'
+import { ToastProvider, useToast } from 'utils/context/ToastContext'
 import { MeasurementProvider, useMeasurementContext } from 'utils/context/MeasurementContext'
 import { makeFeature } from 'components/inspector/inspectorTestUtils'
 import { at, fakeGlobe, polygonEntity } from 'services/globeTestUtils'
@@ -31,15 +32,17 @@ import FeaturesSection from './FeaturesSection'
 let context: ReturnType<typeof useFeaturesContext>
 let measurement: ReturnType<typeof useMeasurementContext>
 let setViewer: ReturnType<typeof useViewer>['setViewer']
+let toast: ReturnType<typeof useToast>['toast']
 const Probe = (): null => {
   context = useFeaturesContext()
   measurement = useMeasurementContext()
   setViewer = useViewer().setViewer
+  toast = useToast().toast
   return null
 }
 
 function show() {
-  const ui = () => <ViewerProvider><FeaturesProvider><MeasurementProvider><Probe /><FeaturesSection /></MeasurementProvider></FeaturesProvider></ViewerProvider>
+  const ui = () => <ToastProvider><ViewerProvider><FeaturesProvider><MeasurementProvider><Probe /><FeaturesSection /></MeasurementProvider></FeaturesProvider></ViewerProvider></ToastProvider>
   const view = render(ui())
   act(() => setViewer(fakeGlobe().viewer))
   const surround = (change: Partial<typeof surroundings>) => {
@@ -156,6 +159,13 @@ it('has one tool on at a time, the measurement included', async () => {
   expect(measurement.isActive).toBe(true)
   expect(context.activeDrawingTool).toBeNull()
   expect(service.cancelDrawing).toHaveBeenCalledOnce()
+})
+
+it('says why a polygon whose edges cross is not saved', () => {
+  const { service } = show()
+  const onEdgesCross = service.setCallbacks.mock.lastCall[6]
+  act(() => onEdgesCross())
+  expect(toast.message).toBe('Not saved: the edges of the polygon cross')
 })
 
 it('saves what the drawing service draws and changes', () => {

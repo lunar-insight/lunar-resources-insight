@@ -3,6 +3,7 @@ import { pointValueService } from './PointValueService';
 import { Feature } from 'components/navigation/FeaturesSection/types';
 import { VertexEditingService } from './VertexEditingService';
 import { PointDrawingService } from './drawing/PointDrawingService';
+import type { DrawingEnd } from './drawing/PathDrawingService';
 import { LineDrawingService } from './drawing/LineDrawingService';
 import { PolygonDrawingService } from './drawing/PolygonDrawingService';
 import { CircleDrawingService } from './drawing/CircleDrawingService';
@@ -25,6 +26,7 @@ export class FeatureDrawingService {
   private onPolygonUpdatedCallback: ((id: string, positions: Cesium.Cartographic[]) => void) | null = null;
   private onCircleUpdatedCallback: ((id: string, center: Cesium.Cartographic) => void) | null = null;
   private onCircleResizedCallback: ((id: string, radius: number) => void) | null = null;
+  private onEdgesCrossCallback: (() => void) | null = null;
   private showFeatures: boolean = true;
   private showLabels: boolean = true;
 
@@ -45,8 +47,10 @@ export class FeatureDrawingService {
     this.lineDrawingService = new LineDrawingService();
     this.polygonDrawingService = new PolygonDrawingService();
     this.circleDrawingService = new CircleDrawingService();
-    this.vertexEditingService = new VertexEditingService((shape, positions) =>
-      (shape.polygon ? this.onPolygonUpdatedCallback : this.onLineUpdatedCallback)?.(shape.id, positions));
+    this.vertexEditingService = new VertexEditingService(
+      (shape, positions) => (shape.polygon ? this.onPolygonUpdatedCallback : this.onLineUpdatedCallback)?.(shape.id, positions),
+      () => this.onEdgesCrossCallback?.(),
+    );
     this.circleRadiusService = new CircleRadiusService((id, radius) => this.onCircleResizedCallback?.(id, radius));
     this.shapeMoveService = new ShapeMoveService(
       (id, positions) => this.onPolygonUpdatedCallback?.(id, positions),
@@ -74,13 +78,15 @@ export class FeatureDrawingService {
     }
   }
 
+  /** `onEdgesCross` is called when a drawing or an edit is not saved because the edges of the polygon cross. */
   setCallbacks(
     onPointCreated: (feature: Feature) => void,
     onDrawingCancelled: () => void,
     onLineUpdated?: (id: string, positions: Cesium.Cartographic[]) => void,
     onPolygonUpdated?: (id: string, positions: Cesium.Cartographic[]) => void,
     onCircleUpdated?: (id: string, center: Cesium.Cartographic) => void,
-    onCircleResized?: (id: string, radius: number) => void
+    onCircleResized?: (id: string, radius: number) => void,
+    onEdgesCross?: () => void
   ) {
     this.onPointCreatedCallback = onPointCreated;
     this.onDrawingCancelledCallback = onDrawingCancelled;
@@ -103,6 +109,9 @@ export class FeatureDrawingService {
     }
     if (onCircleResized) {
       this.onCircleResizedCallback = onCircleResized;
+    }
+    if (onEdgesCross) {
+      this.onEdgesCrossCallback = onEdgesCross;
     }
   }
 
@@ -313,10 +322,11 @@ export class FeatureDrawingService {
     return this.shapeMoveService.isOver(position) || this.shapeMoveService.isDrawnAt(position) ? 'grab' : 'default';
   }
 
-  /** Ends a line or a polygon. One that could not be saved is cancelled, which releases its tool button. */
-  private endDrawing(isSaved: boolean) {
-    if (isSaved) this.stopDrawing();
-    else this.cancelDrawing();
+  /** Ends a line or a polygon, unless it is refused. A cancelled one releases its tool button. */
+  private endDrawing(end: DrawingEnd) {
+    if (end === 'saved') this.stopDrawing();
+    else if (end === 'cancelled') this.cancelDrawing();
+    else this.onEdgesCrossCallback?.();
   }
 
   stopDrawing() {

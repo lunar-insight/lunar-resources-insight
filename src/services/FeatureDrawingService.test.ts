@@ -12,9 +12,9 @@ const featureOf = (type: Feature['type'], entity: Cesium.Entity): Feature => ({
 function globeWithService() {
   const globe = fakeGlobe()
   const service = new FeatureDrawingService() as any
-  const callbacks = { created: vi.fn(), cancelled: vi.fn(), line: vi.fn(), polygon: vi.fn(), circle: vi.fn(), radius: vi.fn() }
+  const callbacks = { created: vi.fn(), cancelled: vi.fn(), line: vi.fn(), polygon: vi.fn(), circle: vi.fn(), radius: vi.fn(), edgesCross: vi.fn() }
   service.setViewer(globe.viewer)
-  service.setCallbacks(callbacks.created, callbacks.cancelled, callbacks.line, callbacks.polygon, callbacks.circle, callbacks.radius)
+  service.setCallbacks(callbacks.created, callbacks.cancelled, callbacks.line, callbacks.polygon, callbacks.circle, callbacks.radius, callbacks.edgesCross)
   const input = (type: Cesium.ScreenSpaceEventType, position: Cesium.Cartesian2) =>
     service.handler.getInputAction(type)({ position, endPosition: position })
   const drag = (from: Cesium.Cartesian2, to: Cesium.Cartesian2) => {
@@ -77,6 +77,14 @@ describe('in edit mode', () => {
 
     input(MOUSE_MOVE, pixel(...(saved()[0] as [number, number])))
     expect(cursor()).toBe('grab')
+  })
+
+  it('says that the edges of the edited polygon would cross', () => {
+    const { service, drag, callbacks } = globeWithService()
+    service.editFeature(featureOf('polygon', polygonEntity([at(10, 0), at(30, 0), at(30, 10), at(10, 10)])))
+    drag(pixel(10, 0), pixel(40, 5))
+    expect(callbacks.edgesCross).toHaveBeenCalledOnce()
+    expect(callbacks.polygon).not.toHaveBeenCalled()
   })
 
   it('a drag from the rim of the edited circle resizes it, and a drag from its center moves it', () => {
@@ -247,6 +255,37 @@ describe('the end of a drawing', () => {
     expect(service.handler.getInputAction(LEFT_DOWN)).toBeDefined()
   })
 
+  it.each([RIGHT_CLICK, LEFT_DOUBLE_CLICK])('goes on with a polygon whose edges cross, and says so (input %i)', finish => {
+    const { service, callbacks, input } = globeWithService()
+    service.startDrawing('polygon')
+    for (const corner of [pixel(10, 0), pixel(20, 0), pixel(10, 10), pixel(20, 10)]) input(LEFT_CLICK, corner)
+    input(finish, pixel(20, 10))
+    expect(callbacks.edgesCross).toHaveBeenCalledOnce()
+    expect(callbacks.created).not.toHaveBeenCalled()
+    expect(callbacks.cancelled).not.toHaveBeenCalled()
+
+    input(LEFT_CLICK, pixel(5, 15))
+    input(finish, pixel(5, 15))
+    expect(callbacks.created).toHaveBeenCalledOnce()
+    expect(callbacks.edgesCross).toHaveBeenCalledOnce()
+  })
+
+  it('refuses crossing edges when nothing listens', () => {
+    const { viewer } = fakeGlobe()
+    const service = new FeatureDrawingService() as any
+    service.setViewer(viewer)
+    service.startDrawing('polygon')
+    for (const position of [pixel(10, 0), pixel(20, 0), pixel(10, 10), pixel(20, 10)]) service.handler.getInputAction(LEFT_CLICK)({ position })
+    service.handler.getInputAction(RIGHT_CLICK)()
+    expect(viewer.entities.values).toHaveLength(0)
+    service.cancelDrawing()
+
+    service.editFeature(featureOf('polygon', polygonEntity([at(10, 0), at(30, 0), at(30, 10), at(10, 10)])))
+    service.handler.getInputAction(LEFT_DOWN)({ position: pixel(10, 0) })
+    service.handler.getInputAction(MOUSE_MOVE)({ endPosition: pixel(40, 5) })
+    expect(() => service.handler.getInputAction(LEFT_UP)()).not.toThrow()
+  })
+
   it.each([undefined, Cesium.KeyboardEventModifier.SHIFT])('keeps the last vertex when the first click of the double click slipped (modifier: %s)', modifier => {
     const { service, callbacks, input } = globeWithService()
     const click = (place: Cesium.Cartesian2) => {
@@ -258,14 +297,14 @@ describe('the end of a drawing', () => {
       service.startDrawing(tool)
       TRIANGLE.forEach(click)
       service.handler.getInputAction(LEFT_DOWN, modifier)()
-      click(pixel(20.9, 5))
-      input(LEFT_DOUBLE_CLICK, pixel(20.9, 5))
-      expect(saved()).toEqual([[10, 0], [20, 0], [20, 5], [20.9, 5]])
+      click(pixel(19.1, 5))
+      input(LEFT_DOUBLE_CLICK, pixel(19.1, 5))
+      expect(saved()).toEqual([[10, 0], [20, 0], [20, 5], [19.1, 5]])
 
       service.startDrawing(tool)
       TRIANGLE.forEach(click)
-      click(pixel(20.9, 5))
-      input(LEFT_DOUBLE_CLICK, pixel(20.9, 5))
+      click(pixel(19.1, 5))
+      input(LEFT_DOUBLE_CLICK, pixel(19.1, 5))
       expect(saved()).toEqual([[10, 0], [20, 0], [20, 5]])
     }
   })

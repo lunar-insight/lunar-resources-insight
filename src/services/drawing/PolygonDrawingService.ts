@@ -3,10 +3,13 @@ import { DrawingUtils } from './DrawingUtils';
 import { GROUND_LINE_GRANULARITY, GroundLine } from './GroundLine';
 import { LineMaterial } from './LineMaterial';
 import { polygonLabelPosition } from './labelPosition';
-import { PathDrawingService } from './PathDrawingService';
+import { PathDrawingService, type DrawingEnd } from './PathDrawingService';
 import { showUntilBuilt } from './showUntilBuilt';
 import { Feature } from 'components/navigation/FeaturesSection/types';
 import { generateFeatureName } from 'utils/context/FeaturesContext';
+import { edgeCrossesPath, ringCrosses } from 'utils/edgeCrossing';
+
+const PREVIEW_COLOR = Cesium.Color.CYAN.withAlpha(0.5);
 
 /**
  * Service responsible for creating polygon features through sequential point placement.
@@ -14,10 +17,11 @@ import { generateFeatureName } from 'utils/context/FeaturesContext';
  * and completion via right-click or double-click.
  */
 export class PolygonDrawingService extends PathDrawingService {
-  // The edges between the points clicked, and the ones that close the polygon
-  // through the cursor.
+  // The edges between the points clicked, the one that follows the cursor, and the one
+  // back to the first point.
   private drawnEdges: GroundLine | null = null;
-  private closingEdges: GroundLine | null = null;
+  private cursorEdge: GroundLine | null = null;
+  private closingEdge: GroundLine | null = null;
 
   /**
    * Handles a click event to add a point to the polygon.
@@ -32,25 +36,32 @@ export class PolygonDrawingService extends PathDrawingService {
    * @param screenPosition - The current mouse screen coordinates
    */
   handleMouseMove(screenPosition: Cesium.Cartesian2): void {
-    if (!this.closingEdges) return;
+    if (!this.cursorEdge) return;
     const cursor = this.pickGlobePosition(screenPosition);
-    if (cursor) this.closeThrough([cursor]);
+    if (!cursor) return;
+    this.cursorEdge.moveTo([this.positions[this.positions.length - 1], cursor],
+      this.canAdd(cursor) ? PREVIEW_COLOR : Cesium.Color.RED);
+    this.closeFrom(cursor);
   }
 
   /**
    * Handles right-click to finish the polygon.
-   * @returns Whether a polygon was saved
    */
-  handleRightClick(): boolean {
+  handleRightClick(): DrawingEnd {
     return this.finishPolygon();
   }
 
   /**
-   * Handles double-click to finish the polygon.
-   * @returns Whether a polygon was saved
+   * Handles double-click to finish the polygon. It adds the last corner, or closes the
+   * polygon when it is on the first or the last one. Refuses when its corner is refused.
    */
-  handleDoubleClick(): boolean {
-    this.removeRepeatedPoint();
+  handleDoubleClick(): DrawingEnd {
+    if (this.removeRepeatedPoint()) this.showPoints();
+    if (this.isDoubleClickRefused()) return 'refused';
+    const end = this.finishPolygon();
+    // A corner added a few pixels beside the last one can be what makes the closing edge cross.
+    if (end !== 'refused' || !this.removePointBesidePrevious()) return end;
+    this.showPoints();
     return this.finishPolygon();
   }
 
@@ -60,9 +71,11 @@ export class PolygonDrawingService extends PathDrawingService {
   cancel(): void {
     if (!this.viewer) return;
     this.drawnEdges?.remove();
-    this.closingEdges?.remove();
+    this.cursorEdge?.remove();
+    this.closingEdge?.remove();
     this.drawnEdges = null;
-    this.closingEdges = null;
+    this.cursorEdge = null;
+    this.closingEdge = null;
     this.clearPoints();
   }
 
@@ -73,6 +86,11 @@ export class PolygonDrawingService extends PathDrawingService {
     this.cancel();
   }
 
+  /** The edge to a new point cannot cross the ones drawn. */
+  protected canAdd(position: Cesium.Cartesian3): boolean {
+    return !edgeCrossesPath(this.positions, position);
+  }
+
   /**
    * Adds a point to the polygon being drawn.
    * @param screenPosition - The screen coordinates for the new point
@@ -81,27 +99,36 @@ export class PolygonDrawingService extends PathDrawingService {
     if (!this.viewer || !this.addClickedPoint(screenPosition)) return;
 
     this.drawnEdges ??= new GroundLine(this.viewer.scene);
-    this.closingEdges ??= new GroundLine(this.viewer.scene, Cesium.Color.CYAN.withAlpha(0.5));
-    this.drawnEdges.moveTo(this.positions);
-    this.closeThrough([]);
+    this.cursorEdge ??= new GroundLine(this.viewer.scene, PREVIEW_COLOR);
+    this.closingEdge ??= new GroundLine(this.viewer.scene, PREVIEW_COLOR);
+    this.showPoints();
   }
 
-  /** Draws the edges from the last point back to the first, through the cursor when it has moved. */
-  private closeThrough(cursor: Cesium.Cartesian3[]): void {
-    const first = this.positions.length > 1 ? [this.positions[0]] : [];
-    this.closingEdges.moveTo([this.positions[this.positions.length - 1], ...cursor, ...first]);
+  /** Draws the polygon through the points clicked, until the cursor moves. */
+  private showPoints(): void {
+    this.drawnEdges.moveTo(this.positions);
+    this.cursorEdge.moveTo([]);
+    this.closeFrom(this.positions[this.positions.length - 1]);
+  }
+
+  /** Draws the edge from a position back to the first point, once there are two points. */
+  private closeFrom(position: Cesium.Cartesian3): void {
+    this.closingEdge.moveTo(this.positions.length > 1 ? [position, this.positions[0]] : []);
   }
 
   /**
    * Finishes the polygon drawing and creates the final polygon feature.
-   * Cancels it when the points clicked enclose no area.
+   * Refuses when its edges cross, and cancels it when the points clicked enclose no area.
    */
-  private finishPolygon(): boolean {
+  private finishPolygon(): DrawingEnd {
+    // Before the area: the two halves of a figure eight cancel out.
+    if (ringCrosses(this.positions)) return 'refused';
+
     const ellipsoid = this.viewer?.scene.globe.ellipsoid;
     if (!ellipsoid || this.positions.length < 3 || !DrawingUtils.hasArea(this.positions, ellipsoid)) {
       console.warn('Need at least 3 points that are not on one line to create a polygon');
       this.cancel();
-      return false;
+      return 'cancelled';
     }
 
     // Convert positions to cartographic for metadata
@@ -172,6 +199,6 @@ export class PolygonDrawingService extends PathDrawingService {
     this.drawnEdges.removeOnceReplaced();
     this.drawnEdges = null;
     this.cancel();
-    return true;
+    return 'saved';
   }
 }
